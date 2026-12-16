@@ -357,13 +357,19 @@ test('quitter un couple seul, et robustesse des entrées', async () => {
   assert.match(h.headers.get('content-security-policy'), /default-src 'self'/);
 });
 
-test('configuration publique : fond de carte sans clé par défaut', async () => {
+test('configuration publique : carte vectorielle OpenFreeMap, sans clé', async () => {
   const c = await call('GET', '/api/config');
   assert.equal(c.status, 200);
-  assert.deepEqual(c.body.map, { provider: 'osm' });
+  assert.deepEqual(c.body.map, { provider: 'openfreemap' });
   assert.ok('build' in c.body, 'numéro de version publié');
   const h = await fetch(base + '/api/health');
-  assert.match(h.headers.get('content-security-policy'), /img-src[^;]*https:\/\/tile\.openstreetmap\.org/);
+  const csp = h.headers.get('content-security-policy');
+  assert.match(csp, /connect-src[^;]*https:\/\/tiles\.openfreemap\.org/, 'la carte vectorielle peut charger ses données');
+  assert.match(csp, /worker-src 'self' blob:/);
+  assert.doesNotMatch(csp, /cartocdn|tile\.openstreetmap/, 'plus aucune ancienne source de tuiles');
+  // big answers are compressed
+  const big = await fetch(base + '/api/state', { headers: { authorization: `Bearer ${lucas}`, 'accept-encoding': 'gzip' } });
+  assert.equal(big.headers.get('content-encoding'), 'gzip');
 });
 
 test('lien de démo : clé secrète, duo prêt à jouer, jamais de doublon', async () => {

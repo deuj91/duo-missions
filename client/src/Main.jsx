@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import MapView from './MapView.jsx';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// the map engine is the heaviest part: it loads in parallel so the rest of the app shows at once
+const MapView = lazy(() => import('./MapView.jsx'));
 import MissionCard from './MissionCard.jsx';
 import CreateMission from './CreateMission.jsx';
 import DuoView from './DuoView.jsx';
@@ -36,7 +37,7 @@ function useGeo() {
 
 const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 250, pos: null, address: '', dueKey: 'none', due: null });
 
-export default function Main({ state, reload, logout, fb, tiles }) {
+export default function Main({ state, reload, logout, fb }) {
   const { me, partner, missions, rewards, purchases, balances } = state;
   const { toast, banner } = fb;
   const slotOf = useCallback(id => (id === me.id ? me.slot : partner.slot), [me.id, me.slot, partner.slot]);
@@ -224,9 +225,10 @@ export default function Main({ state, reload, logout, fb, tiles }) {
 
       <main className="views">
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
+          <Suspense fallback={<div className="map" aria-label="Chargement de la carte" />}>
           <MapView
-            missions={visible} slotOf={slotOf} myPos={geo.pos} accuracy={geo.acc} heading={geo.heading}
-            partner={partner} partnerPhoto={partnerPhoto} mapStyle={mapStyle} tiles={tiles}
+            missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
+            partner={partner} partnerPhoto={partnerPhoto} mapStyle={mapStyle}
             follow={follow && !sel && !picking}
             picking={picking} draftPos={(sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
@@ -236,6 +238,7 @@ export default function Main({ state, reload, logout, fb, tiles }) {
             onPick={pos => { setPicking(false); placeDraft(pos); setSheet('create'); }}
             onMove={onMove}
           />
+          </Suspense>
           {!picking && (
             <div className="mapbar">
               <div className="seg">

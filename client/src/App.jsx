@@ -16,7 +16,7 @@ export default function App() {
   const again = useRef(false);
 
   /* public settings (map tiles) */
-  const [config, setConfig] = useState({ map: { provider: 'osm' } });
+  const [, setConfig] = useState(null);
   useEffect(() => {
     // also checks, each time the app comes back to the front, whether a newer version is online
     let told = false;
@@ -172,7 +172,7 @@ export default function App() {
       </div></main>
     );
   } else if (!state.couple || !state.partner) screen = <Pair state={state} reload={reload} logout={logout} />;
-  else screen = <Main state={state} reload={reload} logout={logout} fb={fb} tiles={config.map} />;
+  else screen = <Main state={state} reload={reload} logout={logout} fb={fb} />;
 
   return <>{screen}{fb.view}</>;
 }

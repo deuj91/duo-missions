@@ -84,12 +84,19 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
 .vhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
 /* ---------- map ---------- */
-.mapview { overflow: hidden; padding: 0; background: #b9c9e6; }
-.map { position: absolute; inset: 0; background: #b9c9e6; }
+.mapview { overflow: hidden; padding: 0; background: #c4d5f4; }
+.map { position: absolute; inset: 0; background: #c4d5f4; }
+.map[data-style=night] { background: #12173a; }
 .map.picking { cursor: crosshair; }
-.leaflet-container { font: inherit; background: #b9c9e6; }
-.leaflet-control-attribution { font-size: 10px; background: rgba(255, 255, 255, .75) !important; color: #222; }
-.leaflet-control-attribution a { color: #222; }
+/* beats maplibre-gl.css (loaded later), which would make the map only 300 px tall */
+.mapview .map, .mapview .map.maplibregl-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.maplibregl-map { font: inherit; }
+.maplibregl-canvas { outline: none; }
+.maplibregl-ctrl-attrib { font-size: 10px !important; background: rgba(255, 255, 255, .78) !important; color: #222; }
+.maplibregl-ctrl-attrib a { color: #222 !important; }
+.map[data-style=night] .maplibregl-ctrl-attrib { background: rgba(21, 26, 51, .82) !important; color: #c9cde8; }
+.map[data-style=night] .maplibregl-ctrl-attrib a { color: #c9cde8 !important; }
+.maplibregl-marker { will-change: transform; }
 .mapbar { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 500; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; }
 .mapbar > * { pointer-events: auto; }
 .hud { font-family: var(--cond); font-weight: 700; font-size: 26px; line-height: 1; color: #fff; padding: 4px 2px; text-shadow: 0 0 2px #000, 2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; pointer-events: none !important; }
@@ -105,23 +112,19 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
 .askshare { position: absolute; left: 12px; right: 84px; bottom: calc(18px + var(--safe-b)); z-index: 510; max-width: 420px; background: rgba(29, 36, 71, .97); border: 1px solid var(--line); border-left: 4px solid #4fb3ff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 .askshare p { margin: 4px 0 0; font-size: 13px; color: var(--mute); }
 .me-arrow { width: 30px; height: 30px; transition: transform .4s ease; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .4)); }
-.mate-wrap { background: none; border: 0; }
+.mate-wrap { width: 48px; cursor: pointer; }
 .mate { position: relative; width: 48px; display: flex; flex-direction: column; align-items: center; }
 .mate-face { flex: none; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; border: 3px solid var(--c); box-shadow: 0 0 0 3px #fff, 0 0 0 8px color-mix(in srgb, var(--c) 35%, transparent), 0 4px 12px rgba(0, 0, 0, .4); background: #1d2447; display: grid; place-items: center; color: #fff; font-family: var(--cond); font-size: 20px; }
-.leaflet-container .mate-face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; } /* beats Leaflet's marker img reset */
+.mate-face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; } /* beats Leaflet's marker img reset */
 .mate-tag { margin-top: 6px; white-space: nowrap; font-size: 11px; font-weight: 800; color: #fff; background: rgba(21, 26, 51, .9); padding: 2px 7px; border-radius: 99px; }
-.tiles-invert { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9) saturate(.6); }
-.route-line { animation: march 1s linear infinite; }
-@keyframes march { to { stroke-dashoffset: -14; } }
-.map[data-style=night] .leaflet-control-attribution { background: rgba(21, 26, 51, .8) !important; color: #c9cde8; }
-.map[data-style=night] .leaflet-control-attribution a { color: #c9cde8; }
+
 .fab:disabled { opacity: .5; }
 .empty, .geoerr { position: absolute; left: 12px; right: 84px; bottom: calc(18px + var(--safe-b)); z-index: 500; background: rgba(29, 36, 71, .96); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; max-width: 420px; }
 .empty p { margin: 2px 0 0; color: var(--mute); font-size: 14px; }
 .geoerr { bottom: auto; top: 60px; right: 12px; font-size: 13px; color: var(--mute); }
 
 /* map markers */
-.pin-wrap { background: none; border: 0; }
+.pin-wrap { width: 44px; height: 54px; cursor: pointer; }
 .pin { position: relative; width: 44px; height: 54px; }
 .pin-head { position: absolute; left: 3px; top: 0; width: 38px; height: 38px; border-radius: 50%; background: #1d2447; border: 3.5px solid var(--c); box-shadow: 0 0 0 3px #fff, 0 4px 10px rgba(0, 0, 0, .35); display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 22px; z-index: 1; }
 .pin-tail { position: absolute; left: 15px; top: 36px; width: 14px; height: 14px; background: #1d2447; transform: rotate(45deg); border-right: 3px solid #fff; border-bottom: 3px solid #fff; }
@@ -133,7 +136,7 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
 .pin-badge.heart { background: var(--pink); }
 .pin-km { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); font-family: var(--cond); font-weight: 700; font-size: 13px; color: #fff; white-space: nowrap; text-shadow: 0 0 2px #000, 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
 .pin.draft .pin-head { background: var(--pink); border-color: #fff; }
-.me-wrap { background: none; border: 0; }
+.me-wrap { width: 30px; height: 30px; display: grid; place-items: center; pointer-events: none; }
 .me-dot { width: 22px; height: 22px; border-radius: 50%; background: #2f8bff; border: 4px solid #fff; box-shadow: 0 0 0 6px rgba(47, 139, 255, .28), 0 2px 6px rgba(0, 0, 0, .3); }
 
 /* mission card on the map */
@@ -158,6 +161,8 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
 .due.late { color: #fff; background: var(--bad); border-color: var(--bad); }
 .state { color: var(--mute); font-size: 14px; margin: 8px 0 0; }
 .mcard .row { margin-top: 12px; }
+.navapps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.navapps .btn { padding: 10px 6px; font-size: 14px; }
 .proof { display: flex; gap: 10px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--mute); }
 .photo, .photo-ph { width: 72px; height: 72px; border-radius: 10px; overflow: hidden; flex: none; background: #11152b; border: 2px solid #fff; padding: 0; }
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }

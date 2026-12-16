@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -93,11 +94,13 @@ async function balanceOf(q, userId) {
 }
 
 /* ======================================================================= */
-export function createApp({ db, secret, staticDir, push = null, cartoKey = process.env.CARTO_KEY || '', demoKey = process.env.DEMO_KEY || '', logger = console }) {
+export function createApp({ db, secret, staticDir, push = null, demoKey = process.env.DEMO_KEY || '', logger = console }) {
   if (!secret) throw new Error('JWT secret required');
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  // gzip everything except the live event stream (which must not be buffered)
+  app.use(compression({ filter: (req, res) => !req.path.startsWith('/api/stream') && compression.filter(req, res) }));
 
   /* security headers */
   app.use((req, res, next) => {
@@ -110,11 +113,12 @@ export function createApp({ db, secret, staticDir, push = null, cartoKey = proce
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com",
+      "img-src 'self' data: blob:",
       "media-src 'self' blob:",
-      "connect-src 'self' https://nominatim.openstreetmap.org",
+      "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org",
       "manifest-src 'self'",
-      "worker-src 'self'",
+      "worker-src 'self' blob:",
+      "child-src 'self' blob:",
       "frame-ancestors 'none'",
     ].join('; '));
     next();
@@ -586,12 +590,12 @@ export function createApp({ db, secret, staticDir, push = null, cartoKey = proce
     });
   });
 
-  // public settings for the app: which map tiles to use (a CARTO key is optional, OpenStreetMap needs none)
+  // public settings for the app: map source and the version being served
   let build = null; // id of the interface being served, so open apps can tell they are out of date
   try { build = JSON.parse(fs.readFileSync(path.join(staticDir || '', 'build.json'), 'utf8')).build; } catch { /* dev or tests */ }
   app.get('/api/config', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ map: cartoKey ? { provider: 'carto', key: cartoKey } : { provider: 'osm' }, build });
+    res.json({ map: { provider: 'openfreemap' }, build });
   });
 
   app.get('/api/health', async (req, res) => {

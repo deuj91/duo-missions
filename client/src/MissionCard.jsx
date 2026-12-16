@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, directionsUrl, compressImage } from './lib.js';
+import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage } from './lib.js';
 import { Photo } from './ui.jsx';
 
 const PIN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>;
@@ -17,7 +17,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
-  const [step, setStep] = useState(null); // null | 'proof'
+  const [step, setStep] = useState(null); // null | 'proof' | 'nav'
   const [shot, setShot] = useState(null);
   const [err, setErr] = useState('');
   const file = useRef(null);
@@ -58,7 +58,18 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
       {m.status === 'done' && iGave && <p className="state">{nameOf(m.toUser)} dit l'avoir faite ({fmtDate(m.doneAt)}).</p>}
       {m.status === 'validated' && <p className="state">Mission réussie le {fmtDate(m.validatedAt)}.</p>}
 
-      {step === 'proof' ? (
+      {step === 'nav' ? (
+        <div className="navpick" role="group" aria-label="Ouvrir l'itinéraire avec">
+          <p className="state">Ouvrir l'itinéraire avec :</p>
+          <div className="navapps">
+            {navApps().map((a, i) => (
+              <a key={a.id} className={`btn${i ? ' ghost' : ''}`} href={a.url(m)} target="_blank" rel="noreferrer"
+                onClick={() => { store.set('dm_nav', a.id); setStep(null); }}>{a.label}</a>
+            ))}
+          </div>
+          <button className="more" onClick={() => setStep(null)}>Annuler</button>
+        </div>
+      ) : step === 'proof' ? (
         <div className="proofstep">
           <p className="state">Une photo pour le prouver ? (facultatif)</p>
           {shot && <img className="preview" src={shot} alt="Aperçu de ta photo" />}
@@ -72,7 +83,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
       ) : (
         <div className="row">
           {m.status === 'open' && mineToDo && (<>
-            <a className="btn ghost" href={directionsUrl(m)} target="_blank" rel="noreferrer">Itinéraire</a>
+            <button className="btn ghost" onClick={() => setStep('nav')}>Itinéraire</button>
             <button className="btn" disabled={busy} onClick={() => setStep('proof')}>C'est fait !</button>
           </>)}
           {m.status === 'open' && iGave && <button className="btn danger" disabled={busy} onClick={onDelete}>Supprimer</button>}

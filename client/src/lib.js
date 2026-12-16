@@ -84,9 +84,16 @@ export async function searchPlaces(q, near) {
   }));
 }
 
-export function directionsUrl({ lat, lng }) {
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  return ios ? `https://maps.apple.com/?daddr=${lat},${lng}` : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+/* navigation apps the person can choose from for a mission's itinerary */
+export const NAV_APPS = [
+  { id: 'waze', label: 'Waze', url: p => `https://waze.com/ul?ll=${p.lat},${p.lng}&navigate=yes` },
+  { id: 'google', label: 'Google Maps', url: p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}` },
+  { id: 'apple', label: 'Plans', url: p => `https://maps.apple.com/?daddr=${p.lat},${p.lng}` },
+];
+/** The last app used comes first. */
+export function navApps() {
+  const last = store.get('dm_nav');
+  return [...NAV_APPS].sort((a, b) => (b.id === last) - (a.id === last));
 }
 
 /* ---------- formatting ---------- */

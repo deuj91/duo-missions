@@ -8,6 +8,7 @@ E2E_DATABASE_URL=postgres://… runs it on a real PostgreSQL. Screenshots go to 
 import asyncio, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 from playwright.async_api import async_playwright, expect
+from ofm_mock import mock_ofm, REQUESTS as OFM_REQUESTS
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = Path(__file__).resolve().parent
@@ -46,14 +47,11 @@ def start_server(dbdir):
     print(p.stdout.read()); raise RuntimeError("server did not start")
 
 async def fake_network(ctx):
-    tiles = {k: (HERE / f"tile-{k}.png").read_bytes() for k in ("day", "night", "labels-day", "labels-night")}
-    def pick(url):
-        night = "dark" in url
-        return tiles[("labels-" if "only_labels" in url else "") + ("night" if night else "day")]
-    async def tile(r):
-        TILE_HOSTS.add(r.request.url.split("/")[2])
-        await r.fulfill(body=pick(r.request.url), content_type="image/png")
-    await ctx.route(re.compile(r"basemaps\.cartocdn\.com|tile\.openstreetmap\.org"), tile)
+    await mock_ofm(ctx)
+    # any request to the old raster tile hosts would be a regression
+    async def old(r):
+        TILE_HOSTS.add(r.request.url.split("/")[2]); await r.abort()
+    await ctx.route(re.compile(r"basemaps\.cartocdn\.com|tile\.openstreetmap\.org"), old)
     await ctx.route(re.compile(r"fonts\.(googleapis|gstatic)\.com"), lambda r: r.abort())
     async def nomi(route):
         u = route.request.url
@@ -120,7 +118,7 @@ async def main():
     server = start_server(dbdir)
     try:
         async with async_playwright() as pw:
-            kw = {"args": ["--no-sandbox"]}
+            kw = {"args": ["--no-sandbox", "--ignore-gpu-blocklist", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]}
             if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
             browser = await pw.chromium.launch(**kw)
             lc = await browser.new_context(**PHONE, geolocation=NICOSIA)
@@ -171,6 +169,7 @@ async def main():
             await lucas.get_by_role("button", name="Lui apporter un café").click()
             await lucas.fill("#md", "Un americano glacé, s'il te plaît. Je suis tellement fatigué.")
             await lucas.locator(".opts label", has_text="Dans 1 h").click()
+            await expect(lucas.locator(".mapview .map[data-ready='1']")).to_be_attached(timeout=15000)
             await lucas.get_by_role("button", name="Toucher la carte").click()
             await expect(lucas.locator(".pickbar")).to_be_visible()
             await lucas.mouse.click(250, 420)
@@ -194,6 +193,14 @@ async def main():
             await expect(card).to_contain_text("$250")
             await expect(card.locator(".due")).to_have_text(re.compile(r"(59|60) min|1 h 00"))
             await expect(card).to_contain_text("Rue Ledra")
+            await card.get_by_role("button", name="Itinéraire").click()
+            links = {await a.inner_text(): await a.get_attribute("href") for a in await card.locator(".navapps a").all()}
+            assert set(links) == {"Waze", "Google Maps", "Plans"}, links
+            assert links["Waze"].startswith("https://waze.com/ul?ll=") and links["Waze"].endswith("&navigate=yes"), links
+            assert links["Google Maps"].startswith("https://www.google.com/maps/dir/?api=1&destination="), links
+            assert links["Plans"].startswith("https://maps.apple.com/?daddr="), links
+            await shot(lea, "04b-lea-itineraire")
+            await card.get_by_role("button", name="Annuler").click()
             await audit(lea, "carte + fiche mission")
             await shot(lea, "04-lea-fiche-mission")
 
@@ -253,9 +260,9 @@ async def main():
             step("Filtres de la carte")
             await lea.locator(".mcard .x").click()
             await lea.locator(".seg button", has_text="Données").click()
-            await expect(lea.locator(".leaflet-marker-icon .pin")).to_have_count(0)
+            await expect(lea.locator(".pin-wrap .pin:not(.draft)")).to_have_count(0)
             await lea.locator(".seg button", has_text="Pour moi").click()
-            await expect(lea.locator(".leaflet-marker-icon .pin")).to_have_count(1)
+            await expect(lea.locator(".pin-wrap .pin:not(.draft)")).to_have_count(1)
             await lea.locator(".seg button", has_text="Tout").click()
 
             step("Léa partage sa position : Lucas la voit bouger en direct")
@@ -320,10 +327,10 @@ async def main():
             await expect(lea.locator(".mcard")).to_contain_text("Récupérer son pressing")
             await expect(lea.locator(".mcard .km")).to_have_text(re.compile(r"^(10|20) m$"))
             await ec.set_geolocation({"latitude": 35.1745, "longitude": 33.3700})
-            await expect(lea.locator(".route-line")).to_have_count(1)
+            await expect(lea.locator(".mapview .map[data-route='1']")).to_be_attached()
             await shot(lea, "10b-lea-trajet")
             await lea.locator(".mcard .x").click()
-            await expect(lea.locator(".route-line")).to_have_count(0)
+            await expect(lea.locator(".mapview .map[data-route='0']")).to_be_attached()
 
             step("Carte jour / nuit")
             await lucas.locator(".mapctl .ctl").first.click()
@@ -332,7 +339,6 @@ async def main():
             await lucas.locator(".mapctl .ctl").first.click()
             await toast(lucas, "Carte : nuit")
             await expect(lucas.locator(".mapview .map")).to_have_attribute("data-style", "night")
-            await expect(lucas.locator(".tiles-invert img.leaflet-tile[src*='tile.openstreetmap.org']").first).to_be_attached()
             await audit(lucas, "carte de nuit")
             await shot(lucas, "10c-lucas-nuit")
             await lucas.locator(".mapctl .ctl").first.click()
@@ -414,7 +420,7 @@ async def main():
             server = start_server(dbdir)
             await lucas.reload()
             await tab(lucas, "Carte")
-            await expect(lucas.locator(".leaflet-marker-icon .pin")).to_have_count(1)
+            await expect(lucas.locator(".pin-wrap .pin:not(.draft)")).to_have_count(1)
             await lea.wait_for_timeout(4500)  # EventSource reconnects by itself
             await lucas.click(".fab.add")
             await lucas.get_by_role("button", name="Rapporter des fleurs").click()
@@ -448,9 +454,12 @@ async def main():
         shutil.rmtree(dbdir, ignore_errors=True)
 
     bad = False
-    print("tuiles demandées à :", sorted(TILE_HOSTS))
-    if any("cartocdn" in h for h in TILE_HOSTS):
-        bad = True; print("ERREUR : tuiles CARTO demandées sans clé (filigrane « API key required »)")
+    tiles = [u for u in OFM_REQUESTS if "/mock/" in u]
+    print(f"carte vectorielle : {len(tiles)} tuiles OpenFreeMap chargées")
+    if TILE_HOSTS:
+        bad = True; print("ERREUR : anciennes tuiles demandées à", sorted(TILE_HOSTS))
+    if not tiles:
+        bad = True; print("ERREUR : aucune tuile vectorielle chargée")
     if errors:
         bad = True; print("\nERREURS NAVIGATEUR :"); [print(" -", e) for e in errors]
     if a11y:
