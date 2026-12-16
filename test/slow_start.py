@@ -43,6 +43,23 @@ async def main():
             ok = ok and shown < 2.5
             await ctx.unroute(re.compile(r"/api/state"))
 
+            # 1b) the host answers with its own "application loading" page (Render free tier waking up)
+            WAKE = "<!doctype html><title>Render</title><h1>APPLICATION LOADING</h1>"
+            hits = []
+            async def wake(route):
+                if route.request.resource_type == "document" or route.request.url.rstrip("/") == URL:
+                    hits.append(1); await route.fulfill(status=200, content_type="text/html", body=WAKE)
+                else: await route.continue_()
+            await ctx.route(re.compile(r"^http://localhost:3989/(\?.*)?$"), wake)
+            await p.reload()
+            await expect(p.locator(".tabs")).to_be_visible(timeout=5000)
+            assert "APPLICATION LOADING" not in await p.content()
+            await ctx.unroute(re.compile(r"^http://localhost:3989/(\?.*)?$"))
+            cached = await p.evaluate("caches.keys().then(ks => Promise.all(ks.map(k => caches.open(k).then(c => c.match('/'))))).then(rs => Promise.all(rs.filter(Boolean).map(r => r.text())))")
+            assert hits, "la page de réveil n'a pas été servie"
+            assert cached and all("APPLICATION LOADING" not in c and 'id="root"' in c for c in cached), cached
+            print(f"page « Application loading » de l'hébergeur : ignorée ({len(hits)}×), l'app s'ouvre et la copie sur le téléphone reste saine")
+
             # 2) the server is completely down (or the phone offline): the app still opens
             srv.terminate(); srv.wait(10)
             t0 = time.time(); await p.reload()

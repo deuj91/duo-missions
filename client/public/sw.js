@@ -38,8 +38,12 @@ self.addEventListener('fetch', e => {
     // the fresh page is fetched in the background and used next time.
     e.respondWith((async () => {
       const cached = await caches.match('/');
+      // Only our own page is kept or shown over the cached one. A free host shows its own "application loading"
+      // page while the server wakes up: never store it, and never prefer it to the app already on the phone.
       const net = fetch(req).then(res => {
-        if (res.ok && /text\/html/.test(res.headers.get('content-type') || '')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); }
+        const ours = res.ok && res.headers.get('x-loove') === '1' && /text\/html/.test(res.headers.get('content-type') || '');
+        if (ours) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); return res; }
+        if (cached) throw new Error('not our page');
         return res;
       });
       if (!cached) return net.catch(() => Response.error());

@@ -133,6 +133,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* security headers */
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Loove', '1'); // lets the phone tell our pages from a host's "waking up" page
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
