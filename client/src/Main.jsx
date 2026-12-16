@@ -82,7 +82,7 @@ export default function Main({ state, reload, logout, fb }) {
     // what did the phone really receive for the map file? (sent with the report, to fix the cause)
     let got = '';
     try {
-      const entry = performance.getEntriesByType('resource').map(e => e.name).reverse().find(n => n.includes('/assets/MapView-'));
+      const entry = performance.getEntriesByType('resource').map(e => e.name).reverse().find(n => /\/assets\/MapView-[^/]*\.js$/.test(n));
       if (entry) {
         const r = await fetch(entry, { cache: 'no-store' });
         got = ` | réseau: ${r.status} ${r.headers.get('content-type')} ${(await r.text()).slice(0, 40).replace(/\s+/g, ' ')}`;

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { fetchPlaces, placeIconUrl, PLACE_TYPES } from './places.js';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { catIcon, COLORS, distanceKm, fmtKm, initial } from './lib.js';
@@ -43,12 +44,13 @@ const ago = iso => {
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, tiles, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
+  showPlaces = true, place = null, onPlace,
 }) {
   const el = useRef(null);
   const map = useRef(null);
   const layers = useRef({});
   const cb = useRef({});
-  cb.current = { onSelect, onPick, onMove, onUserMove, onPartner, picking };
+  cb.current = { onSelect, onPick, onMove, onUserMove, onPartner, onPlace, picking, showPlaces };
   const pending = useRef(null); // a camera move asked while the map was hidden (size 0)
   // run a camera move once the map has a real size; a failed move must never take the app down
   const safe = fn => m => {
@@ -76,8 +78,13 @@ export default function MapView({
     layers.current.partner = L.layerGroup().addTo(m);
     layers.current.draft = L.layerGroup().addTo(m);
     layers.current.route = L.layerGroup().addTo(m);
-    m.on('click', e => { if (cb.current.picking) cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }); });
-    m.on('moveend', () => { const c = m.getCenter(); cb.current.onMove?.({ lat: c.lat, lng: c.lng, zoom: m.getZoom() }); });
+    m.createPane('places').style.zIndex = 410;
+    layers.current.places = L.layerGroup().addTo(m);
+    m.on('click', e => {
+      if (cb.current.picking) cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng });
+      else cb.current.onPlace?.(null);
+    });
+    m.on('moveend', () => { const c = m.getCenter(); cb.current.onMove?.({ lat: c.lat, lng: c.lng, zoom: m.getZoom() }); loadPlaces(); });
     m.on('dragstart', () => cb.current.onUserMove?.()); // the user takes the camera: stop following
     map.current = m;
     const ro = new ResizeObserver(() => {
@@ -90,6 +97,42 @@ export default function MapView({
     ro.observe(el.current);
     return () => { ro.disconnect(); m.remove(); map.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* good addresses: tappable icons, fetched for the area on screen */
+  const placesReq = useRef(null);
+  const placesTimer = useRef(null);
+  const loadPlaces = () => {
+    clearTimeout(placesTimer.current);
+    placesTimer.current = setTimeout(async () => {
+      const m = map.current, g = layers.current.places;
+      if (!m || !g || !el.current) return;
+      if (!cb.current.showPlaces || m.getZoom() < 15) { g.clearLayers(); el.current.dataset.places = '0'; return; }
+      placesReq.current?.abort();
+      const ac = new AbortController(); placesReq.current = ac;
+      const b = m.getBounds();
+      try {
+        const list = await fetchPlaces([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], ac.signal);
+        if (ac.signal.aborted || !map.current) return;
+        g.clearLayers();
+        for (const p of list) {
+          const icon = L.icon({ iconUrl: placeIconUrl(p.type), iconSize: [30, 30], iconAnchor: [15, 15], className: 'lplace' });
+          L.marker([p.lat, p.lng], { icon, pane: 'places', title: `${p.name} (${PLACE_TYPES[p.type]?.label || ''})`, keyboard: true })
+            .on('click', ev => { L.DomEvent.stopPropagation(ev); if (!cb.current.picking) cb.current.onPlace?.(p); })
+            .addTo(g);
+        }
+        el.current.dataset.places = String(list.length);
+      } catch (e) { if (e.name !== 'AbortError') console.warn('adresses indisponibles :', e.message); }
+    }, 600);
+  };
+  useEffect(() => { loadPlaces(); }, [showPlaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { clearTimeout(placesTimer.current); placesReq.current?.abort(); }, []);
+  // the tapped place gets a pink ring
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    layers.current.sel?.remove(); layers.current.sel = null;
+    if (place) layers.current.sel = L.circleMarker([place.lat, place.lng], { radius: 20, color: '#ff3d8b', weight: 3, fillColor: '#ff3d8b', fillOpacity: 0.15, pane: 'places', interactive: false }).addTo(m);
+  }, [place]);
 
   /* day / night style, on the tile source the server chose */
   useEffect(() => {

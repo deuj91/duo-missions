@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { Map as GLMap, Marker, LngLatBounds, setWorkerUrl } from 'maplibre-gl';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+// MapLibre 5, "CSP" build: a classic script with its worker as a separate file of the app.
+// (MapLibre 6's ES-module build failed to load on iOS 26 Safari: "Importing a module script failed".)
+import maplibregl from 'maplibre-gl/dist/maplibre-gl-csp.js';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
+
+const { Map: GLMap, Marker, LngLatBounds, setWorkerUrl } = maplibregl;
 import { catIcon, COLORS, distanceKm, fmtKm, initial } from './lib.js';
 import { BASE_STYLE, buildStyle, applyMode } from './mapStyle.js';
 import { PLACE_TYPES, placeIcon, addPlacesLayer, placeFrom } from './places.js';

@@ -104,3 +104,40 @@ function guessType(p) {
 // Google's page for the place (reviews, opening hours, photos), searched by name + street/town
 export const googleUrl = (pl, where = '') => `https://www.google.com/search?q=${encodeURIComponent([pl.name || PLACE_TYPES[pl.type]?.label || '', where].filter(Boolean).join(' ') || `${pl.lat},${pl.lng}`)}`;
 export const googleMapsUrl = (pl, where = '') => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([pl.name, where].filter(Boolean).join(' ') || `${pl.lat},${pl.lng}`)}`;
+
+/* ---------- backup map (no vector tiles): the same places, asked to OpenStreetMap's Overpass service ---------- */
+const iconUrls = {};
+export function placeIconUrl(type) {
+  if (iconUrls[type]) return iconUrls[type];
+  const img = placeIcon(type);
+  if (!img) return '';
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  c.getContext('2d').putImageData(img, 0, 0);
+  return (iconUrls[type] = c.toDataURL('image/png'));
+}
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const AMENITY = 'bar|pub|biergarten|nightclub|cafe|restaurant|fast_food|ice_cream|pharmacy|cinema';
+const SHOP = 'clothes|shoes|boutique|fashion|supermarket|convenience|greengrocer|florist|chemist';
+const AS_CLASS = { clothes: 'clothing_store', shoes: 'clothing_store', boutique: 'clothing_store', fashion: 'clothing_store', supermarket: 'grocery', convenience: 'grocery', greengrocer: 'grocery', chemist: 'pharmacy' };
+const seen = new Map(); // bbox key → places (kept for the session)
+/** Places with a name inside the box [south, west, north, east] (rounded so small moves reuse the last answer). */
+export async function fetchPlaces([s, w, n, e], signal) {
+  const r3 = x => Math.round(x * 200) / 200;
+  const box = [r3(s) - 0.005, r3(w) - 0.005, r3(n) + 0.005, r3(e) + 0.005].map(x => x.toFixed(3));
+  const key = box.join(',');
+  if (seen.has(key)) return seen.get(key);
+  const q = `[out:json][timeout:15];(node["amenity"~"^(${AMENITY})$"]["name"](${key});node["shop"~"^(${SHOP})$"]["name"](${key}););out 150;`;
+  const res = await fetch(OVERPASS, { method: 'POST', body: new URLSearchParams({ data: q }), signal });
+  if (!res.ok) throw new Error(`Overpass ${res.status}`);
+  const j = await res.json();
+  const out = (j.elements || []).map(el => {
+    const t = el.tags || {};
+    const sub = t.amenity || t.shop || '';
+    const f = { properties: { class: AS_CLASS[sub] || sub, subclass: sub, name: t.name }, geometry: { coordinates: [el.lon, el.lat] } };
+    return placeFrom(f);
+  });
+  if (seen.size > 40) seen.clear();
+  seen.set(key, out);
+  return out;
+}
