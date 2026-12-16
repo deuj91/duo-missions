@@ -56,7 +56,7 @@ function useMarker(mapRef, readyRef) {
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
-  showPlaces = true, place = null, onPlace,
+  showPlaces = true, place = null, onPlace, view3d = true,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -69,7 +69,9 @@ export default function MapView({
   const draft = useMarker(map, ready);
   const pending = useRef([]);
   const latest = useRef({});
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d };
+  const PITCH = 50;
+  const pitch = () => (latest.current.view3d ? PITCH : 0);
 
   // run a camera move once the map exists and has a real size; a failed move must never take the app down
   const whenVisible = fn => {
@@ -101,10 +103,10 @@ export default function MapView({
         node.tabIndex = 0;
         node.addEventListener('click', e => { e.stopPropagation(); if (!cb.current.picking) cb.current.onSelect?.(x.id); });
         node.addEventListener('keydown', e => { if (e.key === 'Enter') cb.current.onSelect?.(x.id); });
-        node.innerHTML = html;
-        p = { marker: new Marker({ element: node, anchor: 'bottom' }).setLngLat([x.lng, x.lat]).addTo(m), el: node, html };
+        node.innerHTML = `<div class="pin-in">${html}</div>`;
+        p = { marker: new Marker({ element: node, anchor: 'bottom' }).setLngLat([x.lng, x.lat]).addTo(m), el: node, inner: node.firstChild, html };
         pins.current.set(x.id, p);
-      } else if (p.html !== html) { p.el.innerHTML = html; p.html = html; }
+      } else if (p.html !== html) { p.inner.innerHTML = html; p.html = html; }
       p.el.setAttribute('aria-label', `Mission : ${x.title}`);
       p.el.style.zIndex = x.id === sel?.id ? 3 : 1;
     }
@@ -139,6 +141,22 @@ export default function MapView({
     const coords = pos && sel && sel.status !== 'validated' ? [ll(pos), [sel.lng, sel.lat]] : [];
     m.getSource('route')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} });
     el.current.dataset.route = coords.length ? '1' : '0'; // lets tests (and debugging) see whether a route is drawn
+    animateRoute(coords.length > 0);
+  };
+  // marching dashes along the route, GPS style (only while a route is shown and the page is visible)
+  const anim = useRef(null);
+  const DASHES = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0], [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
+  const animateRoute = on => {
+    clearInterval(anim.current); anim.current = null;
+    if (!on) return;
+    let i = 0;
+    anim.current = setInterval(() => {
+      const m = map.current;
+      if (!m || !ready.current || !m.getLayer('route-line')) return;
+      if (document.hidden || !el.current?.clientWidth) return;
+      i = (i + 1) % DASHES.length;
+      try { m.setPaintProperty('route-line', 'line-dasharray', DASHES[i]); } catch { /* map going away */ }
+    }, 70);
   };
 
   /* ---------- create the map once ---------- */
@@ -149,12 +167,12 @@ export default function MapView({
       let style = BASE_STYLE;
       try {
         const base = await (await fetch(BASE_STYLE)).json();
-        style = buildStyle(base, latest.current.mapStyle);
+        style = buildStyle(base, latest.current.mapStyle, { view3d: latest.current.view3d });
       } catch { /* network hiccup: MapLibre loads the plain style itself, colours are applied once it is ready */ }
       if (dead) return;
       try {
       m = new GLMap({
-        container: el.current, style, center: [start.lng, start.lat], zoom: start.zoom || 14,
+        container: el.current, style, center: [start.lng, start.lat], zoom: (start.zoom || 14) - 1.2, pitch: 0, maxPitch: 60,
         attributionControl: { compact: false }, dragRotate: false, pitchWithRotate: false, touchPitch: false,
         renderWorldCopies: false, fadeDuration: 0, maxZoom: 19, pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         validateStyle: false,
@@ -176,7 +194,10 @@ export default function MapView({
         } catch (e) { console.warn('adresses indisponibles :', e.message); }
         m.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} } });
         m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.9 } });
-        m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ff3d8b', 'line-width': 5, 'line-dasharray': [0.2, 2.2] } });
+        m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'butt' }, paint: { 'line-color': '#ff3d8b', 'line-width': 5, 'line-dasharray': DASHES[0] } });
+        // short "camera drop" when the map opens, then the 3D tilt
+        if (!pending.current.length) m.easeTo({ zoom: start.zoom || 14, pitch: pitch(), duration: 1100, easing: t => 1 - (1 - t) ** 3 });
+        else m.jumpTo({ zoom: start.zoom || 14, pitch: pitch() });
         ready.current = true;
         el.current.dataset.ready = '1';
         drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace();
@@ -201,7 +222,7 @@ export default function MapView({
     const ro = new ResizeObserver(() => { if (map.current && el.current?.clientWidth) { map.current.resize(); flush(); } });
     ro.observe(el.current);
     return () => {
-      dead = true; ro.disconnect();
+      dead = true; ro.disconnect(); clearInterval(anim.current);
       for (const p of pins.current.values()) p.marker.remove();
       pins.current.clear(); me.clear(); mate.clear(); draft.clear();
       ready.current = false; m?.remove(); map.current = null;
@@ -215,6 +236,13 @@ export default function MapView({
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawRoute, [myPos, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawPlace, [place]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (el.current) el.current.dataset.view = view3d ? '3d' : '2d';
+    const m = map.current;
+    if (!m || !ready.current) return;
+    if (m.getLayer('building-3d')) m.setLayoutProperty('building-3d', 'visibility', view3d ? 'visible' : 'none');
+    whenVisible(mm => mm.easeTo({ pitch: view3d ? PITCH : 0, duration: 600 }));
+  }, [view3d]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const m = map.current;
     if (m && ready.current && m.getLayer('places')) m.setLayoutProperty('places', 'visibility', showPlaces ? 'visible' : 'none');
@@ -251,7 +279,7 @@ export default function MapView({
       for (const p of fit.points) b.extend(ll(p));
       const { width, height } = m.getContainer().getBoundingClientRect();
       const padding = fit.trip && height > 520 && width > 260 ? { top: 330, bottom: 60, left: 50, right: 90 } : 60;
-      m.fitBounds(b, { padding, maxZoom: 17, duration: 700 });
+      m.fitBounds(b, { padding, maxZoom: 17, duration: 700, pitch: pitch() });
     });
   }, [fit]); // eslint-disable-line react-hooks/exhaustive-deps
 

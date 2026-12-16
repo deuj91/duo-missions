@@ -101,5 +101,6 @@ function guessType(p) {
   return PLACE_TYPES[c] ? c : 'restaurant';
 }
 
-// opens the place in Google Maps (photos, opening hours, reviews)
-export const googleUrl = pl => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pl.name ? `${pl.name}` : `${pl.lat},${pl.lng}`)}`;
+// Google's page for the place (reviews, opening hours, photos), searched by name + street/town
+export const googleUrl = (pl, where = '') => `https://www.google.com/search?q=${encodeURIComponent([pl.name || PLACE_TYPES[pl.type]?.label || '', where].filter(Boolean).join(' ') || `${pl.lat},${pl.lng}`)}`;
+export const googleMapsUrl = (pl, where = '') => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([pl.name, where].filter(Boolean).join(' ') || `${pl.lat},${pl.lng}`)}`;

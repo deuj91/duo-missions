@@ -169,12 +169,23 @@ export default function App() {
     }
     const oldP = new Set(before.purchases.map(p => p.id));
     for (const p of state.purchases) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
-    const oldT = new Set((before.wallet?.tx || []).map(t => t.id));
+    // money: a transfer for me, a transfer sent, confirmed or refused by my partner
+    const oldT = new Map((before.wallet?.tx || []).map(t => [t.id, t]));
+    const openWallet = () => window.dispatchEvent(new Event('dm-wallet'));
     for (const t of state.wallet?.tx || []) {
-      if (oldT.has(t.id) || t.by === me) continue;
-      if (t.kind === 'credit' && !t.missionId) toast(`${pName} a crédité ta cagnotte`, `+${eur(t.amount)}${t.note ? ` · ${t.note}` : ''}`);
-      else if (t.kind === 'withdraw') toast(`${pName} a repris ${eur(t.amount)}`, 'de ta cagnotte');
-      else if (t.kind === 'spend' && !t.missionId) toast(`${pName} a utilisé sa cagnotte`, `${eur(t.amount)}${t.note ? ` · ${t.note}` : ''}`);
+      const o = oldT.get(t.id);
+      const iReceive = t.kind === 'credit' ? t.owner === me : (t.kind === 'withdraw' && t.by !== me);
+      const amt = eur(t.amount), what = t.note ? ` · ${t.note}` : '';
+      if (t.by === me) { // something I started: my partner answered
+        if (o && o.status === 'pending' && t.status === 'approved') toast(`${pName} a bien reçu ${amt} ✓`, t.kind === 'credit' ? `C'est dans sa cagnotte${what}` : 'Retour confirmé');
+        else if (o && o.status === 'pending' && t.status === 'refused') toast(`${pName} n'a pas reçu ${amt}`, 'Vérifie ton paiement', 'bad', openWallet);
+        continue;
+      }
+      if (iReceive && t.status === 'pending') {
+        if (!o && !t.missionId) toast(t.kind === 'credit' ? `${pName} t'envoie ${amt}` : `${pName} te rend ${amt}`, 'Confirme quand l\'argent est arrivé', '', openWallet);
+        else if (o && !o.sentAt && t.sentAt) toast(`${pName} t'a envoyé ${amt}`, 'Vérifie ton compte et confirme', '', openWallet);
+      }
+      if (!o && t.kind === 'spend' && !t.missionId) toast(`${pName} a utilisé sa cagnotte`, `${amt}${what}`);
     }
   }, [state, toast, banner]);
 

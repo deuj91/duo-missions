@@ -116,6 +116,10 @@ CREATE TABLE IF NOT EXISTS wallet_tx (
 );
 CREATE INDEX IF NOT EXISTS wallet_tx_couple ON wallet_tx(couple_id, created_at);
 CREATE INDEX IF NOT EXISTS wallet_tx_owner ON wallet_tx(owner);
+-- V5.1: real-money transfers wait for the person receiving the money to confirm it arrived
+ALTER TABLE wallet_tx ADD COLUMN IF NOT EXISTS status     TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending','approved','refused','cancelled'));
+ALTER TABLE wallet_tx ADD COLUMN IF NOT EXISTS sent_at    TIMESTAMPTZ;
+ALTER TABLE wallet_tx ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
 `;
 
 export async function openDb({ url = process.env.DATABASE_URL, dir = process.env.PGLITE_DIR } = {}) {

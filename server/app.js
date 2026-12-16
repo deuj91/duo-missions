@@ -102,12 +102,15 @@ function cents(v, field, min = 1) {
   return n;
 }
 async function potOf(q, userId) {
-  const [r] = await q(`SELECT COALESCE(SUM(CASE WHEN kind='credit' THEN amount_cents ELSE -amount_cents END),0) AS n FROM wallet_tx WHERE owner=$1`, [userId]);
+  // what can be spent: confirmed credits, minus spending, minus money given back (even while it awaits confirmation)
+  const [r] = await q(`SELECT COALESCE(SUM(CASE WHEN kind='credit' THEN amount_cents ELSE -amount_cents END),0) AS n FROM wallet_tx
+    WHERE owner=$1 AND (status='approved' OR (kind='withdraw' AND status='pending'))`, [userId]);
   return Number(r.n);
 }
 const mapTx = r => ({
   id: r.id, owner: r.owner, by: r.by_user, kind: r.kind, amount: r.amount_cents, note: r.note,
   missionId: r.mission_id || null, proofId: r.proof_id || null, createdAt: iso(r.created_at),
+  status: r.status || 'approved', sentAt: iso(r.sent_at), decidedAt: iso(r.decided_at),
 });
 // accepts "lyna", "@lyna", "revolut.me/lyna", "https://paypal.me/lyna" …
 function payHandle(v, host) {
@@ -223,7 +226,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function stateFor(user) {
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
-    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, tx: [] } };
+    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] } };
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
@@ -231,7 +234,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       db.query('SELECT * FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 500', [cid]),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
-      db.query('SELECT * FROM wallet_tx WHERE couple_id=$1 ORDER BY created_at DESC, id LIMIT 100', [cid]),
+      db.query(`SELECT * FROM wallet_tx WHERE couple_id=$1 ORDER BY (status='pending') DESC, created_at DESC, id LIMIT 150`, [cid]),
     ]);
     const pub = m => (m ? {
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, sharing: !!m.share_loc,
@@ -242,13 +245,18 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const meRow = members.find(m => m.id === user.id);
     me.avatarId = meRow?.avatar_id || null;
     const balances = {};
-    const pots = {};
-    for (const m of members) { balances[m.id] = await balanceOf(db.query, m.id); pots[m.id] = await potOf(db.query, m.id); }
+    const pots = {}, incoming = {};
+    for (const m of members) {
+      balances[m.id] = await balanceOf(db.query, m.id);
+      pots[m.id] = await potOf(db.query, m.id);
+      const [p] = await db.query(`SELECT COALESCE(SUM(amount_cents),0) AS n FROM wallet_tx WHERE owner=$1 AND kind='credit' AND status='pending'`, [m.id]);
+      incoming[m.id] = Number(p.n);
+    }
     return {
       me, partner,
       couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0 },
       missions: missions.map(mapMission), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
-      wallet: { pots, tx: txs.map(mapTx) },
+      wallet: { pots, incoming, tx: txs.map(mapTx) },
     };
   }
 
@@ -368,16 +376,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
         [m.id, req.user.couple_id, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt, budget || null]);
-      if (budget) {
-        await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [partner.id]);
-        if (await potOf(q, partner.id) + budget > MAX_POT) fail(409, `Une cagnotte ne peut pas dépasser ${eur(MAX_POT)}`);
-        await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,mission_id) VALUES($1,$2,$3,$4,'credit',$5,$6,$7)`,
+      if (budget) { // the budget becomes a transfer to make: it reaches the pot only once the partner confirms receiving it
+        await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,mission_id,status) VALUES($1,$2,$3,$4,'credit',$5,$6,$7,'pending')`,
           [crypto.randomUUID(), req.user.couple_id, partner.id, req.user.id, budget, m.title, m.id]);
       }
       return r;
     });
     notify(req.user.couple_id, { kind: 'mission_new', id: m.id, by: req.user.id },
-      { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}${budget ? ` · ${eur(budget)} dans ta cagnotte` : ''}` });
+      { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}${budget ? ` · budget ${eur(budget)} à recevoir` : ''}` });
     res.status(201).json(mapMission(row));
   });
 
@@ -446,7 +452,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     (u, m) => ({ title: `${u.name} n'a pas validé`, body: `${m.title} : encore un effort !` })));
 
   app.delete('/api/missions/:id', auth, needCouple, async (req, res) => {
-    const [row] = await db.query(`DELETE FROM missions WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='open' RETURNING id`,
+    const [row] = await db.query(`WITH c AS (UPDATE wallet_tx SET status='cancelled', decided_at=now() WHERE mission_id=$1 AND couple_id=$2 AND by_user=$3 AND status='pending'
+        AND EXISTS (SELECT 1 FROM missions WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='open'))
+      DELETE FROM missions WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='open' RETURNING id`,
       [req.params.id, req.user.couple_id, req.user.id]);
     if (!row) {
       const [m] = await db.query('SELECT from_user FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
@@ -505,34 +513,106 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- cagnotte ---------- */
-  // credit: put money in the partner's pot · withdraw: take back from the partner's pot · spend: record a purchase from my own pot
-  const walletOp = kind => async (req, res) => {
-    const b = req.body || {};
-    const amount = cents(b.amount, 'Montant');
-    const note = optText(b.note, 'Note', 60);
-    const proofId = kind === 'spend' ? await proofOf(req) : null;
+  // Real money never moves inside the app: it goes through Revolut / PayPal. So a transfer stays "pending"
+  // until the person who RECEIVES the money confirms it arrived; only then does it count.
+  //   credit   = I send money to my partner's pot        → my partner confirms
+  //   withdraw = I give money from my pot back to partner → my partner confirms (the amount is set aside meanwhile)
+  //   spend    = I paid something with my pot            → immediate (bookkeeping only)
+  const NOTE = n => (n ? ` · ${n}` : '');
+  app.post('/api/wallet/credit', auth, needCouple, async (req, res) => {
+    const amount = cents(req.body?.amount, 'Montant'), note = optText(req.body?.note, 'Note', 60);
     const partner = await partnerOf(db.query, req.user);
-    if (kind !== 'spend' && !partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
-    const owner = kind === 'spend' ? req.user.id : partner.id;
-    const out = await db.tx(async q => {
-      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [owner]); // one change at a time per pot
-      const pot = await potOf(q, owner);
-      if (kind === 'credit' && pot + amount > MAX_POT) fail(409, `Une cagnotte ne peut pas dépasser ${eur(MAX_POT)}`);
-      if (kind !== 'credit' && amount > pot) fail(409, `${kind === 'spend' ? 'Ta cagnotte' : 'Sa cagnotte'} ne contient que ${eur(pot)}`);
-      const [r] = await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,proof_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [crypto.randomUUID(), req.user.couple_id, owner, req.user.id, kind, amount, note, proofId]);
-      return { tx: mapTx(r), pot: pot + (kind === 'credit' ? amount : -amount) };
+    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const [{ n }] = await db.query(`SELECT COUNT(*) AS n FROM wallet_tx WHERE couple_id=$1 AND status='pending'`, [req.user.couple_id]);
+    if (Number(n) >= 30) fail(409, 'Trop de transferts en attente : confirme ou annule les précédents');
+    const [r] = await db.query(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,status) VALUES($1,$2,$3,$4,'credit',$5,$6,'pending') RETURNING *`,
+      [crypto.randomUUID(), req.user.couple_id, partner.id, req.user.id, amount, note]);
+    notify(req.user.couple_id, { kind: 'wallet', id: r.id, by: req.user.id });
+    res.status(201).json({ tx: mapTx(r) });
+  });
+
+  app.post('/api/wallet/withdraw', auth, needCouple, async (req, res) => {
+    const amount = cents(req.body?.amount, 'Montant'), note = optText(req.body?.note, 'Note', 60);
+    const partner = await partnerOf(db.query, req.user);
+    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const r = await db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      const pot = await potOf(q, req.user.id);
+      if (amount > pot) fail(409, `Ta cagnotte ne contient que ${eur(pot)}`);
+      const [x] = await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,status) VALUES($1,$2,$3,$3,'withdraw',$4,$5,'pending') RETURNING *`,
+        [crypto.randomUUID(), req.user.couple_id, req.user.id, amount, note]);
+      return x;
     });
-    const what = note ? ` · ${note}` : '';
+    notify(req.user.couple_id, { kind: 'wallet', id: r.id, by: req.user.id });
+    res.status(201).json({ tx: mapTx(r) });
+  });
+
+  app.post('/api/wallet/spend', auth, needCouple, async (req, res) => {
+    const amount = cents(req.body?.amount, 'Montant'), note = optText(req.body?.note, 'Note', 60);
+    const proofId = await proofOf(req);
+    const out = await db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      const pot = await potOf(q, req.user.id);
+      if (amount > pot) fail(409, `Ta cagnotte ne contient que ${eur(pot)}`);
+      const [r] = await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,proof_id) VALUES($1,$2,$3,$3,'spend',$4,$5,$6) RETURNING *`,
+        [crypto.randomUUID(), req.user.couple_id, req.user.id, amount, note, proofId]);
+      return { tx: mapTx(r), pot: pot - amount };
+    });
     notify(req.user.couple_id, { kind: 'wallet', id: out.tx.id, by: req.user.id },
-      kind === 'credit' ? { title: `${req.user.name} a crédité ta cagnotte`, body: `+${eur(amount)}${what}` }
-        : kind === 'withdraw' ? { title: `${req.user.name} a repris ${eur(amount)} de ta cagnotte`, body: `Il te reste ${eur(out.pot)}` }
-          : { title: `${req.user.name} a utilisé sa cagnotte`, body: `${eur(amount)}${what}` });
+      { title: `${req.user.name} a utilisé sa cagnotte`, body: `${eur(amount)}${NOTE(note)}` });
     res.status(201).json(out);
+  });
+
+  // the sender says the money has gone (the receiver is asked to check)
+  app.post('/api/wallet/:id/sent', auth, needCouple, async (req, res) => {
+    const [r] = await db.query(`UPDATE wallet_tx SET sent_at=now() WHERE id=$1 AND couple_id=$2 AND by_user=$3 AND status='pending' AND kind IN ('credit','withdraw') RETURNING *`,
+      [req.params.id, req.user.couple_id, req.user.id]);
+    if (!r) await whyNot(req, 'sender');
+    notify(req.user.couple_id, { kind: 'wallet', id: r.id, by: req.user.id },
+      { title: `${req.user.name} t'a envoyé ${eur(r.amount_cents)}`, body: `Vérifie que tu l'as bien reçu, puis confirme dans Loove${NOTE(r.note)}` });
+    res.json({ tx: mapTx(r) });
+  });
+
+  // the receiver confirms (approve) or says nothing arrived (refuse)
+  const decide = status => async (req, res) => {
+    const r = await db.tx(async q => {
+      const [t] = await q(`SELECT * FROM wallet_tx WHERE id=$1 AND couple_id=$2 AND kind IN ('credit','withdraw') FOR UPDATE`, [req.params.id, req.user.couple_id]);
+      if (!t) fail(404, 'Transfert introuvable');
+      const receiver = t.kind === 'credit' ? t.owner : null;
+      const mine = t.kind === 'credit' ? receiver === req.user.id : t.by_user !== req.user.id;
+      if (!mine) fail(403, "Seule la personne qui reçoit l'argent peut confirmer");
+      if (t.status !== 'pending') fail(409, 'Ce transfert a déjà été traité');
+      if (status === 'approved' && t.kind === 'credit') {
+        await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [t.owner]);
+        if (await potOf(q, t.owner) + t.amount_cents > MAX_POT) fail(409, `Une cagnotte ne peut pas dépasser ${eur(MAX_POT)}`);
+      }
+      const [u] = await q(`UPDATE wallet_tx SET status=$2, decided_at=now() WHERE id=$1 RETURNING *`, [t.id, status]);
+      return u;
+    });
+    const amt = eur(r.amount_cents);
+    notify(req.user.couple_id, { kind: 'wallet', id: r.id, by: req.user.id }, status === 'approved'
+      ? { title: `${req.user.name} a bien reçu ${amt} ✓`, body: r.kind === 'credit' ? `C'est dans sa cagnotte${NOTE(r.note)}` : 'Retour d\'argent confirmé' }
+      : { title: `${req.user.name} n'a pas reçu ${amt}`, body: `Transfert refusé${NOTE(r.note)} : vérifie ton paiement` });
+    res.json({ tx: mapTx(r) });
   };
-  app.post('/api/wallet/credit', auth, needCouple, walletOp('credit'));
-  app.post('/api/wallet/withdraw', auth, needCouple, walletOp('withdraw'));
-  app.post('/api/wallet/spend', auth, needCouple, walletOp('spend'));
+  app.post('/api/wallet/:id/approve', auth, needCouple, decide('approved'));
+  app.post('/api/wallet/:id/refuse', auth, needCouple, decide('refused'));
+
+  // the sender gives up on a transfer that is still waiting
+  app.post('/api/wallet/:id/cancel', auth, needCouple, async (req, res) => {
+    const [r] = await db.query(`UPDATE wallet_tx SET status='cancelled', decided_at=now() WHERE id=$1 AND couple_id=$2 AND by_user=$3 AND status='pending' RETURNING *`,
+      [req.params.id, req.user.couple_id, req.user.id]);
+    if (!r) await whyNot(req, 'sender');
+    notify(req.user.couple_id, { kind: 'wallet', id: r.id, by: req.user.id });
+    res.json({ tx: mapTx(r) });
+  });
+
+  async function whyNot(req) {
+    const [t] = await db.query('SELECT status, by_user FROM wallet_tx WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+    if (!t) fail(404, 'Transfert introuvable');
+    if (t.by_user !== req.user.id) fail(403, "Seule la personne qui envoie l'argent peut faire ça");
+    fail(409, 'Ce transfert a déjà été traité');
+  }
 
   /* ---------- couple goal ---------- */
   app.patch('/api/couple', auth, needCouple, async (req, res) => {

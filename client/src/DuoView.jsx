@@ -30,7 +30,7 @@ function Portrait({ user, earned, mine, side, onPick }) {
   );
 }
 
-export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, children }) {
+export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walletTodo = 0, children }) {
   const { me, partner, missions, balances, couple } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const hearts = complicity(missions);
@@ -69,7 +69,9 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, child
           <span className="pot" style={{ '--c': COLORS[me.slot] }}><small>Toi</small><b>{eur(state.wallet?.pots?.[me.id] || 0)}</b></span>
           <span className="pot" style={{ '--c': COLORS[partner.slot] }}><small>{partner.name}</small><b>{eur(state.wallet?.pots?.[partner.id] || 0)}</b></span>
         </span>
-        <span className="muted">Crédite {partner.name} pour payer ce que tu lui demandes d'acheter.</span>
+        {walletTodo > 0
+          ? <span className="todo-money">{walletTodo} transfert{walletTodo > 1 ? 's' : ''} à traiter ›</span>
+          : <span className="muted">Envoie de l'argent à {partner.name} pour payer ce que tu lui demandes d'acheter.</span>}
       </button>
 
       <div className="panel">

@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SHOTS = Path(os.environ.get("SHOTS", Path(__file__).resolve().parent / "screens")); SHOTS.mkdir(parents=True, exist_ok=True)
 PORT, URL = 3987, "http://localhost:3987"
 
+async def until(p, js, ms=8000):
+    for _ in range(ms // 100):
+        if await p.evaluate(js): return
+        await p.wait_for_timeout(100)
+    raise AssertionError(f"jamais vrai : {js}")
+
 async def main():
     env = {**os.environ, "PORT": str(PORT), "PGLITE_DIR": tempfile.mkdtemp(), "JWT_SECRET": "x", "DATABASE_URL": "", "DEMO_KEY": "k"}
     srv = subprocess.Popen(["node", "server/index.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
@@ -21,9 +27,10 @@ async def main():
             if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
             br = await pw.chromium.launch(**kw)
             ctx = await br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="fr-FR",
+                                       user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
                                        permissions=["geolocation"], geolocation={"latitude": 35.1722, "longitude": 33.3650})
             await mock_ofm(ctx)
-            await ctx.route(re.compile(r"nominatim"), lambda r: r.fulfill(json={"display_name": "Nicosie"}))
+            await ctx.route(re.compile(r"nominatim"), lambda r: r.fulfill(json={"display_name": "Rue Ledra, Nicosie", "address": {"road": "Rue Ledra", "city": "Nicosie"}}))
             p = await ctx.new_page()
             p.on("pageerror", lambda e: errs.append(str(e)))
             p.on("console", lambda m: m.type == "error" and errs.append(m.text))
@@ -31,6 +38,10 @@ async def main():
             await p.locator(".tabs [role=tab]", has_text="Carte").click()
             mapel = p.locator(".mapview .map[data-ready='1']")
             await expect(mapel).to_be_attached(timeout=20000)
+            # 3D view by default: tilted camera and buildings standing up
+            await expect(mapel).to_have_attribute("data-view", "3d")
+            await until(p, "Math.round(document.querySelector('.mapview .map')._map.getPitch()) === 50")
+            assert await p.evaluate("document.querySelector('.mapview .map')._map.getLayoutProperty('building-3d','visibility')") == "visible"
             await p.evaluate("document.querySelector('.mapview .map')._map.jumpTo({center:[33.3655,35.1730], zoom:15.3})")
             await expect(mapel).to_have_attribute("data-places", re.compile(r"^\d+$"), timeout=15000); await p.wait_for_timeout(2500)
             n = await mapel.get_attribute("data-places")
@@ -47,14 +58,24 @@ async def main():
             await expect(card).to_contain_text("Bar Le Néon")
             await expect(card).to_contain_text("Bar")
             await expect(card.locator(".km")).to_have_text(re.compile(r"\d+ m"))
-            g = await card.locator("a.gl").get_attribute("href")
-            assert g.startswith("https://www.google.com/maps/search/?api=1&query=Bar%20Le%20N"), g
+            await expect(card).to_contain_text("Rue Ledra, Nicosie")
+            await card.get_by_role("button", name="Voir sur Google").click()
+            web = {await a.inner_text(): await a.get_attribute("href") for a in await card.locator(".webapps a").all()}
+            q = "www.google.com/search?q=Bar%20Le%20N%C3%A9on%20Nicosie"
+            assert web == {"Safari": f"x-safari-https://{q}", "Chrome": f"googlechromes://{q}",
+                           "Firefox": "firefox://open-url?url=" + __import__("urllib.parse").parse.quote(f"https://{q}", safe=""), "Par défaut": f"https://{q}"}, web
+            await card.locator(".webapps a", has_text="Chrome").evaluate("a => a.addEventListener('click', e => e.preventDefault(), { once: true })")
+            await card.locator(".webapps a", has_text="Chrome").click()
+            await card.get_by_role("button", name="Voir sur Google").click()
+            first = await card.locator(".webapps a").first.inner_text()
+            assert first == "Chrome", first  # the browser used last comes first
+            await card.get_by_role("button", name="Annuler").click()
             await card.get_by_role("button", name="Itinéraire").click()
             hrefs = [await a.get_attribute("href") for a in await card.locator(".navapps a").all()]
             assert len(hrefs) == 3 and any("35.1735" in h for h in hrefs), hrefs
             await card.get_by_role("button", name="Annuler").click()
             await p.screenshot(path=str(SHOTS / "places-fiche.png"))
-            print("fiche de l'adresse : nom, type, distance, itinéraire, lien Google")
+            print("fiche de l'adresse : nom, rue, distance, itinéraire ; page Google dans Safari / Chrome / Firefox / par défaut")
 
             # tap elsewhere closes it; tapping a mission pin replaces it
             empty = await p.evaluate("""(() => { const m = document.querySelector('.mapview .map')._map; const r = m.getContainer().getBoundingClientRect();
@@ -88,6 +109,24 @@ async def main():
             assert glow and all(o == 0.45 for o in glow), glow
             await p.wait_for_timeout(800)
             await p.screenshot(path=str(SHOTS / "places-nuit.png"))
+
+            # 2D / 3D switch
+            await p.locator(".ctl.v3d").click()
+            await expect(mapel).to_have_attribute("data-view", "2d")
+            await until(p, "document.querySelector('.mapview .map')._map.getPitch() < 1")
+            assert await p.evaluate("document.querySelector('.mapview .map')._map.getLayoutProperty('building-3d','visibility')") == "none"
+            await p.locator(".ctl.v3d").click()
+            await until(p, "Math.round(document.querySelector('.mapview .map')._map.getPitch()) === 50")
+            # the route to a mission is animated
+            await p.locator(".pin-wrap").first.click()
+            await expect(mapel).to_have_attribute("data-route", "1", timeout=8000)
+            d1 = await p.evaluate("JSON.stringify(document.querySelector('.mapview .map')._map.getPaintProperty('route-line','line-dasharray'))")
+            await p.wait_for_timeout(300)
+            d2 = await p.evaluate("JSON.stringify(document.querySelector('.mapview .map')._map.getPaintProperty('route-line','line-dasharray'))")
+            assert d1 != d2, (d1, d2)
+            await p.screenshot(path=str(SHOTS / "carte-3d-trajet.png"))
+            await p.locator(".mcard .x").click()
+            print("vue 3D (bâtiments, caméra inclinée) ↔ 2D, trajet animé")
 
             # can be hidden
             await p.locator(".gear").click()

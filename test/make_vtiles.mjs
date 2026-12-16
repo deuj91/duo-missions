@@ -38,7 +38,7 @@ layers.landcover.push(F(rect(33.335, 35.188, 33.344, 35.196), { class: 'wood' })
 for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
   for (let k = 0; k < 4; k++) {
     const bx = xs[i] + 0.0003 + rnd() * 0.0013, by = ys[j] + 0.0003 + rnd() * 0.001;
-    layers.building.push(F(rect(bx, by, bx + 0.0002 + rnd() * 0.0004, by + 0.0002 + rnd() * 0.0003)));
+    layers.building.push(F(rect(bx, by, bx + 0.0002 + rnd() * 0.0004, by + 0.0002 + rnd() * 0.0003), { render_height: Math.round(6 + rnd() * rnd() * 60), render_min_height: 0 }));
   }
 }
 

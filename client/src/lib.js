@@ -64,6 +64,15 @@ function shortAddress(a, fallback) {
   if (street) return `${num}${street}`;
   return fallback || a.city || a.town || a.village || '';
 }
+/** Street and town of a point (for a place card and a precise Google search). */
+export async function reverseStreetTown({ lat, lng }) {
+  try {
+    const r = await fetch(`${NOMINATIM}/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=fr&lat=${lat}&lon=${lng}`);
+    if (!r.ok) return { street: '', town: '' };
+    const a = (await r.json()).address || {};
+    return { street: a.road || a.pedestrian || a.square || '', town: a.city || a.town || a.village || a.municipality || '' };
+  } catch { return { street: '', town: '' }; }
+}
 export async function reverseGeocode({ lat, lng }) {
   try {
     const r = await fetch(`${NOMINATIM}/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=fr&lat=${lat}&lon=${lng}`);
@@ -345,4 +354,26 @@ export function payLinks(pay, cents) {
   if (pay?.revolut) out.push({ id: 'revolut', label: 'Revolut', url: `https://revolut.me/${encodeURIComponent(pay.revolut)}`, typeAmount: true });
   if (pay?.paypal) out.push({ id: 'paypal', label: 'PayPal', url: `https://paypal.me/${encodeURIComponent(pay.paypal)}${cents ? `/${(cents / 100).toFixed(2)}EUR` : ''}` });
   return out;
+}
+
+/* ---------- open a web page in the browser of the phone's choice ---------- */
+const UA = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+export const platform = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1) ? 'ios'
+  : /Android/.test(UA) ? 'android' : 'other';
+/** Links that open `url` in Safari / Chrome / Firefox (iPhone), Chrome / Firefox (Android), or the default browser. Last one used first. */
+export function browserApps(url, os = platform) {
+  const bare = url.replace(/^https:\/\//, '');
+  const fb = encodeURIComponent(url);
+  const list = os === 'ios' ? [
+    { id: 'safari', label: 'Safari', url: `x-safari-https://${bare}` },
+    { id: 'chrome', label: 'Chrome', url: `googlechromes://${bare}` },
+    { id: 'firefox', label: 'Firefox', url: `firefox://open-url?url=${fb}` },
+    { id: 'default', label: 'Par défaut', url },
+  ] : os === 'android' ? [
+    { id: 'chrome', label: 'Chrome', url: `intent://${bare}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${fb};end` },
+    { id: 'firefox', label: 'Firefox', url: `intent://${bare}#Intent;scheme=https;package=org.mozilla.firefox;S.browser_fallback_url=${fb};end` },
+    { id: 'default', label: 'Par défaut', url },
+  ] : [{ id: 'default', label: 'Navigateur', url }];
+  const last = store.get('dm_browser');
+  return list.sort((a, b) => (b.id === last) - (a.id === last));
 }

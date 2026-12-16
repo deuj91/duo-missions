@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros } from './lib.js';
-import { PayButtons } from './Wallet.jsx';
 import { Photo } from './ui.jsx';
 
 const PIN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>;
@@ -14,7 +13,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onDelete, onPhoto, myPot = 0, payPartner, toast }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onDelete, onPhoto, myPot = 0, budgetTx, onWallet }) {
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
@@ -54,15 +53,19 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
         {km != null && <b className="km">{fmtKm(km)}</b>}
       </p>
 
-      {m.budget > 0 && (
-        <p className="budget">
-          <span>💶 Budget {eur(m.budget)}</span>
-          <small>{mineToDo ? 'versé dans ta cagnotte' : `versé dans la cagnotte de ${nameOf(m.toUser)}`}{m.spent != null && m.status !== 'open' ? ` · dépensé ${eur(m.spent)}` : ''}</small>
-        </p>
-      )}
-      {m.budget > 0 && iGave && m.status === 'open' && payPartner && (
-        <details className="paydetails"><summary>Envoyer les {eur(m.budget)} à {nameOf(m.toUser)}</summary><PayButtons partner={payPartner} cents={m.budget} toast={toast} /></details>
-      )}
+      {m.budget > 0 && (() => {
+        const st = budgetTx?.status || 'cancelled';
+        const text = st === 'approved' ? (mineToDo ? 'reçu dans ta cagnotte ✓' : `reçu par ${nameOf(m.toUser)} ✓`)
+          : st === 'pending' ? (iGave ? (budgetTx.sentAt ? `envoyé · ${nameOf(m.toUser)} doit confirmer` : 'à envoyer') : (budgetTx.sentAt ? 'envoyé : confirme la réception' : `pas encore envoyé par ${nameOf(m.fromUser)}`))
+            : st === 'refused' ? 'pas reçu' : 'annulé';
+        return (
+          <div className={`budget ${st}`}>
+            <span>💶 Budget {eur(m.budget)}</span>
+            <small>{text}{m.spent != null && m.status !== 'open' ? ` · dépensé ${eur(m.spent)}` : ''}</small>
+            {st === 'pending' && m.status === 'open' && <button className="more" onClick={onWallet}>{iGave ? (budgetTx.sentAt ? 'Voir le transfert' : 'Envoyer l\'argent') : 'Confirmer la réception'} ›</button>}
+          </div>
+        );
+      })()}
 
       {m.proofId && m.status !== 'open' && (
         <div className="proof"><Photo id={m.proofId} alt={`Preuve : ${m.title}`} onOpen={onPhoto} /><span>Photo envoyée par {nameOf(m.toUser)}</span></div>

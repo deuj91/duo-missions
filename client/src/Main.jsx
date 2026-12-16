@@ -18,7 +18,7 @@ import Shop from './Shop.jsx';
 import BriefView from './BriefView.jsx';
 import ProgressView from './ProgressView.jsx';
 import Settings from './Settings.jsx';
-import Wallet from './Wallet.jsx';
+import Wallet, { myTodo } from './Wallet.jsx';
 import PlaceCard from './PlaceCard.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar } from './ui.jsx';
@@ -69,6 +69,8 @@ export default function Main({ state, reload, logout, fb }) {
   const [photo, setPhoto] = useState(null);
   const [place, setPlace] = useState(null); // a good address tapped on the map
   const [showPlaces, setShowPlaces] = useState(() => store.get('dm_places') !== 'off');
+  const [view3d, setView3d] = useState(() => store.get('dm_view') !== '2d');
+  const walletTodo = myTodo(state.wallet, me, partner);
   const [now, setNow] = useState(Date.now());
   const [follow, setFollow] = useState(true);
   const [engine, setEngine] = useState(() => {
@@ -232,8 +234,10 @@ export default function Main({ state, reload, logout, fb }) {
   };
   useEffect(() => {
     const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
+    const w = () => { setSelected(null); setTab('duo'); setSheet('wallet'); };
     window.addEventListener('dm-open', h);
-    return () => window.removeEventListener('dm-open', h);
+    window.addEventListener('dm-wallet', w);
+    return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-wallet', w); };
   }, []);
 
   const startCreate = () => { setSelected(null); setDraft(d => d || emptyDraft()); setTab('map'); setSheet('create'); };
@@ -261,7 +265,7 @@ export default function Main({ state, reload, logout, fb }) {
         <nav className="tabs" role="tablist" aria-label="Sections" ref={tabsRef}>
           {tabs.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={k === 'duo' ? 'duo-tab' : ''} onClick={() => { setPicking(false); setTab(k); }}>
-              {l}{k === 'brief' && todo > 0 && <span className="badge">{todo}</span>}
+              {l}{k === 'brief' && todo > 0 && <span className="badge">{todo}</span>}{k === 'duo' && walletTodo > 0 && <span className="badge money" aria-label={`${walletTodo} transfert(s) à traiter`}>€</span>}
             </button>
           ))}
         </nav>
@@ -286,7 +290,7 @@ export default function Main({ state, reload, logout, fb }) {
             onPartner={() => partner.location && (setFollow(false), setFocus({ ...partner.location, zoom: 16, k: Date.now() }))}
             onPick={pos => { setPicking(false); placeDraft(pos); setSheet('create'); }}
             onMove={onMove}
-            showPlaces={showPlaces} place={!sel && !picking ? place : null}
+            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d}
             onPlace={p => { setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
           />
           </Suspense>
@@ -318,7 +322,8 @@ export default function Main({ state, reload, logout, fb }) {
                 if (shot) proofId = (await api('POST', '/images', { kind: 'proof', data: shot })).id;
                 return api('POST', `/missions/${sel.id}/done`, { ...(proofId ? { proofId } : {}), ...(spentCents ? { spentCents } : {}) });
               }, () => toast('Envoyée pour validation', `${partner.name} doit confirmer`))}
-              payPartner={partner} toast={toast}
+              budgetTx={state.wallet?.tx?.find(t => t.missionId === sel.id && t.kind === 'credit' && t.status !== 'cancelled')}
+              onWallet={() => window.dispatchEvent(new Event('dm-wallet'))}
               onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), () => { setSelected(null); banner('Mission réussie !', `${partner.name} gagne ${money(sel.points)}`); fanfare(); })}
               onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${partner.name} doit la refaire`))}
               onDelete={() => setAsk({ text: `Supprimer « ${sel.title} » ?`, yes: 'Supprimer', onYes: () => act(() => api('DELETE', `/missions/${sel.id}`), () => setSelected(null)) })}
@@ -340,6 +345,10 @@ export default function Main({ state, reload, logout, fb }) {
           )}
           {geo.err && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
           <div className="mapctl">
+            {engine === 'gl' && (
+              <button className={`ctl v3d${view3d ? ' on' : ''}`} aria-pressed={view3d} aria-label={view3d ? 'Vue 3D (passer en 2D)' : 'Vue 2D (passer en 3D)'}
+                onClick={() => { const v = !view3d; setView3d(v); store.set('dm_view', v ? '3d' : '2d'); }}>{view3d ? '3D' : '2D'}</button>
+            )}
             <button className="ctl" aria-label={`Style de carte : ${{ auto: 'automatique', day: 'jour', night: 'nuit' }[styleChoice]}`} onClick={cycleStyle}>
               {styleChoice === 'auto'
                 ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18z" fill="currentColor" /><circle cx="12" cy="12" r="9" /></svg>
@@ -372,7 +381,7 @@ export default function Main({ state, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && (
-          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')}
+          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo}
             onGoal={(goalTitle, goalTarget) => act(() => api('PATCH', '/couple', { goalTitle, goalTarget }), () => toast(goalTitle ? 'Objectif enregistré' : 'Objectif retiré', goalTitle))}>
             <Shop
               me={me} partner={partner} rewards={rewards} purchases={purchases} balance={bal(me.id).balance} busy={busy}
@@ -408,8 +417,12 @@ export default function Main({ state, reload, logout, fb }) {
       <Sheet open={sheet === 'wallet'} onClose={closeSheet} title="Cagnotte">
         <Wallet state={state} busy={busy} toast={toast} onPhoto={setPhoto}
           onOpenMission={id => { const m = missions.find(x => x.id === id); if (m) openMission(m); }}
-          onCredit={(amount, note) => act(() => api('POST', '/wallet/credit', { amount, note }))}
-          onWithdraw={(amount, note) => act(() => api('POST', '/wallet/withdraw', { amount, note }), () => toast('Argent repris', eur(amount)))}
+          onCredit={(amount, note) => act(() => api('POST', '/wallet/credit', { amount, note }), () => toast('Transfert préparé', `Envoie ${eur(amount)} à ${partner.name}, puis touche « J'ai envoyé l'argent »`))}
+          onGiveBack={(amount, note) => act(() => api('POST', '/wallet/withdraw', { amount, note }), () => toast('Montant mis de côté', `Envoie ${eur(amount)} à ${partner.name}, puis touche « J'ai envoyé l'argent »`))}
+          onAct={(t, action) => act(() => api('POST', `/wallet/${t.id}/${action}`), () => toast(
+            { sent: `${partner.name} va confirmer la réception`, cancel: 'Transfert annulé', approve: `${eur(t.amount)} confirmés ✓`, refuse: 'Transfert refusé' }[action],
+            { sent: 'Tu seras prévenu·e', cancel: '', approve: t.kind === 'credit' ? 'Ajoutés à ta cagnotte' : 'Retour d\'argent confirmé', refuse: `${partner.name} est prévenu·e` }[action],
+            action === 'refuse' ? 'bad' : ''))}
           onSpend={(amount, note, shot) => act(async () => {
             const proofId = shot ? (await api('POST', '/images', { kind: 'proof', data: shot })).id : null;
             return api('POST', '/wallet/spend', { amount, note, ...(proofId ? { proofId } : {}) });
