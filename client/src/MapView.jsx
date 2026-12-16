@@ -54,7 +54,7 @@ function useMarker(mapRef, readyRef) {
  */
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
-  follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
+  follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -146,12 +146,14 @@ export default function MapView({
         style = buildStyle(base, latest.current.mapStyle);
       } catch { /* network hiccup: MapLibre loads the plain style itself, colours are applied once it is ready */ }
       if (dead) return;
+      try {
       m = new GLMap({
         container: el.current, style, center: [start.lng, start.lat], zoom: start.zoom || 14,
         attributionControl: { compact: false }, dragRotate: false, pitchWithRotate: false, touchPitch: false,
         renderWorldCopies: false, fadeDuration: 0, maxZoom: 19, pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         validateStyle: false,
       });
+      } catch (e) { onFail?.(e); return; } // no WebGL or engine refused: the app switches to the simple map
       m.touchZoomRotate.disableRotation();
       map.current = m;
       m.on('load', () => {

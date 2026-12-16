@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import './styles.css';
-import { setToken } from './lib.js';
+import { setToken, reportError } from './lib.js';
+
+window.addEventListener('error', e => reportError('window', e.error || e.message));
+window.addEventListener('unhandledrejection', e => reportError('promise', e.reason));
 
 // demo / magic link: /#login=<session>  → keep the session, then remove it from the address bar and history
 if (location.hash.startsWith('#login=')) {

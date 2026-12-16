@@ -113,7 +113,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: blob:",
+      "img-src 'self' data: blob: https://tile.openstreetmap.org", // the simple fallback map
       "media-src 'self' blob:",
       "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org",
       "manifest-src 'self'",
@@ -596,6 +596,15 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.get('/api/config', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ map: { provider: 'openfreemap' }, build });
+  });
+
+  // errors that happen on a phone end up in the server logs (truncated, no personal data)
+  const logLimit = limiter({ windowMs: 60_000, max: 20 });
+  app.post('/api/client-log', logLimit, (req, res) => {
+    const b = req.body || {};
+    const cut = (v, n) => String(v ?? '').slice(0, n);
+    logger.warn(`[téléphone] ${JSON.stringify({ where: cut(b.where, 40), message: cut(b.message, 300), stack: cut(b.stack, 900), build: cut(b.build, 40), ua: cut(req.get('user-agent'), 180) })}`);
+    res.status(204).end();
   });
 
   app.get('/api/health', async (req, res) => {

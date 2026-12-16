@@ -366,7 +366,10 @@ test('configuration publique : carte vectorielle OpenFreeMap, sans clé', async 
   const csp = h.headers.get('content-security-policy');
   assert.match(csp, /connect-src[^;]*https:\/\/tiles\.openfreemap\.org/, 'la carte vectorielle peut charger ses données');
   assert.match(csp, /worker-src 'self' blob:/);
-  assert.doesNotMatch(csp, /cartocdn|tile\.openstreetmap/, 'plus aucune ancienne source de tuiles');
+  assert.doesNotMatch(csp, /cartocdn/, 'plus de CARTO (clé obligatoire)');
+  assert.match(csp, /img-src[^;]*https:\/\/tile\.openstreetmap\.org/, 'la carte de secours peut charger ses images');
+  // errors from phones reach the server logs; junk is refused gently, floods are limited
+  assert.equal((await fetch(base + '/api/client-log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ where: 'test', message: 'x'.repeat(5000) }) })).status, 204);
   // big answers are compressed
   const big = await fetch(base + '/api/state', { headers: { authorization: `Bearer ${lucas}`, 'accept-encoding': 'gzip' } });
   assert.equal(big.headers.get('content-encoding'), 'gzip');

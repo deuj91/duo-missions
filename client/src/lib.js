@@ -307,3 +307,22 @@ export async function disablePush() {
   const sub = await reg?.pushManager.getSubscription();
   if (sub) { await api('DELETE', '/push/subscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
 }
+
+/* ---------- error reporting (to the server logs) and capability checks ---------- */
+const reported = new Set();
+export function reportError(where, err) {
+  try {
+    const message = String(err?.message || err || 'inconnu');
+    const key = `${where}:${message}`;
+    if (reported.has(key) || reported.size > 20) return;
+    reported.add(key);
+    fetch('/api/client-log', {
+      method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ where, message, stack: String(err?.stack || ''), build: typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : '' }),
+    }).catch(() => {});
+  } catch { /* never throw from the reporter */ }
+}
+/** The vector map needs WebGL 2. */
+export function canUseVectorMap() {
+  try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+}

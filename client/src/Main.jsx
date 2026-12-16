@@ -1,6 +1,16 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-// the map engine is the heaviest part: it loads in parallel so the rest of the app shows at once
-const MapView = lazy(() => import('./MapView.jsx'));
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// The map engine is the heaviest part: it loads in parallel so the rest of the app shows at once.
+// Vector map (smooth, GTA colours) when the phone can; otherwise, or if it fails, the simple image map.
+const retry = load => () => load().catch(() => new Promise(r => setTimeout(r, 800)).then(load));
+const MapView = lazy(retry(() => import('./MapView.jsx')));
+const LiteMapView = lazy(retry(() => import('./LiteMapView.jsx')));
+
+class MapBoundary extends Component {
+  constructor(p) { super(p); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { this.props.onError(error); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 import MissionCard from './MissionCard.jsx';
 import CreateMission from './CreateMission.jsx';
 import DuoView from './DuoView.jsx';
@@ -9,7 +19,7 @@ import BriefView from './BriefView.jsx';
 import ProgressView from './ProgressView.jsx';
 import Settings from './Settings.jsx';
 import { Sheet, Confirm, Lightbox, useImage, Avatar } from './ui.jsx';
-import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare } from './lib.js';
+import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
 const ADDR_WAIT = 'Recherche de l\'adresse…';
@@ -56,6 +66,13 @@ export default function Main({ state, reload, logout, fb }) {
   const [photo, setPhoto] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [follow, setFollow] = useState(true);
+  const [engine, setEngine] = useState(() => (canUseVectorMap() && sessionStorage.getItem('dm_map_lite') !== '1' ? 'gl' : 'lite'));
+  const mapFailed = useCallback(err => {
+    reportError('carte vectorielle', err);
+    try { sessionStorage.setItem('dm_map_lite', '1'); } catch { /* private mode */ }
+    setEngine('lite');
+  }, []);
+  const Engine = engine === 'gl' ? MapView : LiteMapView;
   const [styleChoice, setStyleChoice] = useState(() => store.get('dm_mapstyle') || 'auto');
   const hour = new Date(now).getHours();
   const mapStyle = styleChoice === 'auto' ? (hour >= 19 || hour < 7 ? 'night' : 'day') : styleChoice;
@@ -225,8 +242,10 @@ export default function Main({ state, reload, logout, fb }) {
 
       <main className="views">
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
+          <MapBoundary key={engine} onError={mapFailed}>
           <Suspense fallback={<div className="map" aria-label="Chargement de la carte" />}>
-          <MapView
+          <Engine
+            tiles={{ provider: 'osm' }} onFail={mapFailed}
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
             partner={partner} partnerPhoto={partnerPhoto} mapStyle={mapStyle}
             follow={follow && !sel && !picking}
@@ -239,6 +258,7 @@ export default function Main({ state, reload, logout, fb }) {
             onMove={onMove}
           />
           </Suspense>
+          </MapBoundary>
           {!picking && (
             <div className="mapbar">
               <div className="seg">
