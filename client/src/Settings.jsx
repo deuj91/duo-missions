@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay }) {
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, showPlaces = true, onPlaces }) {
   const [name, setName] = useState(me.name);
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
@@ -21,9 +21,9 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
     } catch (e) { toast(e.message, '', 'bad'); } finally { setPBusy(false); }
   }
   async function share() {
-    const text = `Rejoins-moi sur Duo Missions : ${invite}`;
+    const text = `Rejoins-moi sur Loove : ${invite}`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Duo Missions', text, url: invite });
+      if (navigator.share) await navigator.share({ title: 'Loove', text, url: invite });
       else { await navigator.clipboard.writeText(text); toast('Lien copié', ''); }
     } catch { /* cancelled */ }
   }
@@ -67,6 +67,10 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
       <div className="setting">
         <span><b>Position de {partner.name}</b><small>{partner.sharing ? (partner.location ? 'Visible sur ta carte' : 'Partagée, en attente de son téléphone') : `${partner.name} ne la partage pas`}</small></span>
       </div>
+      <div className="setting">
+        <span><b>Bonnes adresses sur la carte</b><small>Bars, cafés, restos, boutiques autour de toi. Touche une icône pour y créer une mission.</small></span>
+        <button className={`btn sm${showPlaces ? ' ghost' : ''}`} onClick={() => onPlaces?.(!showPlaces)}>{showPlaces ? 'Masquer' : 'Afficher'}</button>
+      </div>
       <fieldset className="fs">
         <legend className="f">Style de carte</legend>
         <div className="opts">
@@ -94,7 +98,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
       {isIOS && !isStandalone() && (
         <div className="hint">
           <b>Installe l'app sur ton iPhone</b>
-          <p>Dans Safari, touche Partager puis « Sur l'écran d'accueil ». Duo Missions s'ouvrira en plein écran et pourra t'envoyer des notifications.</p>
+          <p>Dans Safari, touche Partager puis « Sur l'écran d'accueil ». Loove s'ouvrira en plein écran et pourra t'envoyer des notifications.</p>
         </div>
       )}
       <div className="row"><button className="btn ghost" onClick={onLogout}>Se déconnecter</button></div>

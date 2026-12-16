@@ -21,7 +21,7 @@ if (!secret) {
 const db = await openDb();
 const push = await setupPush(db);
 const app = createApp({ db, secret, push, staticDir: path.join(root, 'dist') });
-const server = app.listen(port, () => console.log(`Duo Missions sur http://localhost:${port} (base : ${db.kind})`));
+const server = app.listen(port, () => console.log(`Loove sur http://localhost:${port} (base : ${db.kind})`));
 
 const stop = async () => {
   app.locals.stop?.();

@@ -21,7 +21,7 @@ export default function Auth({ onToken }) {
   return (
     <main className="gate">
       <form className="card" onSubmit={submit}>
-        <div className="brand big">DUO MISSIONS</div>
+        <div className="brand big">LOOVE</div>
         <p className="lead">Donnez-vous des missions du quotidien sur la vraie carte de votre ville. Chaque mission validée rapporte des points à échanger contre des récompenses.</p>
         <div className="seg wide" role="tablist">
           <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setErr(''); }}>Créer un compte</button>

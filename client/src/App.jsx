@@ -183,7 +183,7 @@ export default function App() {
   else if (!state) {
     screen = (
       <main className="gate"><div className="card center">
-        <div className="brand big">DUO MISSIONS</div>
+        <div className="brand big">LOOVE</div>
         {error
           ? <><p className="err">{error}</p><div className="row"><button className="btn" onClick={reload}>Réessayer</button><button className="btn ghost" onClick={logout}>Se déconnecter</button></div></>
           : <p className="muted"><span className="dotpulse" /> {waking ? 'Réveil du serveur… (jusqu\'à une minute après une longue pause)' : 'Chargement…'}</p>}

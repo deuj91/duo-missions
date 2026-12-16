@@ -63,7 +63,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
-  const title = d.title || 'Duo Missions';
+  const title = d.title || 'Loove';
   e.waitUntil(self.registration.showNotification(title, {
     body: d.body || '',
     icon: '/icon-192.png',

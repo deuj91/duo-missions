@@ -19,6 +19,8 @@ import BriefView from './BriefView.jsx';
 import ProgressView from './ProgressView.jsx';
 import Settings from './Settings.jsx';
 import Wallet from './Wallet.jsx';
+import PlaceCard from './PlaceCard.jsx';
+import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar } from './ui.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros } from './lib.js';
 
@@ -65,6 +67,8 @@ export default function Main({ state, reload, logout, fb }) {
   const [ask, setAsk] = useState(null);
   const [busy, setBusy] = useState(false);
   const [photo, setPhoto] = useState(null);
+  const [place, setPlace] = useState(null); // a good address tapped on the map
+  const [showPlaces, setShowPlaces] = useState(() => store.get('dm_places') !== 'off');
   const [now, setNow] = useState(Date.now());
   const [follow, setFollow] = useState(true);
   const [engine, setEngine] = useState(() => {
@@ -202,7 +206,7 @@ export default function Main({ state, reload, logout, fb }) {
 
   const sel = missions.find(m => m.id === selected) || null;
   const [fresh, setFresh] = useState(null);
-  const select = id => { setFresh(newIds.has(id) ? id : null); setSelected(id); };
+  const select = id => { setPlace(null); setFresh(newIds.has(id) ? id : null); setSelected(id); };
   useEffect(() => { if (selected && !sel) setSelected(null); }, [selected, sel]);
   useEffect(() => { if (sel) markSeen(sel.id); }, [sel, markSeen]);
 
@@ -282,6 +286,8 @@ export default function Main({ state, reload, logout, fb }) {
             onPartner={() => partner.location && (setFollow(false), setFocus({ ...partner.location, zoom: 16, k: Date.now() }))}
             onPick={pos => { setPicking(false); placeDraft(pos); setSheet('create'); }}
             onMove={onMove}
+            showPlaces={showPlaces} place={!sel && !picking ? place : null}
+            onPlace={p => { setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
           />
           </Suspense>
           </MapBoundary>
@@ -318,13 +324,21 @@ export default function Main({ state, reload, logout, fb }) {
               onDelete={() => setAsk({ text: `Supprimer « ${sel.title} » ?`, yes: 'Supprimer', onYes: () => act(() => api('DELETE', `/missions/${sel.id}`), () => setSelected(null)) })}
             />
           )}
-          {!missions.length && !picking && !sel && (
+          {place && !sel && !picking && (
+            <PlaceCard place={place} myPos={geo.pos} partner={partner} onClose={() => setPlace(null)}
+              onMission={pl => {
+                const t = PLACE_TYPES[pl.type] || PLACE_TYPES.restaurant;
+                setDraft({ ...emptyDraft(), title: pl.name ? t.title(pl.name).slice(0, 60) : '', category: t.mission, pos: { lat: pl.lat, lng: pl.lng }, address: pl.name || t.label });
+                setPlace(null); setSelected(null); setSheet('create');
+              }} />
+          )}
+          {!missions.length && !picking && !sel && !place && (
             <div className="empty">
               <b>Votre carte est vide</b>
               <p>Donne ta première mission à {partner.name} avec le bouton rose.</p>
             </div>
           )}
-          {geo.err && !picking && !sel && <div className="geoerr">{geo.err}</div>}
+          {geo.err && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
           <div className="mapctl">
             <button className="ctl" aria-label={`Style de carte : ${{ auto: 'automatique', day: 'jour', night: 'nuit' }[styleChoice]}`} onClick={cycleStyle}>
               {styleChoice === 'auto'
@@ -344,7 +358,7 @@ export default function Main({ state, reload, logout, fb }) {
               <svg width="22" height="22" viewBox="0 0 24 24" fill={follow ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z" /></svg>
             </button>
           </div>
-          {askShare && !me.shareLocation && !picking && !sel && missions.length > 0 && (
+          {askShare && !me.shareLocation && !picking && !sel && !place && missions.length > 0 && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
               <b>Partager ta position avec {partner.name} ?</b>
               <p>{partner.name} te verra en direct sur sa carte pendant que ton app est ouverte. Tu peux arrêter quand tu veux dans les réglages.</p>
@@ -404,10 +418,11 @@ export default function Main({ state, reload, logout, fb }) {
 
       <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
         <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
+          showPlaces={showPlaces} onPlaces={v => { setShowPlaces(v); store.set('dm_places', v ? 'on' : 'off'); if (!v) setPlace(null); }}
           onShare={setSharing} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
-          onLogout={() => setAsk({ text: 'Te déconnecter de Duo Missions sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
+          onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
       </Sheet>
 
       <Confirm ask={ask} onClose={() => setAsk(null)} />

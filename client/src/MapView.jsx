@@ -4,6 +4,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { catIcon, COLORS, distanceKm, fmtKm, initial } from './lib.js';
 import { BASE_STYLE, buildStyle, applyMode } from './mapStyle.js';
+import { PLACE_TYPES, placeIcon, addPlacesLayer, placeFrom } from './places.js';
 
 setWorkerUrl(workerUrl); // the map's background worker is one of the app's own files (works with the strict security policy)
 
@@ -55,19 +56,20 @@ function useMarker(mapRef, readyRef) {
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
+  showPlaces = true, place = null, onPlace,
 }) {
   const el = useRef(null);
   const map = useRef(null);
   const ready = useRef(false);
   const cb = useRef({});
-  cb.current = { onSelect, onPick, onMove, onUserMove, onPartner, picking };
+  cb.current = { onSelect, onPick, onMove, onUserMove, onPartner, onPlace, picking };
   const pins = useRef(new Map()); // missionId -> { marker, el, html }
   const me = useMarker(map, ready);
   const mate = useMarker(map, ready);
   const draft = useMarker(map, ready);
   const pending = useRef([]);
   const latest = useRef({});
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, draftPos, selected, newIds, mapStyle };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place };
 
   // run a camera move once the map exists and has a real size; a failed move must never take the app down
   const whenVisible = fn => {
@@ -126,6 +128,10 @@ export default function MapView({
   const drawDraft = () => {
     draft.set(latest.current.draftPos, '<div class="pin draft" style="--c:#ff3d8b"><div class="pin-head">+</div><div class="pin-tail"></div></div>', { className: 'pin-wrap', anchor: 'bottom' });
   };
+  const drawPlace = () => {
+    const pl = latest.current.place;
+    map.current?.getSource('place-sel')?.setData({ type: 'FeatureCollection', features: pl ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [pl.lng, pl.lat] }, properties: {} }] : [] });
+  };
   const drawRoute = () => {
     const m = map.current;
     if (!m || !ready.current) return;
@@ -156,18 +162,38 @@ export default function MapView({
       } catch (e) { onFail?.(e); return; } // no WebGL or engine refused: the app switches to the simple map
       m.touchZoomRotate.disableRotation();
       map.current = m;
+      el.current._map = m; // handy for tests and debugging
       m.on('load', () => {
         if (dead) return;
         if (typeof style === 'string') applyMode(m, latest.current.mapStyle);
+        // good addresses around: game-style icons read from the map tiles themselves
+        try {
+          for (const t of Object.keys(PLACE_TYPES)) if (!m.hasImage(`place-${t}`)) m.addImage(`place-${t}`, placeIcon(t), { pixelRatio: 2 });
+          m.addSource('place-sel', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+          m.addLayer({ id: 'place-sel', type: 'circle', source: 'place-sel', paint: { 'circle-radius': 21, 'circle-color': 'rgba(255,61,139,.18)', 'circle-stroke-color': '#ff3d8b', 'circle-stroke-width': 3 } });
+          addPlacesLayer(m, { visible: latest.current.showPlaces });
+          el.current.dataset.places = '0';
+        } catch (e) { console.warn('adresses indisponibles :', e.message); }
         m.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} } });
         m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.9 } });
         m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ff3d8b', 'line-width': 5, 'line-dasharray': [0.2, 2.2] } });
         ready.current = true;
         el.current.dataset.ready = '1';
-        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute();
+        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace();
         flush();
       });
-      m.on('click', e => { if (cb.current.picking) cb.current.onPick?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }); });
+      m.on('click', e => {
+        if (cb.current.picking) { cb.current.onPick?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }); return; }
+        if (!m.getLayer('places')) return;
+        // a finger is wide: look a little around the tap
+        const { x, y } = e.point, r = 14;
+        const f = m.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['places'] })[0];
+        cb.current.onPlace?.(f ? placeFrom(f) : null);
+      });
+      m.on('idle', () => {
+        if (!el.current || !m.getLayer('places')) return;
+        el.current.dataset.places = String(m.getLayoutProperty('places', 'visibility') === 'none' ? 0 : m.queryRenderedFeatures({ layers: ['places'] }).length);
+      });
       m.on('moveend', () => { const c = m.getCenter(); cb.current.onMove?.({ lat: c.lat, lng: c.lng, zoom: m.getZoom() }); });
       m.on('dragstart', () => cb.current.onUserMove?.()); // the user takes the camera: stop following
       m.on('error', e => console.warn('carte :', e?.error?.message || e?.message || 'erreur de chargement'));
@@ -188,6 +214,11 @@ export default function MapView({
   useEffect(drawMate, [partner, partnerPhoto]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawRoute, [myPos, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawPlace, [place]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const m = map.current;
+    if (m && ready.current && m.getLayer('places')) m.setLayoutProperty('places', 'visibility', showPlaces ? 'visible' : 'none');
+  }, [showPlaces]);
   useEffect(() => {
     if (el.current) el.current.dataset.style = mapStyle;
     if (map.current && ready.current) applyMode(map.current, mapStyle);

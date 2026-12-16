@@ -34,6 +34,7 @@ export function paintFor(layer, mode) {
       if (id.startsWith('road_area')) return { 'fill-color': c.minor };
       return null;
     case 'line':
+      if (id.endsWith('-glow')) return { 'line-color': c.motorway, 'line-opacity': mode === 'night' ? 0.45 : 0 };
       if (id === 'waterway') return { 'line-color': c.water };
       if (id === 'highway_path') return { 'line-color': c.path };
       if (id === 'highway_minor' || id === 'road_pier') return { 'line-color': c.minor };
@@ -62,6 +63,14 @@ export function buildStyle(base, mode) {
   for (const l of base.layers) {
     if (DROP.test(l.id) || l.source === 'ne2_shaded') continue;
     const p = paintFor(l, mode);
+    if (l.type === 'line' && /motorway.*inner$/.test(l.id) && !l.id.includes('tunnel')) {
+      // a soft neon halo under the big roads, like the in-game night map (hidden by day)
+      const glow = { id: `${l.id}-glow`, type: 'line', source: l.source, 'source-layer': l['source-layer'], filter: l.filter, minzoom: l.minzoom, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: {} };
+      glow.paint = { ...paintFor(glow, mode), 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 8, 3, 12, 8, 16, 26, 19, 60], 'line-blur': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 14, 19, 30] };
+      if (!glow.filter) delete glow.filter;
+      if (glow.minzoom == null) delete glow.minzoom;
+      style.layers.push(glow);
+    }
     style.layers.push(p ? { ...l, paint: { ...(l.paint || {}), ...p } } : l);
   }
   // the relief raster is never shown: do not even declare it

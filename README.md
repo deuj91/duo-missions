@@ -1,4 +1,4 @@
-# Duo Missions — V4
+# Loove — V5
 
 Une application de couple façon jeu en monde ouvert. Chacun donne à l'autre des missions du quotidien, posées sur la **vraie carte de votre ville**. Une mission réussie rapporte de l'argent du jeu ($), à dépenser dans la boutique de récompenses offertes par l'autre.
 

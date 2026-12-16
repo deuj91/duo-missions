@@ -54,7 +54,7 @@ async def main():
             await asyncio.sleep(0.5)
             titles = await page.evaluate("async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => n.title + ' | ' + n.body)")
             print("après un message mal formé :", titles)
-            ok = ok and any(t.startswith("Duo Missions | pas du json") for t in titles)
+            ok = ok and any(t.startswith("Loove | pas du json") for t in titles)
 
             # a new version is deployed while the app is open: it must offer a reload
             sw = ROOT / "dist" / "sw.js"

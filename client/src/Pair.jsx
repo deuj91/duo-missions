@@ -15,9 +15,9 @@ export default function Pair({ state, reload, logout }) {
   };
 
   async function copy() {
-    const text = `Rejoins-moi sur Duo Missions avec le code ${state.couple.code} : ${location.origin}/?code=${state.couple.code}`;
+    const text = `Rejoins-moi sur Loove avec le code ${state.couple.code} : ${location.origin}/?code=${state.couple.code}`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Duo Missions', text });
+      if (navigator.share) await navigator.share({ title: 'Loove', text });
       else { await navigator.clipboard.writeText(text); setCopied(true); }
     } catch { /* user cancelled */ }
   }
