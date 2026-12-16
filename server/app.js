@@ -587,9 +587,11 @@ export function createApp({ db, secret, staticDir, push = null, cartoKey = proce
   });
 
   // public settings for the app: which map tiles to use (a CARTO key is optional, OpenStreetMap needs none)
+  let build = null; // id of the interface being served, so open apps can tell they are out of date
+  try { build = JSON.parse(fs.readFileSync(path.join(staticDir || '', 'build.json'), 'utf8')).build; } catch { /* dev or tests */ }
   app.get('/api/config', (req, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    res.json({ map: cartoKey ? { provider: 'carto', key: cartoKey } : { provider: 'osm' } });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ map: cartoKey ? { provider: 'carto', key: cartoKey } : { provider: 'osm' }, build });
   });
 
   app.get('/api/health', async (req, res) => {

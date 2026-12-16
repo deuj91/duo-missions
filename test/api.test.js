@@ -360,7 +360,8 @@ test('quitter un couple seul, et robustesse des entrées', async () => {
 test('configuration publique : fond de carte sans clé par défaut', async () => {
   const c = await call('GET', '/api/config');
   assert.equal(c.status, 200);
-  assert.deepEqual(c.body, { map: { provider: 'osm' } });
+  assert.deepEqual(c.body.map, { provider: 'osm' });
+  assert.ok('build' in c.body, 'numéro de version publié');
   const h = await fetch(base + '/api/health');
   assert.match(h.headers.get('content-security-policy'), /img-src[^;]*https:\/\/tile\.openstreetmap\.org/);
 });

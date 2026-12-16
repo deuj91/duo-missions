@@ -17,7 +17,20 @@ export default function App() {
 
   /* public settings (map tiles) */
   const [config, setConfig] = useState({ map: { provider: 'osm' } });
-  useEffect(() => { fetch('/api/config').then(r => (r.ok ? r.json() : null)).then(c => c && setConfig(c)).catch(() => {}); }, []);
+  useEffect(() => {
+    // also checks, each time the app comes back to the front, whether a newer version is online
+    let told = false;
+    const check = () => fetch('/api/config', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(c => {
+      if (!c) return;
+      setConfig(c);
+      if (!told && c.build && typeof __BUILD_ID__ !== 'undefined' && c.build !== __BUILD_ID__) { told = true; window.dispatchEvent(new Event('dm-update')); }
+    }).catch(() => {});
+    check();
+    const vis = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', vis);
+    const t = setInterval(check, 10 * 60_000);
+    return () => { document.removeEventListener('visibilitychange', vis); clearInterval(t); };
+  }, []);
 
   /* audio can only start after a tap: unlock it on the first one */
   // iPhone Safari only counts the END of a touch (touchend / pointerup / click) as permission to play sound
@@ -30,7 +43,10 @@ export default function App() {
 
   /* a new version of the app was deployed */
   useEffect(() => {
-    const h = () => toast('Nouvelle version disponible', 'Toucher pour recharger', '', () => location.reload());
+    const h = () => toast('Nouvelle version disponible', 'Toucher pour recharger', '', async () => {
+      try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch { /* ignore */ }
+      location.reload();
+    });
     window.addEventListener('dm-update', h);
     return () => window.removeEventListener('dm-update', h);
   }, [toast]);
