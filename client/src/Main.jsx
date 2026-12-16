@@ -66,10 +66,34 @@ export default function Main({ state, reload, logout, fb }) {
   const [photo, setPhoto] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [follow, setFollow] = useState(true);
-  const [engine, setEngine] = useState(() => (canUseVectorMap() && sessionStorage.getItem('dm_map_lite') !== '1' ? 'gl' : 'lite'));
-  const mapFailed = useCallback(err => {
-    reportError('carte vectorielle', err);
-    try { sessionStorage.setItem('dm_map_lite', '1'); } catch { /* private mode */ }
+  const [engine, setEngine] = useState(() => {
+    let lite = false;
+    try { lite = sessionStorage.getItem('dm_map_lite') === __BUILD_ID__; } catch { /* private mode */ }
+    return canUseVectorMap() && !lite ? 'gl' : 'lite'; // a new version always gets a fresh try
+  });
+  const mapFailed = useCallback(async err => {
+    // what did the phone really receive for the map file? (sent with the report, to fix the cause)
+    let got = '';
+    try {
+      const entry = performance.getEntriesByType('resource').map(e => e.name).reverse().find(n => n.includes('/assets/MapView-'));
+      if (entry) {
+        const r = await fetch(entry, { cache: 'no-store' });
+        got = ` | réseau: ${r.status} ${r.headers.get('content-type')} ${(await r.text()).slice(0, 40).replace(/\s+/g, ' ')}`;
+        const viaSw = await caches?.match(entry);
+        if (viaSw) got += ` | cache: ${viaSw.status} ${viaSw.headers.get('content-type')}`;
+      }
+    } catch { /* diagnostics only */ }
+    reportError('carte vectorielle', { message: `${err?.message || err}${got}`, stack: err?.stack });
+    // first failure in this session: forget every cached file and reload once, the fresh copy usually works
+    let tried = false;
+    try { tried = sessionStorage.getItem('dm_map_reloaded') === __BUILD_ID__; } catch { /* private mode */ }
+    if (!tried) {
+      try { sessionStorage.setItem('dm_map_reloaded', __BUILD_ID__); } catch { /* private mode */ }
+      try { navigator.serviceWorker?.controller?.postMessage({ type: 'purge' }); const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch { /* no cache API */ }
+      setTimeout(() => location.reload(), 300);
+      return;
+    }
+    try { sessionStorage.setItem('dm_map_lite', __BUILD_ID__); } catch { /* private mode */ }
     setEngine('lite');
   }, []);
   const Engine = engine === 'gl' ? MapView : LiteMapView;

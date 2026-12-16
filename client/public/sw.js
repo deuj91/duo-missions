@@ -15,6 +15,18 @@ self.addEventListener('activate', e => {
   );
 });
 
+function looksRight(url, res) {
+  const type = res.headers.get('content-type') || '';
+  if (/\.m?js$/.test(url.pathname)) return /javascript/.test(type);
+  if (/\.css$/.test(url.pathname)) return /css/.test(type);
+  return !/text\/html/.test(type) || url.pathname === '/';
+}
+
+// the app can ask to forget cached files (used when a piece of the app failed to load)
+self.addEventListener('message', e => {
+  if (e.data?.type === 'purge') e.waitUntil(caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))));
+});
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   const url = new URL(req.url);
@@ -30,10 +42,11 @@ self.addEventListener('fetch', e => {
   }
   if (url.pathname.startsWith('/assets/') || SHELL.includes(url.pathname)) {
     e.respondWith(
-      caches.match(req).then(hit => hit || fetch(req).then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+      caches.match(req).then(hit => (hit && looksRight(url, hit) ? hit : fetch(req).then(res => {
+        // keep only the real thing: never a web page stored in place of a script or a style sheet
+        if (res.ok && looksRight(url, res)) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
         return res;
-      })),
+      }))),
     );
   }
 });

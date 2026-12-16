@@ -625,6 +625,12 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }));
     app.use((req, res, next) => {
       if (req.method !== 'GET') return next();
+      // A missing file (e.g. a piece of an older version) must be a real 404: answering with the page instead
+      // makes phones store a web page in place of a script, and that file then fails forever.
+      if (req.path.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(404).type('text/plain').send('Fichier introuvable');
+      }
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(staticDir, 'index.html'));
     });
