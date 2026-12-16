@@ -1,9 +1,17 @@
-# Render Blueprint: one web service (API + app). The database is Neon (see README).
+# Render Blueprint: the web app (API + interface) and its PostgreSQL database, in Frankfurt.
+# Render links the two itself (DATABASE_URL), so no password is ever copied by hand.
+databases:
+  - name: duo-missions-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+
 services:
   - type: web
     name: duo-missions
     runtime: node
     plan: free
+    region: frankfurt
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -15,4 +23,6 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: duo-missions-db
+          property: connectionString

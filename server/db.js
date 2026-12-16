@@ -101,12 +101,19 @@ CREATE TABLE IF NOT EXISTS settings (
 export async function openDb({ url = process.env.DATABASE_URL, dir = process.env.PGLITE_DIR } = {}) {
   let api;
   if (url) {
-    const local = /localhost|127\.0\.0\.1/.test(url);
-    const pool = new pg.Pool({
-      connectionString: url,
-      ssl: local ? false : { rejectUnauthorized: false },
-      max: 10,
-    });
+    // Encrypted by default (hosted databases), plain for a local one or when the URL says sslmode=disable.
+    // If the server turns out not to speak SSL (some private networks), fall back to a plain connection.
+    const plain = /localhost|127\.0\.0\.1/.test(url) || /sslmode=disable/.test(url);
+    const make = ssl => new pg.Pool({ connectionString: url, ssl: ssl ? { rejectUnauthorized: false } : false, max: 10 });
+    let pool = make(!plain);
+    try {
+      await pool.query('SELECT 1');
+    } catch (e) {
+      if (plain || !/does not support SSL/i.test(e.message)) throw e;
+      await pool.end().catch(() => {});
+      pool = make(false);
+    }
+    pool.on('error', e => console.warn('postgres:', e.message)); // a dropped idle connection must not crash the server
     api = {
       kind: 'postgres',
       query: (sql, params) => pool.query(sql, params).then(r => r.rows),
