@@ -1,0 +1,153 @@
+// Database adapter.
+// Production: real PostgreSQL through DATABASE_URL (Neon, Supabase, Render…).
+// Local / tests: PGlite, an embedded PostgreSQL, so no install is needed.
+import pg from 'pg';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS couples (
+  id          TEXT PRIMARY KEY,
+  code        TEXT UNIQUE NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS users (
+  id          TEXT PRIMARY KEY,
+  email       TEXT UNIQUE NOT NULL,
+  name        TEXT NOT NULL,
+  pass_hash   TEXT NOT NULL,
+  couple_id   TEXT REFERENCES couples(id) ON DELETE SET NULL,
+  slot        TEXT CHECK (slot IN ('A','B')),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS users_couple ON users(couple_id);
+CREATE TABLE IF NOT EXISTS missions (
+  id            TEXT PRIMARY KEY,
+  couple_id     TEXT NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  from_user     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_user       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title         TEXT NOT NULL,
+  description   TEXT NOT NULL DEFAULT '',
+  category      TEXT NOT NULL,
+  points        INTEGER NOT NULL,
+  lat           DOUBLE PRECISION NOT NULL,
+  lng           DOUBLE PRECISION NOT NULL,
+  address       TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','validated')),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  done_at       TIMESTAMPTZ,
+  validated_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS missions_couple ON missions(couple_id);
+CREATE TABLE IF NOT EXISTS rewards (
+  id          TEXT PRIMARY KEY,
+  couple_id   TEXT NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  offered_by  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title       TEXT NOT NULL,
+  cost        INTEGER NOT NULL,
+  active      BOOLEAN NOT NULL DEFAULT true,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rewards_couple ON rewards(couple_id);
+CREATE TABLE IF NOT EXISTS purchases (
+  id          TEXT PRIMARY KEY,
+  couple_id   TEXT NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  reward_id   TEXT REFERENCES rewards(id) ON DELETE SET NULL,
+  title       TEXT NOT NULL,
+  cost        INTEGER NOT NULL,
+  buyer       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seller      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  used_at     TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS purchases_couple ON purchases(couple_id);
+
+-- V3 (safe to run on an existing V2 database)
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS avatar_id   TEXT;
+ALTER TABLE couples  ADD COLUMN IF NOT EXISTS goal_title  TEXT;
+ALTER TABLE couples  ADD COLUMN IF NOT EXISTS goal_target INTEGER;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS due_at      TIMESTAMPTZ;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS reminded    BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS proof_id    TEXT;
+-- V4: live location, shared only when the person turns it on
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS share_loc   BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS loc_lat     DOUBLE PRECISION;
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS loc_lng     DOUBLE PRECISION;
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS loc_acc     REAL;
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS loc_heading REAL;
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS loc_at      TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS images (
+  id          TEXT PRIMARY KEY,
+  owner       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  couple_id   TEXT REFERENCES couples(id) ON DELETE CASCADE,
+  mime        TEXT NOT NULL,
+  data        BYTEA NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint    TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs(user_id);
+CREATE TABLE IF NOT EXISTS settings (
+  key    TEXT PRIMARY KEY,
+  value  TEXT NOT NULL
+);
+`;
+
+export async function openDb({ url = process.env.DATABASE_URL, dir = process.env.PGLITE_DIR } = {}) {
+  let api;
+  if (url) {
+    const local = /localhost|127\.0\.0\.1/.test(url);
+    const pool = new pg.Pool({
+      connectionString: url,
+      ssl: local ? false : { rejectUnauthorized: false },
+      max: 10,
+    });
+    api = {
+      kind: 'postgres',
+      query: (sql, params) => pool.query(sql, params).then(r => r.rows),
+      exec: sql => pool.query(sql),
+      async tx(fn) {
+        const c = await pool.connect();
+        try {
+          await c.query('BEGIN');
+          const out = await fn((sql, params) => c.query(sql, params).then(r => r.rows));
+          await c.query('COMMIT');
+          return out;
+        } catch (e) {
+          await c.query('ROLLBACK').catch(() => {});
+          throw e;
+        } finally {
+          c.release();
+        }
+      },
+      close: () => pool.end(),
+    };
+  } else {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const target = dir || './data/pglite';
+    if (!target.startsWith('memory://')) fs.mkdirSync(path.resolve(target), { recursive: true });
+    const db = new PGlite(target);
+    await db.waitReady;
+    // PGlite runs one query at a time; serialise transactions so they never interleave.
+    let chain = Promise.resolve();
+    const serial = fn => {
+      const run = chain.then(fn, fn);
+      chain = run.catch(() => {});
+      return run;
+    };
+    api = {
+      kind: 'pglite',
+      query: (sql, params) => serial(() => db.query(sql, params).then(r => r.rows)),
+      exec: sql => serial(() => db.exec(sql)),
+      tx: fn => serial(() => db.transaction(t => fn((sql, params) => t.query(sql, params).then(r => r.rows)))),
+      close: () => db.close(),
+    };
+  }
+  await api.exec(SCHEMA);
+  return api;
+}

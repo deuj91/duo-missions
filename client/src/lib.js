@@ -1,0 +1,297 @@
+/* ---------- storage ---------- */
+export const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } },
+  json(k, fallback) { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } },
+};
+
+/* ---------- API ---------- */
+const TOKEN = 'dm_token';
+export const getToken = () => store.get(TOKEN);
+export const setToken = t => store.set(TOKEN, t);
+
+export class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export async function api(method, url, body) {
+  const token = getToken();
+  let res;
+  try {
+    res = await fetch(`/api${url}`, {
+      method,
+      headers: {
+        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, 'Pas de connexion internet');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && token) {
+      setToken(null);
+      window.dispatchEvent(new Event('dm-logout'));
+    }
+    throw new ApiError(res.status, data.error || `Erreur ${res.status}`);
+  }
+  return data;
+}
+
+/* ---------- geo ---------- */
+export function distanceKm(a, b) {
+  if (!a || !b) return null;
+  const R = 6371, rad = x => (x * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+export function fmtKm(km) {
+  if (km == null) return '';
+  if (km < 1) return `${Math.max(10, Math.round(km * 1000 / 10) * 10)} m`;
+  return `${km.toLocaleString('fr-FR', { maximumFractionDigits: km < 10 ? 2 : 0 })} km`;
+}
+
+const NOMINATIM = 'https://nominatim.openstreetmap.org';
+function shortAddress(a, fallback) {
+  if (!a) return fallback || '';
+  const street = a.road || a.pedestrian || a.footway || a.square || a.neighbourhood || a.suburb;
+  const place = a.amenity || a.shop || a.leisure || a.tourism || a.building;
+  const num = a.house_number ? `${a.house_number} ` : '';
+  if (place && street) return `${place}, ${street}`;
+  if (street) return `${num}${street}`;
+  return fallback || a.city || a.town || a.village || '';
+}
+export async function reverseGeocode({ lat, lng }) {
+  try {
+    const r = await fetch(`${NOMINATIM}/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=fr&lat=${lat}&lon=${lng}`);
+    if (!r.ok) return '';
+    const j = await r.json();
+    return shortAddress(j.address, (j.display_name || '').split(',').slice(0, 2).join(',')).slice(0, 140);
+  } catch { return ''; }
+}
+export async function searchPlaces(q, near) {
+  const box = near ? `&viewbox=${near.lng - 0.25},${near.lat + 0.25},${near.lng + 0.25},${near.lat - 0.25}` : '';
+  const r = await fetch(`${NOMINATIM}/search?format=jsonv2&addressdetails=1&limit=6&accept-language=fr&q=${encodeURIComponent(q)}${box}`);
+  if (!r.ok) throw new Error('Recherche indisponible');
+  const j = await r.json();
+  return j.map(x => ({
+    lat: +x.lat, lng: +x.lon,
+    label: shortAddress(x.address, x.name || x.display_name.split(',')[0]).slice(0, 140),
+    detail: x.display_name.split(',').slice(1, 4).join(',').trim(),
+  }));
+}
+
+export function directionsUrl({ lat, lng }) {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  return ios ? `https://maps.apple.com/?daddr=${lat},${lng}` : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+}
+
+/* ---------- formatting ---------- */
+export const fmtDate = iso => (iso ? new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+export const initial = name => (name || '?').trim().charAt(0).toUpperCase();
+export const COLORS = { A: '#4fb3ff', B: '#ff5c8a' };
+export const level = earned => Math.floor(earned / 150) + 1;
+
+/* ---------- catalogue ---------- */
+export const CATEGORIES = {
+  cafe: { label: 'Café', d: 'M5 8h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 9.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5v2M11 3.5v2M14 3.5v2' },
+  courses: { label: 'Courses', d: 'M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.8a1 1 0 0 0 1-.8L20 7H6.2M9 20h.01M17 20h.01' },
+  maison: { label: 'Maison', d: 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6' },
+  pressing: { label: 'Pressing', d: 'M8 3 3 6l2 4 3-1v12h8V9l3 1 2-4-5-3a4 4 0 0 1-8 0z' },
+  romance: { label: 'Romantique', d: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z' },
+  sport: { label: 'Sport', d: 'M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12' },
+  sortie: { label: 'Sortie', d: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z' },
+  surprise: { label: 'Surprise', d: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7S10.5 3 8 4.2 9.5 7 12 7zm0 0s1.5-4 4-2.8S14.5 7 12 7z' },
+};
+export const catIcon = (cat, size = 20, color = '#fff') =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${(CATEGORIES[cat] || CATEGORIES.surprise).d}"/></svg>`;
+export const POINTS = [100, 250, 500, 1000, 2500];
+export const IDEAS = [
+  ['Lui apporter un café', 'cafe', 250],
+  ['Récupérer le pressing', 'pressing', 250],
+  ['Faire les courses', 'courses', 500],
+  ['Rapporter des fleurs', 'romance', 500],
+  ['Footing de 30 minutes', 'sport', 500],
+  ['Réserver un resto', 'sortie', 1000],
+];
+export const REWARD_IDEAS = [['Massage de 15 minutes', 1000], ['Tu choisis le film ce soir', 500], ['Petit-déjeuner au lit', 1500], ['Soirée sans corvées', 1200]];
+
+/* ---------- money ($ in-game) ---------- */
+export const money = n => `$${Math.round(Number(n) || 0).toLocaleString('en-US')}`;
+
+/* ---------- ranks, complicity, achievements ---------- */
+export const RANKS = [[0, 'Recrue'], [1000, 'Complice'], [3000, 'Partenaire de choc'], [7500, 'Duo de choc'], [15000, 'Légende']];
+export function rankOf(earned) {
+  let i = 0;
+  while (i + 1 < RANKS.length && earned >= RANKS[i + 1][0]) i++;
+  const [from, title] = RANKS[i];
+  const next = RANKS[i + 1];
+  return { level: i + 1, title, next: next ? next[0] : null, nextTitle: next ? next[1] : null, pct: next ? Math.min(100, Math.round(((earned - from) / (next[0] - from)) * 100)) : 100 };
+}
+const DAY = 86400_000;
+/** 0 to 4 hearts: missions validated by the two of you over the last 7 days. */
+export function complicity(missions, now = Date.now()) {
+  const n = missions.filter(m => m.status === 'validated' && now - Date.parse(m.validatedAt) < 7 * DAY).length;
+  return [1, 3, 6, 10].filter(t => n >= t).length;
+}
+const ymd = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+const shift = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+/** Consecutive days (local time) with at least one mission validated for this user: best run and current run. */
+export function streaks(missions, userId, now = Date.now()) {
+  const days = new Set(missions.filter(m => m.toUser === userId && m.status === 'validated' && m.validatedAt).map(m => ymd(new Date(m.validatedAt))));
+  let best = 0;
+  for (const key of days) {
+    const [y, mo, d] = key.split('-').map(Number);
+    let t = new Date(y, mo, d);
+    if (days.has(ymd(shift(t, -1)))) continue; // not the start of a run
+    let len = 0;
+    while (days.has(ymd(t))) { len++; t = shift(t, 1); }
+    best = Math.max(best, len);
+  }
+  let t = new Date(now);
+  t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  if (!days.has(ymd(t))) t = shift(t, -1); // today not played yet: the run is still alive
+  let current = 0;
+  while (days.has(ymd(t))) { current++; t = shift(t, -1); }
+  return { best, current };
+}
+export const ACHIEVEMENTS = [
+  { id: 'first', title: 'Premier pas', desc: 'Réussir sa première mission', icon: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z', test: c => c.done >= 1 },
+  { id: 'barista', title: 'Barista', desc: '3 missions café', icon: CATEGORIES.cafe.d, test: c => (c.cat.cafe || 0) >= 3 },
+  { id: 'romance', title: 'Grand romantique', desc: '3 missions romantiques', icon: CATEGORIES.romance.d, test: c => (c.cat.romance || 0) >= 3 },
+  { id: 'sport', title: 'Athlète', desc: '5 missions sport', icon: CATEGORIES.sport.d, test: c => (c.cat.sport || 0) >= 5 },
+  { id: 'flash', title: 'Éclair', desc: 'Une mission faite en moins de 30 min', icon: 'M13 2 4 14h7l-1 8 9-12h-7z', test: c => c.flash >= 1 },
+  { id: 'ontime', title: "Pile à l'heure", desc: '3 missions finies avant l\'échéance', icon: 'M12 8v4l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', test: c => c.ontime >= 3 },
+  { id: 'photo', title: 'Paparazzi', desc: '5 missions prouvées en photo', icon: 'M4 7h3l2-3h6l2 3h3v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', test: c => c.photos >= 5 },
+  { id: 'streak', title: 'En série', desc: '3 jours d\'affilée avec une mission réussie', icon: 'M12 2c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-7 2 1 3 3 3 5', test: c => c.streak >= 3 },
+  { id: 'ten', title: 'Inarrêtable', desc: '10 missions réussies', icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4', test: c => c.done >= 10 },
+  { id: 'generous', title: 'Généreux', desc: 'Offrir 3 récompenses', icon: CATEGORIES.surprise.d, test: c => c.offered >= 3 },
+  { id: 'spender', title: 'Flambeur', desc: 'Débloquer 3 récompenses', icon: 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6', test: c => c.bought >= 3 },
+  { id: 'legend', title: 'Légende vivante', desc: '50 missions réussies', icon: 'M2 18h20M4 18l2-10 6 5 6-5 2 10', test: c => c.done >= 50 },
+];
+export function statsFor(userId, missions, purchases, now = Date.now()) {
+  const won = missions.filter(m => m.toUser === userId && m.status === 'validated');
+  const cat = {};
+  for (const m of won) cat[m.category] = (cat[m.category] || 0) + 1;
+  const c = {
+    done: won.length,
+    cat,
+    flash: won.filter(m => m.doneAt && Date.parse(m.doneAt) - Date.parse(m.createdAt) < 30 * 60_000).length,
+    ontime: won.filter(m => m.dueAt && m.doneAt && Date.parse(m.doneAt) <= Date.parse(m.dueAt)).length,
+    photos: won.filter(m => m.proofId).length,
+    streak: streaks(missions, userId, now).best,
+    offered: purchases.filter(p => p.seller === userId && p.usedAt).length,
+    bought: purchases.filter(p => p.buyer === userId).length,
+    given: missions.filter(m => m.fromUser === userId).length,
+  };
+  return { ...c, unlocked: ACHIEVEMENTS.filter(a => a.test(c)).map(a => a.id) };
+}
+
+/* ---------- deadlines ---------- */
+export function dueLabel(iso, now = Date.now()) {
+  if (!iso) return null;
+  const ms = Date.parse(iso) - now;
+  if (ms <= 0) return { text: 'En retard', late: true };
+  const min = Math.round(ms / 60_000);
+  if (min < 60) return { text: `${min} min`, soon: true };
+  if (min < 24 * 60) return { text: `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`, soon: min < 180 };
+  return { text: new Date(iso).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) };
+}
+export function duePresets(now = new Date()) {
+  const at = (d, h) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return x; };
+  const tonight = at(now, 21);
+  const tomorrow = at(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), 20);
+  const list = [['none', 'Sans limite', null], ['1h', 'Dans 1 h', new Date(now.getTime() + 3600_000)], ['3h', 'Dans 3 h', new Date(now.getTime() + 3 * 3600_000)]];
+  if (tonight - now > 90 * 60_000) list.push(['tonight', 'Ce soir 21 h', tonight]);
+  list.push(['tomorrow', 'Demain 20 h', tomorrow]);
+  return list;
+}
+
+/* ---------- photos ---------- */
+/** Resize a picked photo in the browser (keeps uploads small and strips camera metadata). */
+export async function compressImage(file, maxSide = 1280, maxBytes = 900_000) {
+  if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Choisis une photo');
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch {
+    src = await new Promise((ok, ko) => { const img = new Image(); img.onload = () => ok(img); img.onerror = () => ko(new Error('Photo illisible')); img.src = URL.createObjectURL(file); });
+  }
+  const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight;
+  const k = Math.min(1, maxSide / Math.max(w0, h0));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  let q = 0.82, out = c.toDataURL('image/jpeg', q);
+  while (out.length * 0.75 > maxBytes && q > 0.4) { q -= 0.12; out = c.toDataURL('image/jpeg', q); }
+  return out;
+}
+const imgCache = new Map();
+/** Images need the login token, so they are fetched then shown from a local URL. */
+export function loadImage(id) {
+  if (!id) return Promise.resolve(null);
+  if (!imgCache.has(id)) {
+    const p = fetch(`/api/images/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${getToken()}` } })
+      .then(r => (r.ok ? r.blob() : null)).then(b => (b ? URL.createObjectURL(b) : null)).catch(() => null);
+    imgCache.set(id, p);
+    p.then(u => { if (!u) imgCache.delete(id); });
+  }
+  return imgCache.get(id);
+}
+
+/* ---------- sound: an original little fanfare, made in the browser ---------- */
+let audio;
+export function unlockAudio() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+  } catch { /* no audio */ }
+}
+export function fanfare() {
+  if (!audio || audio.state !== 'running' || store.get('dm_sound') === 'off') return;
+  const t0 = audio.currentTime + 0.02;
+  const notes = [[392, 0, 0.12], [523.25, 0.12, 0.12], [659.25, 0.24, 0.12], [783.99, 0.36, 0.5], [659.25, 0.36, 0.5], [523.25, 0.36, 0.5]];
+  for (const [f, at, len] of notes) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0 + at);
+    g.gain.exponentialRampToValueAtTime(0.18, t0 + at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+    o.connect(g).connect(audio.destination);
+    o.start(t0 + at); o.stop(t0 + at + len + 0.05);
+  }
+}
+
+/* ---------- push notifications ---------- */
+const b64 = s => { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+export const isIOS = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent);
+export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+export function pushSupport() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    return isIOS && !isStandalone() ? 'install' : 'unsupported';
+  }
+  return 'ok';
+}
+export async function pushStatus() {
+  if (pushSupport() !== 'ok') return pushSupport();
+  if (Notification.permission === 'denied') return 'denied';
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  return sub ? 'on' : 'off';
+}
+export async function enablePush() {
+  if (pushSupport() !== 'ok') throw new Error(isIOS ? "Installe d'abord l'app sur l'écran d'accueil" : 'Notifications non disponibles sur ce navigateur');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Notifications refusées : autorise-les dans les réglages du téléphone');
+  const reg = await navigator.serviceWorker.ready;
+  const { key } = await api('GET', '/push/key');
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+  await api('POST', '/push/subscribe', sub.toJSON());
+}
+export async function disablePush() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (sub) { await api('DELETE', '/push/subscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+}

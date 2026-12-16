@@ -1,0 +1,364 @@
+// API test suite: node --test test/api.test.js
+// TEST_DATABASE_URL=postgres://… runs the same suite against a real PostgreSQL (tables are reset first).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import https from 'node:https';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+import ece from 'http_ece';
+import { openDb } from '../server/db.js';
+import { createApp } from '../server/app.js';
+import { setupPush } from '../server/push.js';
+
+let server, base, db, app;
+let pushSrv, pushBase, pushInbox = [], pushStatus = 201;
+
+before(async () => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) {
+    const pg = (await import('pg')).default;
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    await c.query('DROP TABLE IF EXISTS purchases, rewards, missions, images, push_subs, settings, users, couples CASCADE');
+    await c.end();
+  }
+  db = await openDb(url ? { url } : { url: '', dir: 'memory://' });
+  const silent = { error() {}, warn() {} };
+  // the fake push service runs over HTTPS with a local test certificate, like Apple's and Google's
+  const dir = new URL('./certs/', import.meta.url);
+  if (!fs.existsSync(new URL('cert.pem', dir))) { // throwaway certificate for 127.0.0.1, created on first run
+    fs.mkdirSync(dir, { recursive: true });
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '3650', '-subj', '/CN=127.0.0.1',
+      '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', fileURLToPath(new URL('key.pem', dir)), '-out', fileURLToPath(new URL('cert.pem', dir))], { stdio: 'ignore' });
+  }
+  const tls = { key: fs.readFileSync(new URL('key.pem', dir)), cert: fs.readFileSync(new URL('cert.pem', dir)) };
+  const push = await setupPush(db, { allowHosts: '127.0.0.1', agent: new https.Agent({ ca: tls.cert }), logger: silent });
+  app = createApp({ db, secret: 'test-secret', push, logger: silent });
+  server = http.createServer(app);
+  await new Promise(r => server.listen(0, r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  // a fake browser push service
+  pushSrv = https.createServer(tls, (req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => { pushInbox.push({ url: req.url, headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(pushStatus); res.end(); });
+  });
+  await new Promise(r => pushSrv.listen(0, r));
+  pushBase = `https://127.0.0.1:${pushSrv.address().port}`;
+});
+after(async () => {
+  app.locals.stop();
+  server.closeAllConnections(); server.close(); pushSrv.close();
+  await db.close();
+});
+
+async function call(method, url, body, token) {
+  const res = await fetch(base + url, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const type = res.headers.get('content-type') || '';
+  return { status: res.status, type, body: type.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer()) };
+}
+const reg = async (email, name) => (await call('POST', '/api/auth/register', { email, name, password: 'motdepasse1' })).body.token;
+const state = async t => (await call('GET', '/api/state', null, t)).body;
+const NIC = { lat: 35.1856, lng: 33.3823 };
+const until = async (fn, ms = 3000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await new Promise(r => setTimeout(r, 30)); } return false; };
+// tiny but real JPEG header + filler (the server checks the file signature)
+const JPEG = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(400)]).toString('base64');
+
+let lucas, lea, intrus, code, missionId;
+
+test('inscription et connexion', async () => {
+  lucas = await reg('lucas@test.fr', 'Lucas');
+  lea = await reg('LEA@test.fr', 'Léa');
+  intrus = await reg('intrus@test.fr', 'Intrus');
+  assert.ok(lucas && lea && intrus);
+  assert.equal((await call('POST', '/api/auth/register', { email: 'lucas@test.fr', name: 'X', password: 'motdepasse1' })).status, 409);
+  assert.equal((await call('POST', '/api/auth/register', { email: 'bad', name: 'X', password: 'motdepasse1' })).status, 400);
+  assert.equal((await call('POST', '/api/auth/register', { email: 'a@b.fr', name: 'X', password: 'court' })).status, 400);
+  assert.equal((await call('POST', '/api/auth/register', { email: 'a@b.fr', name: '   ', password: 'motdepasse1' })).status, 400);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'lea@test.fr', password: 'motdepasse1' })).status, 200);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'lea@test.fr', password: 'mauvais!!' })).status, 401);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'personne@test.fr', password: 'x' })).status, 401);
+  assert.equal((await call('GET', '/api/state')).status, 401);
+  assert.equal((await call('GET', '/api/state', null, 'faux.jeton.ici')).status, 401);
+});
+
+test('création et rejoindre un couple', async () => {
+  const c = await call('POST', '/api/couple', null, lucas);
+  assert.equal(c.status, 201);
+  code = c.body.code;
+  assert.match(code, /^[A-Z0-9]{6}$/);
+  assert.equal((await call('POST', '/api/couple', null, lucas)).status, 409);
+  assert.equal((await call('POST', '/api/missions', { title: 'Test', category: 'cafe', points: 250, ...NIC }, lucas)).status, 409);
+  assert.equal((await call('POST', '/api/couple/join', { code: 'ZZZZZZ' }, lea)).status, 404);
+  assert.equal((await call('POST', '/api/couple/join', { code: 'abc' }, lea)).status, 400);
+  assert.equal((await call('POST', '/api/couple/join', { code: ` ${code.toLowerCase()} ` }, lea)).status, 200);
+  assert.equal((await call('POST', '/api/couple/join', { code }, intrus)).status, 409, 'couple complet');
+  const s = await state(lea);
+  assert.equal(s.partner.name, 'Lucas');
+  assert.equal(s.me.slot, 'B');
+  assert.equal(s.couple.code, code);
+  assert.equal(s.couple.goalTarget, 0);
+});
+
+test('cycle de vie d\'une mission', async () => {
+  for (const bad of [
+    { title: 'x', category: 'cafe', points: 250, ...NIC },
+    { title: 'Café', category: 'nope', points: 250, ...NIC },
+    { title: 'Café', category: 'cafe', points: 33, ...NIC },
+    { title: 'Café', category: 'cafe', points: 250, lat: 200, lng: 0 },
+    { title: 'Café', category: 'cafe', points: 250, lat: 'abc', lng: 0 },
+    { title: 'Café', category: 'cafe', points: 250, ...NIC, description: 'x'.repeat(281) },
+  ]) assert.equal((await call('POST', '/api/missions', bad, lucas)).status, 400, JSON.stringify(bad).slice(0, 60));
+  const m = await call('POST', '/api/missions', {
+    title: 'Lui apporter un café', description: 'Un americano glacé', category: 'cafe', points: 500, address: 'Rue Ledra', ...NIC,
+  }, lucas);
+  assert.equal(m.status, 201);
+  missionId = m.body.id;
+  assert.equal(m.body.dueAt, null);
+  assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, intrus)).status, 409);
+  assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, lucas)).status, 403);
+  assert.equal((await call('POST', `/api/missions/${missionId}/validate`, null, lucas)).status, 409);
+  assert.equal((await call('POST', '/api/missions/inexistante/done', null, lea)).status, 404);
+  assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, lea)).status, 200);
+  assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, lea)).status, 409);
+  assert.equal((await call('POST', `/api/missions/${missionId}/validate`, null, lea)).status, 403);
+  assert.equal((await call('DELETE', `/api/missions/${missionId}`, null, lucas)).status, 409, 'pas de suppression après "fait"');
+  assert.equal((await call('POST', `/api/missions/${missionId}/reject`, null, lucas)).status, 200);
+  assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, lea)).status, 200);
+  const v = await call('POST', `/api/missions/${missionId}/validate`, null, lucas);
+  assert.equal(v.status, 200);
+  assert.equal(v.body.status, 'validated');
+  assert.equal((await call('POST', `/api/missions/${missionId}/reject`, null, lucas)).status, 409, 'pas de retour après validation');
+  const s = await state(lea);
+  assert.equal(s.balances[s.me.id].balance, 500);
+  assert.equal(s.balances[s.partner.id].balance, 0);
+});
+
+test('suppression d\'une mission ouverte', async () => {
+  const m = await call('POST', '/api/missions', { title: 'Récupérer le pressing', category: 'pressing', points: 250, ...NIC }, lea);
+  assert.equal((await call('DELETE', `/api/missions/${m.body.id}`, null, lucas)).status, 403);
+  assert.equal((await call('DELETE', `/api/missions/${m.body.id}`, null, lea)).status, 200);
+  assert.equal((await call('DELETE', `/api/missions/${m.body.id}`, null, lea)).status, 404);
+});
+
+test('échéances et rappel une heure avant', async () => {
+  const past = new Date(Date.now() - 3600_000).toISOString();
+  const far = new Date(Date.now() + 100 * 86400_000).toISOString();
+  assert.equal((await call('POST', '/api/missions', { title: 'Trop tard', category: 'maison', points: 100, ...NIC, dueAt: past }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/missions', { title: 'Trop loin', category: 'maison', points: 100, ...NIC, dueAt: far }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/missions', { title: 'Nul', category: 'maison', points: 100, ...NIC, dueAt: 'demain' }, lucas)).status, 400);
+  const soon = new Date(Date.now() + 30 * 60_000).toISOString();
+  const later = new Date(Date.now() + 5 * 3600_000).toISOString();
+  const a = await call('POST', '/api/missions', { title: 'Vider le lave-vaisselle', category: 'maison', points: 100, ...NIC, dueAt: soon }, lucas);
+  await call('POST', '/api/missions', { title: 'Réserver le resto', category: 'sortie', points: 1000, ...NIC, dueAt: later }, lucas);
+  assert.equal(a.status, 201);
+  assert.equal(Math.round(Date.parse(a.body.dueAt) / 1000), Math.round(Date.parse(soon) / 1000));
+  assert.equal(await app.locals.runReminders(), 1, 'seule la mission à moins d\'une heure est rappelée');
+  assert.equal(await app.locals.runReminders(), 0, 'un seul rappel par mission');
+});
+
+test('photos : avatar, preuve de mission, droits d\'accès', async () => {
+  assert.equal((await call('POST', '/api/images', { kind: 'avatar', data: 'data:image/jpeg;base64,AAAA' }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/images', { kind: 'avatar', data: 'data:text/html;base64,PGgxPg==' }, lucas)).status, 400);
+  const fake = 'data:image/png;base64,' + crypto.randomBytes(300).toString('base64');
+  assert.equal((await call('POST', '/api/images', { kind: 'avatar', data: fake }, lucas)).status, 400, 'signature de fichier vérifiée');
+  assert.equal((await call('POST', '/api/images', { kind: 'virus', data: JPEG }, lucas)).status, 400);
+  const big = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_300_000)]).toString('base64');
+  assert.equal((await call('POST', '/api/images', { kind: 'avatar', data: big }, lucas)).status, 413);
+
+  const av = await call('POST', '/api/images', { kind: 'avatar', data: JPEG }, lucas);
+  assert.equal(av.status, 201);
+  const s = await state(lea);
+  assert.equal(s.partner.avatarId, av.body.id);
+  const seen = await call('GET', `/api/images/${av.body.id}`, null, lea);
+  assert.equal(seen.status, 200);
+  assert.equal(seen.type, 'image/jpeg');
+  assert.equal((await call('GET', `/api/images/${av.body.id}`, null, intrus)).status, 404, 'un inconnu ne voit pas la photo');
+  assert.equal((await call('GET', `/api/images/${av.body.id}`)).status, 401);
+  // a new avatar replaces (and deletes) the old one
+  const av2 = await call('POST', '/api/images', { kind: 'avatar', data: JPEG }, lucas);
+  assert.equal((await call('GET', `/api/images/${av.body.id}`, null, lucas)).status, 404);
+  assert.equal((await state(lucas)).me.avatarId, av2.body.id);
+
+  // photo proof
+  const m = await call('POST', '/api/missions', { title: 'Acheter des fleurs', category: 'romance', points: 500, ...NIC }, lucas);
+  const lucasImg = (await call('POST', '/api/images', { kind: 'proof', data: JPEG }, lucas)).body.id;
+  assert.equal((await call('POST', `/api/missions/${m.body.id}/done`, { proofId: lucasImg }, lea)).status, 400, 'pas la photo d\'un autre');
+  const proof = await call('POST', '/api/images', { kind: 'proof', data: JPEG }, lea);
+  const d = await call('POST', `/api/missions/${m.body.id}/done`, { proofId: proof.body.id }, lea);
+  assert.equal(d.status, 200);
+  assert.equal(d.body.proofId, proof.body.id);
+  assert.equal((await call('GET', `/api/images/${proof.body.id}`, null, lucas)).status, 200);
+  assert.equal((await call('POST', '/api/images', { kind: 'proof', data: JPEG }, await reg('solo1@test.fr', 'Solo'))).status, 409);
+  const r = await call('POST', `/api/missions/${m.body.id}/reject`, null, lucas);
+  assert.equal(r.body.proofId, null, 'refuser efface la preuve');
+});
+
+test('objectif commun du duo', async () => {
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'Week-end à Rome', goalTarget: 5 }, lea)).status, 400);
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'Week-end à Rome', goalTarget: 6000 }, lea)).status, 200);
+  const s = await state(lucas);
+  assert.equal(s.couple.goalTitle, 'Week-end à Rome');
+  assert.equal(s.couple.goalTarget, 6000);
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: '' }, lucas)).status, 200);
+  assert.equal((await state(lea)).couple.goalTarget, 0);
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'X', goalTarget: 500 }, intrus)).status, 409);
+});
+
+test('récompenses et achats (solde, achats simultanés)', async () => {
+  const r = await call('POST', '/api/rewards', { title: 'Massage de 15 minutes', cost: 300 }, lucas);
+  assert.equal(r.status, 201);
+  assert.equal((await call('POST', '/api/rewards', { title: 'Trop bas', cost: 10 }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/rewards', { title: 'Pas entier', cost: 99.5 }, lucas)).status, 400);
+  assert.equal((await call('POST', `/api/rewards/${r.body.id}/buy`, null, lucas)).status, 403, 'pas sa propre récompense');
+  assert.equal((await call('POST', `/api/rewards/${r.body.id}/buy`, null, intrus)).status, 409);
+  // Léa a $500 : deux achats simultanés à $300 → un seul passe
+  const both = await Promise.all([1, 2].map(() => call('POST', `/api/rewards/${r.body.id}/buy`, null, lea)));
+  assert.deepEqual(both.map(x => x.status).sort(), [201, 409]);
+  assert.match(both.find(x => x.status === 409).body.error, /Il te manque \$100/);
+  const s = await state(lea);
+  assert.equal(s.balances[s.me.id].balance, 200);
+  const p = s.purchases[0];
+  assert.equal((await call('POST', `/api/purchases/${p.id}/use`, null, lea)).status, 404, 'seul le vendeur marque offert');
+  assert.equal((await call('POST', `/api/purchases/${p.id}/use`, null, lucas)).status, 200);
+  assert.equal((await call('POST', `/api/purchases/${p.id}/use`, null, lucas)).status, 404);
+  assert.equal((await call('DELETE', `/api/rewards/${r.body.id}`, null, lea)).status, 404);
+  assert.equal((await call('DELETE', `/api/rewards/${r.body.id}`, null, lucas)).status, 200);
+  assert.equal((await call('POST', `/api/rewards/${r.body.id}/buy`, null, lea)).status, 404, 'récompense retirée');
+});
+
+test('notifications push : abonnement, envoi chiffré, nettoyage', async () => {
+  const key = await call('GET', '/api/push/key');
+  assert.equal(key.status, 200);
+  assert.match(key.body.key, /^[A-Za-z0-9_-]{80,}$/);
+  // a real browser-like key pair, so the payload can be decrypted
+  const ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys();
+  const authSecret = crypto.randomBytes(16);
+  const sub = { endpoint: `${pushBase}/lea-phone`, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: authSecret.toString('base64url') } };
+  assert.equal((await call('POST', '/api/push/subscribe', { ...sub, endpoint: 'https://evil.example.com/x' }, lea)).status, 400, 'hôte non autorisé');
+  assert.equal((await call('POST', '/api/push/subscribe', { ...sub, endpoint: 'file:///etc/passwd' }, lea)).status, 400);
+  assert.equal((await call('POST', '/api/push/subscribe', { ...sub, endpoint: sub.endpoint.replace('https', 'http') }, lea)).status, 400, 'HTTPS obligatoire');
+  assert.equal((await call('POST', '/api/push/subscribe', { ...sub, keys: { p256dh: 'x', auth: 'y' } }, lea)).status, 400);
+  assert.equal((await call('POST', '/api/push/subscribe', sub, lea)).status, 201);
+  assert.equal((await call('POST', '/api/push/subscribe', sub, lea)).status, 201, 'ré-abonnement idempotent');
+
+  pushInbox = [];
+  await call('POST', '/api/missions', { title: 'Récupérer le pressing', category: 'pressing', points: 250, ...NIC }, lucas);
+  assert.ok(await until(() => pushInbox.length === 1), 'Léa reçoit une notification');
+  const msg = pushInbox[0];
+  assert.equal(msg.url, '/lea-phone');
+  assert.match(msg.headers.authorization, /^vapid t=.+, k=.+/);
+  assert.equal(msg.headers['content-encoding'], 'aes128gcm');
+  const clear = JSON.parse(ece.decrypt(msg.body, { version: 'aes128gcm', privateKey: ecdh, authSecret }).toString());
+  assert.equal(clear.title, 'Nouvelle mission de Lucas');
+  assert.match(clear.body, /Récupérer le pressing · \$250/);
+  assert.equal(clear.kind, 'mission_new');
+
+  // Léa acts: Lucas has no subscription, Léa must not be notified of her own action
+  pushInbox = [];
+  const mid = clear.id;
+  await call('POST', `/api/missions/${mid}/done`, null, lea);
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(pushInbox.length, 0, 'pas de notification pour sa propre action');
+
+  // the push service says the phone unsubscribed → the subscription is removed
+  pushStatus = 410;
+  await call('POST', `/api/missions/${mid}/reject`, null, lucas);
+  assert.ok(await until(() => pushInbox.length === 1));
+  await new Promise(r => setTimeout(r, 200));
+  pushStatus = 201; pushInbox = [];
+  await call('POST', '/api/missions', { title: 'Encore une', category: 'maison', points: 100, ...NIC }, lucas);
+  await new Promise(r => setTimeout(r, 400));
+  assert.equal(pushInbox.length, 0, 'abonnement expiré supprimé');
+  assert.equal((await call('DELETE', '/api/push/subscribe', sub, lea)).status, 200);
+});
+
+test('position en direct : seulement si on la partage, et seulement au partenaire', async () => {
+  const here = { lat: 35.1725, lng: 33.3617, acc: 12, heading: 370 };
+  assert.deepEqual((await call('PUT', '/api/location', here, lea)).body, { stored: false, reason: 'off' }, 'rien n\'est gardé sans accord');
+  assert.equal((await state(lucas)).partner.location, null);
+  assert.equal((await state(lucas)).partner.sharing, false);
+  assert.equal((await call('PATCH', '/api/me', { shareLocation: 'oui' }, lea)).status, 400);
+  assert.equal((await call('PATCH', '/api/me', {}, lea)).status, 400);
+  assert.equal((await call('PATCH', '/api/me', { shareLocation: true }, lea)).status, 200);
+  assert.equal((await state(lea)).me.shareLocation, true);
+  assert.equal((await call('PUT', '/api/location', { lat: 91, lng: 0 }, lea)).status, 400);
+  // the partner gets it live, over the event stream
+  const ctrl = new AbortController();
+  const res = await fetch(`${base}/api/stream?token=${lucas}`, { signal: ctrl.signal });
+  const reader = res.body.getReader();
+  const got = (async () => { let buf = ''; while (!buf.includes('"location"')) { const { value, done } = await reader.read(); if (done) break; buf += new TextDecoder().decode(value); } return buf; })();
+  await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual((await call('PUT', '/api/location', here, lea)).body, { stored: true });
+  const buf = await Promise.race([got, new Promise(r => setTimeout(() => r('TIMEOUT'), 3000))]);
+  ctrl.abort();
+  assert.match(buf, /"kind":"location"/);
+  assert.match(buf, /"lat":35.1725/);
+  assert.equal((await call('PUT', '/api/location', here, lea)).body.reason, 'too_soon', 'les rafales sont ignorées');
+  const loc = (await state(lucas)).partner.location;
+  assert.equal(loc.lat, 35.1725);
+  assert.equal(loc.heading, 10, 'cap ramené entre 0 et 360');
+  assert.ok(Date.now() - Date.parse(loc.at) < 10_000);
+  assert.equal((await state(intrus)).partner, null, 'un inconnu ne voit rien');
+  // turning it off erases the position
+  assert.equal((await call('PATCH', '/api/me', { shareLocation: false }, lea)).status, 200);
+  const after = (await state(lucas)).partner;
+  assert.equal(after.location, null);
+  assert.equal(after.sharing, false);
+  assert.equal((await call('PATCH', '/api/me', { name: 'Léa' }, lea)).status, 200, 'le prénom seul se modifie toujours');
+});
+
+test('synchronisation en direct (SSE)', async () => {
+  const ctrl = new AbortController();
+  const res = await fetch(`${base}/api/stream?token=${lea}`, { signal: ctrl.signal });
+  assert.equal(res.status, 200);
+  const reader = res.body.getReader();
+  const got = (async () => {
+    let buf = '';
+    while (!buf.includes('mission_new')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += new TextDecoder().decode(value);
+    }
+    return buf;
+  })();
+  await new Promise(r => setTimeout(r, 100));
+  await call('POST', '/api/missions', { title: 'Acheter du pain', category: 'courses', points: 100, ...NIC }, lucas);
+  const buf = await Promise.race([got, new Promise(r => setTimeout(() => r('TIMEOUT'), 3000))]);
+  ctrl.abort();
+  assert.match(buf, /mission_new/);
+  assert.equal((await fetch(`${base}/api/stream?token=nope`)).status, 401);
+});
+
+test('quitter un couple seul, et robustesse des entrées', async () => {
+  const solo = await reg('solo@test.fr', 'Solo');
+  assert.equal((await call('POST', '/api/couple', null, solo)).status, 201);
+  assert.equal((await call('POST', '/api/couple/leave', null, solo)).status, 200);
+  assert.equal((await call('POST', '/api/couple/leave', null, solo)).status, 409);
+  assert.equal((await call('POST', '/api/couple/leave', null, lucas)).status, 409);
+  const raw = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
+  assert.equal(raw.status, 400);
+  const huge = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'x'.repeat(30000) }) });
+  assert.equal(huge.status, 413);
+  assert.equal((await call('GET', '/api/nope')).status, 404);
+  assert.equal((await call('PATCH', '/api/me', { name: 'x'.repeat(25) }, solo)).status, 400);
+  // SQL-looking input is stored as plain text
+  assert.equal((await call('PATCH', '/api/me', { name: "Rob'); DROP--" }, solo)).status, 200);
+  assert.equal((await state(solo)).me.name, "Rob'); DROP--");
+  const h = await fetch(base + '/api/health');
+  assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(h.headers.get('content-security-policy'), /default-src 'self'/);
+});
+
+test('limitation des tentatives de connexion', async () => {
+  let last;
+  for (let i = 0; i < 20; i++) last = await call('POST', '/api/auth/login', { email: 'brute@test.fr', password: `essai${i}` });
+  assert.equal(last.status, 429);
+});

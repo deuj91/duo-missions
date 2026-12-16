@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react';
+import { store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
+import { Avatar } from './ui.jsx';
+
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast }) {
+  const [name, setName] = useState(me.name);
+  const [push, setPush] = useState('…');
+  const [pBusy, setPBusy] = useState(false);
+  const [sound, setSound] = useState(store.get('dm_sound') !== 'off');
+  useEffect(() => { pushStatus().then(setPush).catch(() => setPush('unsupported')); }, []);
+  const invite = `${location.origin}/?code=${code}`;
+
+  async function togglePush() {
+    setPBusy(true);
+    try {
+      if (push === 'on') { await disablePush(); toast('Notifications désactivées', ''); } else { await enablePush(); toast('Notifications activées', `Tu seras prévenu·e même téléphone verrouillé`); }
+      setPush(await pushStatus());
+    } catch (e) { toast(e.message, '', 'bad'); } finally { setPBusy(false); }
+  }
+  async function share() {
+    const text = `Rejoins-moi sur Duo Missions : ${invite}`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Duo Missions', text, url: invite });
+      else { await navigator.clipboard.writeText(text); toast('Lien copié', ''); }
+    } catch { /* cancelled */ }
+  }
+  const pushText = {
+    on: 'Activées sur ce téléphone', off: 'Désactivées', denied: 'Bloquées dans les réglages du téléphone',
+    install: "Installe d'abord l'app sur l'écran d'accueil", unsupported: 'Non disponibles sur ce navigateur', '…': '…',
+  }[push] || push;
+
+  return (
+    <>
+      <div className="me-row">
+        <Avatar user={me} size={64} />
+        <label className="btn ghost sm filebtn">
+          {me.avatarId ? 'Changer ma photo' : 'Ajouter ma photo'}
+          <input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onAvatar(f); }} />
+        </label>
+      </div>
+      <form onSubmit={e => { e.preventDefault(); if (name.trim()) onRename(name.trim()); }}>
+        <label className="f" htmlFor="pn">Ton prénom</label>
+        <div className="inline">
+          <input className="in" id="pn" maxLength={24} value={name} onChange={e => setName(e.target.value)} />
+          <button className="btn" type="submit" disabled={busy || !name.trim() || name.trim() === me.name}>Enregistrer</button>
+        </div>
+      </form>
+
+      <h4>Carte et position</h4>
+      <div className="setting">
+        <span><b>Partager ma position avec {partner.name}</b><small>{me.shareLocation ? `${partner.name} te voit en direct quand ton app est ouverte` : 'Ta position reste sur ton téléphone'}</small></span>
+        <button className={`btn sm${me.shareLocation ? ' ghost' : ''}`} disabled={busy} onClick={() => onShare(!me.shareLocation)}>{me.shareLocation ? 'Arrêter' : 'Partager'}</button>
+      </div>
+      <div className="setting">
+        <span><b>Position de {partner.name}</b><small>{partner.sharing ? (partner.location ? 'Visible sur ta carte' : 'Partagée, en attente de son téléphone') : `${partner.name} ne la partage pas`}</small></span>
+      </div>
+      <fieldset className="fs">
+        <legend className="f">Style de carte</legend>
+        <div className="opts">
+          {[['auto', 'Auto (jour / nuit)'], ['day', 'Jour'], ['night', 'Nuit']].map(([k, l]) => (
+            <label key={k}><input type="radio" name="mapstyle" checked={styleChoice === k} onChange={() => onStyle(k)} /><span>{l}</span></label>
+          ))}
+        </div>
+      </fieldset>
+
+      <h4>Notifications</h4>
+      <div className="setting">
+        <span><b>Sur l'écran verrouillé</b><small>{pushText}</small></span>
+        {(push === 'on' || push === 'off') && <button className={`btn sm${push === 'on' ? ' ghost' : ''}`} disabled={pBusy} onClick={togglePush}>{push === 'on' ? 'Désactiver' : 'Activer'}</button>}
+      </div>
+      <div className="setting">
+        <span><b>Son de mission réussie</b><small>{sound ? 'Activé' : 'Coupé'}</small></span>
+        <button className="btn ghost sm" onClick={() => { const v = !sound; setSound(v); store.set('dm_sound', v ? null : 'off'); }}>{sound ? 'Couper' : 'Activer'}</button>
+      </div>
+
+      <h4>Votre duo</h4>
+      <p className="muted">Connecté·e avec <b>{partner.name}</b> · code <b className="mono">{code}</b></p>
+      <p className="muted">Compte : {me.email}</p>
+      <div className="row tight"><button className="btn ghost" onClick={share}>Partager le lien de l'app</button></div>
+
+      {isIOS && !isStandalone() && (
+        <div className="hint">
+          <b>Installe l'app sur ton iPhone</b>
+          <p>Dans Safari, touche Partager puis « Sur l'écran d'accueil ». Duo Missions s'ouvrira en plein écran et pourra t'envoyer des notifications.</p>
+        </div>
+      )}
+      <div className="row"><button className="btn ghost" onClick={onLogout}>Se déconnecter</button></div>
+    </>
+  );
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Duo Missions",
+  "short_name": "Duo Missions",
+  "description": "Des missions du quotidien pour les couples, sur la vraie carte de votre ville.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#151a33",
+  "theme_color": "#151a33",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

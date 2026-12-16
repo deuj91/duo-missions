@@ -1,0 +1,66 @@
+// Service worker: installable app, instant start, and lock-screen notifications.
+// API calls are never cached: missions always come fresh from the server.
+const CACHE = 'duo-missions-v4.0.0';
+const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req)
+        .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); return res; })
+        .catch(() => caches.match('/')),
+    );
+    return;
+  }
+  if (url.pathname.startsWith('/assets/') || SHELL.includes(url.pathname)) {
+    e.respondWith(
+      caches.match(req).then(hit => hit || fetch(req).then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+        return res;
+      })),
+    );
+  }
+});
+
+/* ---------- lock-screen notifications ---------- */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  const title = d.title || 'Duo Missions';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: d.body || '',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: d.id ? `m-${d.id}` : d.kind || 'duo',
+    renotify: true,
+    data: { id: d.id || null, kind: d.kind || null },
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const { id, kind } = e.notification.data || {};
+  const url = id && (String(kind || '').startsWith('mission') || kind === 'reminder') ? `/?m=${encodeURIComponent(id)}` : '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) {
+      if ('focus' in c) { c.postMessage({ type: 'open', id, kind }); return c.focus(); }
+    }
+    return self.clients.openWindow(url);
+  }));
+});

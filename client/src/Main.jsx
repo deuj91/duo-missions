@@ -1,0 +1,353 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import MapView from './MapView.jsx';
+import MissionCard from './MissionCard.jsx';
+import CreateMission from './CreateMission.jsx';
+import DuoView from './DuoView.jsx';
+import Shop from './Shop.jsx';
+import BriefView from './BriefView.jsx';
+import ProgressView from './ProgressView.jsx';
+import Settings from './Settings.jsx';
+import { Sheet, Confirm, Lightbox, useImage, Avatar } from './ui.jsx';
+import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare } from './lib.js';
+
+const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
+const ADDR_WAIT = 'Recherche de l\'adresse…';
+
+function useGeo() {
+  const [g, setG] = useState({ pos: null, acc: null, heading: null, err: '' });
+  useEffect(() => {
+    if (!('geolocation' in navigator)) { setG(x => ({ ...x, err: 'La géolocalisation n\'est pas disponible sur cet appareil.' })); return; }
+    const id = navigator.geolocation.watchPosition(
+      p => setG(prev => {
+        const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        // ignore jitter under 5 m so the map does not redraw for nothing
+        const moving = Number.isFinite(p.coords.heading) && (p.coords.speed || 0) > 0.6;
+        const heading = moving ? p.coords.heading : null;
+        if (prev.pos && distanceKm(prev.pos, pos) < 0.005 && Math.abs((prev.acc || 0) - p.coords.accuracy) < 5 && (heading == null) === (prev.heading == null)) return prev;
+        return { pos, acc: p.coords.accuracy, heading, err: '' };
+      }),
+      e => setG(x => ({ ...x, err: e.code === 1 ? 'Localisation refusée : autorise-la dans les réglages pour voir ta position et les distances.' : 'Position introuvable pour le moment.' })),
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, []);
+  return g;
+}
+
+const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 250, pos: null, address: '', dueKey: 'none', due: null });
+
+export default function Main({ state, reload, logout, fb }) {
+  const { me, partner, missions, rewards, purchases, balances } = state;
+  const { toast, banner } = fb;
+  const slotOf = useCallback(id => (id === me.id ? me.slot : partner.slot), [me.id, me.slot, partner.slot]);
+  const nameOf = id => (id === me.id ? me.name : partner.name);
+  const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
+
+  const [tab, setTab] = useState(() => store.get('dm_tab') || 'map');
+  const [sheet, setSheet] = useState(null); // 'create' | 'settings' | null
+  const [filter, setFilter] = useState('all');
+  const [selected, setSelected] = useState(null);
+  const [focus, setFocus] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const [ask, setAsk] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [photo, setPhoto] = useState(null);
+  const [now, setNow] = useState(Date.now());
+  const [follow, setFollow] = useState(true);
+  const [styleChoice, setStyleChoice] = useState(() => store.get('dm_mapstyle') || 'auto');
+  const hour = new Date(now).getHours();
+  const mapStyle = styleChoice === 'auto' ? (hour >= 19 || hour < 7 ? 'night' : 'day') : styleChoice;
+  const cycleStyle = () => { const n = { auto: 'day', day: 'night', night: 'auto' }[styleChoice]; setStyleChoice(n); store.set('dm_mapstyle', n); toast(`Carte : ${{ auto: 'automatique (jour / nuit)', day: 'jour', night: 'nuit' }[n]}`, ''); };
+  const partnerPhoto = useImage(partner.avatarId);
+  const geo = useGeo();
+
+  useEffect(() => { store.set('dm_tab', tab); }, [tab]);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+
+  const [initialView] = useState(() => {
+    const saved = store.json('dm_view', null);
+    if (saved && Number.isFinite(saved.lat)) return saved;
+    const m = missions[0];
+    return m ? { lat: m.lat, lng: m.lng, zoom: 14 } : DEFAULT_VIEW;
+  });
+  const onMove = useCallback(v => store.set('dm_view', JSON.stringify(v)), []);
+
+  /* "new mission" markers, remembered per device */
+  const seenKey = `dm_seen_${me.id}`;
+  const [seen, setSeen] = useState(() => new Set(store.json(seenKey, [])));
+  const markSeen = useCallback(id => {
+    setSeen(s => {
+      if (s.has(id)) return s;
+      const n = new Set(s); n.add(id);
+      store.set(seenKey, JSON.stringify([...n].slice(-500)));
+      return n;
+    });
+  }, [seenKey]);
+  const newIds = useMemo(() => new Set(missions.filter(m => m.toUser === me.id && m.status === 'open' && !seen.has(m.id)).map(m => m.id)), [missions, seen, me.id]);
+  const visible = useMemo(() => missions.filter(m => m.status !== 'validated'
+    && (filter === 'all' || (filter === 'me' && m.toUser === me.id) || (filter === 'gave' && m.fromUser === me.id))), [missions, filter, me.id]);
+  const todo = missions.filter(m => newIds.has(m.id) || (m.fromUser === me.id && m.status === 'done')).length;
+
+  /* first GPS fix: frame me and my open missions nearby */
+  const centred = useRef(false);
+  const [fit, setFit] = useState(null);
+  useEffect(() => {
+    if (!geo.pos || centred.current) return;
+    centred.current = true;
+    if (selected) return;
+    const near = missions.filter(m => m.status !== 'validated' && (m.toUser === me.id || m.status === 'done') && distanceKm(geo.pos, m) < 15);
+    if (near.length) setFit({ points: [geo.pos, ...near], k: Date.now() });
+    else setFocus({ ...geo.pos, zoom: 15, k: Date.now() });
+  }, [geo.pos, selected, missions, me.id]);
+
+  /* achievements: celebrate the ones unlocked since last time */
+  const myStats = useMemo(() => statsFor(me.id, missions, purchases), [me.id, missions, purchases]);
+  useEffect(() => {
+    const key = `dm_ach_${me.id}`;
+    const before = store.json(key, null);
+    store.set(key, JSON.stringify(myStats.unlocked));
+    if (!before) return; // first run on this phone: no fireworks for old achievements
+    for (const id of myStats.unlocked.filter(x => !before.includes(x))) {
+      const a = ACHIEVEMENTS.find(x => x.id === id);
+      toast(`Succès débloqué : ${a.title}`, a.desc, '', () => setTab('progress'));
+    }
+  }, [myStats, me.id, toast]);
+
+  /* share my position with my partner (only if I turned it on): on a move of 30 m, or every 20 s at most */
+  // a refused or failed send is retried a few seconds later; a heartbeat every minute keeps "il y a x min" honest
+  const sent = useRef({ at: 0, pos: null });
+  const [beat, setBeat] = useState(0);
+  useEffect(() => {
+    if (!me.shareLocation) return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') setBeat(b => b + 1); }, 60_000);
+    return () => clearInterval(t);
+  }, [me.shareLocation]);
+  useEffect(() => {
+    if (!me.shareLocation || !geo.pos) return;
+    const t = Date.now(), last = sent.current;
+    if (last.pos && t - last.at < 20_000 && distanceKm(last.pos, geo.pos) < 0.03) return;
+    sent.current = { at: t, pos: geo.pos };
+    let retry;
+    const again = () => { sent.current = { at: 0, pos: null }; retry = setTimeout(() => setBeat(b => b + 1), 5000); };
+    api('PUT', '/location', { lat: geo.pos.lat, lng: geo.pos.lng, acc: geo.acc, heading: geo.heading })
+      .then(r => { if (!r.stored && r.reason === 'too_soon') again(); })
+      .catch(again);
+    return () => clearTimeout(retry);
+  }, [geo.pos, geo.acc, geo.heading, me.shareLocation, beat]);
+  const setSharing = on => act(() => api('PATCH', '/me', { shareLocation: on }), () => {
+    sent.current = { at: 0, pos: null };
+    toast(on ? 'Position partagée' : 'Position masquée', on ? `${partner.name} te voit sur sa carte quand ton app est ouverte` : `${partner.name} ne te voit plus`);
+  });
+  const [askShare, setAskShare] = useState(() => !store.get(`dm_askshare_${me.id}`));
+  const closeAskShare = () => { setAskShare(false); store.set(`dm_askshare_${me.id}`, '1'); };
+
+  /* arriving at one of my missions */
+  const arrived = useRef(new Set());
+  useEffect(() => {
+    if (!geo.pos) return;
+    const radius = Math.max(0.06, Math.min((geo.acc || 0) / 1000, 0.15));
+    for (const m of missions) {
+      if (m.toUser !== me.id || m.status !== 'open' || arrived.current.has(m.id)) continue;
+      if (distanceKm(geo.pos, m) <= radius) {
+        arrived.current.add(m.id);
+        toast('Tu es arrivé·e sur place !', m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
+        try { navigator.vibrate?.([80, 60, 80]); } catch { /* no vibration */ }
+      }
+    }
+  }, [geo.pos, geo.acc, missions, me.id, toast]);
+
+  const sel = missions.find(m => m.id === selected) || null;
+  const [fresh, setFresh] = useState(null);
+  const select = id => { setFresh(newIds.has(id) ? id : null); setSelected(id); };
+  useEffect(() => { if (selected && !sel) setSelected(null); }, [selected, sel]);
+  useEffect(() => { if (sel) markSeen(sel.id); }, [sel, markSeen]);
+
+  /* every write goes through here: errors become a toast, success reloads the state */
+  const act = async (fn, after) => {
+    if (busy) return;
+    setBusy(true);
+    try { const r = await fn(); await reload(); after?.(r); } catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(false); }
+  };
+
+  // open a mission on the map: frame the whole trip (me → mission) below the card, like a GPS preview
+  const openMission = m => {
+    setSheet(null); setPicking(false); setTab('map'); select(m.id);
+    if (geo.pos && m.status !== 'validated' && distanceKm(geo.pos, m) < 20) setFit({ points: [geo.pos, m], k: Date.now(), trip: true });
+    else setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() });
+  };
+  const openRef = useRef(null);
+  openRef.current = ({ id, kind }) => {
+    const m = missions.find(x => x.id === id);
+    if (m) openMission(m);
+    else if (String(kind || '').startsWith('reward')) { setSheet(null); setTab('duo'); }
+  };
+  useEffect(() => {
+    const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
+    window.addEventListener('dm-open', h);
+    return () => window.removeEventListener('dm-open', h);
+  }, []);
+
+  const startCreate = () => { setSelected(null); setDraft(d => d || emptyDraft()); setTab('map'); setSheet('create'); };
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const pickOnMap = () => { setPicking(true); setSheet(null); setTab('map'); };
+  const placeDraft = async (pos, address) => {
+    setDraft(d => ({ ...(d || emptyDraft()), pos, address: address ?? ADDR_WAIT }));
+    if (address == null) {
+      const a = await reverseGeocode(pos);
+      setDraft(d => (d && d.pos === pos ? { ...d, address: a || 'Point choisi sur la carte' } : d));
+    }
+  };
+  const uploadAvatar = file => act(async () => {
+    const data = await compressImage(file, 640, 400_000);
+    await api('POST', '/images', { kind: 'avatar', data });
+  }, () => toast('Photo de profil mise à jour', ''));
+
+  const tabs = [['duo', `${me.name} & ${partner.name}`], ['map', 'Carte'], ['brief', 'Brief'], ['progress', <><span className="long">Progression</span><span className="short">Progrès</span></>]];
+  const tabsRef = useRef(null);
+  useEffect(() => { tabsRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }, [tab]);
+
+  return (
+    <div className="app">
+      <header className="tabbar">
+        <nav className="tabs" role="tablist" aria-label="Sections" ref={tabsRef}>
+          {tabs.map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={tab === k} className={k === 'duo' ? 'duo-tab' : ''} onClick={() => { setPicking(false); setTab(k); }}>
+              {l}{k === 'brief' && todo > 0 && <span className="badge">{todo}</span>}
+            </button>
+          ))}
+        </nav>
+        <button className="gear" aria-label="Réglages" onClick={() => setSheet('settings')}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+        </button>
+      </header>
+
+      <main className="views">
+        <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
+          <MapView
+            missions={visible} slotOf={slotOf} myPos={geo.pos} accuracy={geo.acc} heading={geo.heading}
+            partner={partner} partnerPhoto={partnerPhoto} mapStyle={mapStyle}
+            follow={follow && !sel && !picking}
+            picking={picking} draftPos={(sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
+            selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
+            onSelect={select}
+            onUserMove={() => setFollow(false)}
+            onPartner={() => partner.location && (setFollow(false), setFocus({ ...partner.location, zoom: 16, k: Date.now() }))}
+            onPick={pos => { setPicking(false); placeDraft(pos); setSheet('create'); }}
+            onMove={onMove}
+          />
+          {!picking && (
+            <div className="mapbar">
+              <div className="seg">
+                {[['all', 'Tout'], ['me', 'Pour moi'], ['gave', 'Données']].map(([k, l]) => (
+                  <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
+                ))}
+              </div>
+              <div className="hud" aria-label={`Ton argent : ${money(bal(me.id).balance)}`}>{money(bal(me.id).balance)}</div>
+            </div>
+          )}
+          {picking && (
+            <div className="pickbar" role="status">
+              Touche la carte pour placer la mission
+              <button onClick={() => { setPicking(false); setSheet('create'); }}>Annuler</button>
+            </div>
+          )}
+          {sel && !picking && (
+            <MissionCard
+              m={sel} me={me} nameOf={nameOf} myPos={geo.pos} isNew={fresh === sel.id} busy={busy} now={now}
+              onClose={() => setSelected(null)}
+              onPhoto={setPhoto}
+              onDone={shot => act(async () => {
+                let proofId = null;
+                if (shot) proofId = (await api('POST', '/images', { kind: 'proof', data: shot })).id;
+                return api('POST', `/missions/${sel.id}/done`, proofId ? { proofId } : undefined);
+              }, () => toast('Envoyée pour validation', `${partner.name} doit confirmer`))}
+              onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), () => { setSelected(null); banner('Mission réussie !', `${partner.name} gagne ${money(sel.points)}`); fanfare(); })}
+              onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${partner.name} doit la refaire`))}
+              onDelete={() => setAsk({ text: `Supprimer « ${sel.title} » ?`, yes: 'Supprimer', onYes: () => act(() => api('DELETE', `/missions/${sel.id}`), () => setSelected(null)) })}
+            />
+          )}
+          {!missions.length && !picking && !sel && (
+            <div className="empty">
+              <b>Votre carte est vide</b>
+              <p>Donne ta première mission à {partner.name} avec le bouton rose.</p>
+            </div>
+          )}
+          {geo.err && !picking && !sel && <div className="geoerr">{geo.err}</div>}
+          <div className="mapctl">
+            <button className="ctl" aria-label={`Style de carte : ${{ auto: 'automatique', day: 'jour', night: 'nuit' }[styleChoice]}`} onClick={cycleStyle}>
+              {styleChoice === 'auto'
+                ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18z" fill="currentColor" /><circle cx="12" cy="12" r="9" /></svg>
+                : mapStyle === 'night'
+                  ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z" /></svg>
+                  : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>}
+            </button>
+            {partner.location && (
+              <button className="ctl mate-btn" aria-label={`Voir ${partner.name} sur la carte`}
+                onClick={() => { setFollow(false); setSelected(null); setFocus({ ...partner.location, zoom: 16, k: Date.now() }); }}>
+                <Avatar user={partner} size={34} />
+              </button>
+            )}
+            <button className={`ctl locate${follow ? ' on' : ''}`} aria-pressed={follow} aria-label={follow ? 'La carte te suit' : 'Me suivre sur la carte'} disabled={!geo.pos}
+              onClick={() => { if (!geo.pos) return; setSelected(null); setFollow(true); setFocus({ ...geo.pos, zoom: 16, k: Date.now() }); }}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill={follow ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z" /></svg>
+            </button>
+          </div>
+          {askShare && !me.shareLocation && !picking && !sel && missions.length > 0 && (
+            <div className="askshare" role="dialog" aria-label="Partager ta position">
+              <b>Partager ta position avec {partner.name} ?</b>
+              <p>{partner.name} te verra en direct sur sa carte pendant que ton app est ouverte. Tu peux arrêter quand tu veux dans les réglages.</p>
+              <div className="row tight">
+                <button className="btn ghost sm" onClick={closeAskShare}>Plus tard</button>
+                <button className="btn sm" onClick={() => { closeAskShare(); setSharing(true); }}>Partager</button>
+              </div>
+            </div>
+          )}
+          <button className="fab add" aria-label="Nouvelle mission" onClick={startCreate}>+</button>
+        </section>
+
+        {tab === 'duo' && (
+          <DuoView state={state} busy={busy} onAvatar={uploadAvatar}
+            onGoal={(goalTitle, goalTarget) => act(() => api('PATCH', '/couple', { goalTitle, goalTarget }), () => toast(goalTitle ? 'Objectif enregistré' : 'Objectif retiré', goalTitle))}>
+            <Shop
+              me={me} partner={partner} rewards={rewards} purchases={purchases} balance={bal(me.id).balance} busy={busy}
+              onBuy={r => act(() => api('POST', `/rewards/${r.id}/buy`), () => { banner('Récompense débloquée !', r.title); fanfare(); })}
+              onUse={p => act(() => api('POST', `/purchases/${p.id}/use`))}
+              onAdd={(title, cost) => act(() => api('POST', '/rewards', { title, cost }))}
+              onIdeas={() => act(async () => { for (const [t, c] of REWARD_IDEAS) await api('POST', '/rewards', { title: t, cost: c }); })}
+              onRemove={r => act(() => api('DELETE', `/rewards/${r.id}`))}
+            />
+          </DuoView>
+        )}
+        {tab === 'brief' && <BriefView missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate} />}
+        {tab === 'progress' && <ProgressView state={state} now={now} />}
+      </main>
+
+      <Sheet open={sheet === 'create'} onClose={closeSheet} title="Nouvelle mission">
+        {draft && (
+          <CreateMission
+            draft={draft} setDraft={setDraft} partner={partner} geo={geo} busy={busy}
+            onPickMap={pickOnMap} onPlace={placeDraft}
+            onSubmit={() => act(
+              () => api('POST', '/missions', {
+                title: draft.title, description: draft.description, category: draft.category, points: draft.points,
+                lat: draft.pos.lat, lng: draft.pos.lng, address: draft.address === ADDR_WAIT ? '' : draft.address, dueAt: draft.due || null,
+              }),
+              m => { toast(`Mission envoyée à ${partner.name}`, m.title); setDraft(null); setSheet(null); setTab('map'); setFilter('all'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
+            )}
+          />
+        )}
+      </Sheet>
+
+      <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
+        <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
+          onShare={setSharing} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
+          onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
+          onLogout={() => setAsk({ text: 'Te déconnecter de Duo Missions sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
+      </Sheet>
+
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
+      <Lightbox url={photo} onClose={() => setPhoto(null)} />
+    </div>
+  );
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/
+.env
+test/screens/
+*.log
+.DS_Store
+test/certs/
+__pycache__/

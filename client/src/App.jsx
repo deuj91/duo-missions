@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, getToken, setToken, money, fanfare, unlockAudio } from './lib.js';
+import Auth from './Auth.jsx';
+import Pair from './Pair.jsx';
+import Main from './Main.jsx';
+import { useFeedback } from './ui.jsx';
+
+export default function App() {
+  const [token, setTok] = useState(getToken());
+  const [state, setState] = useState(null);
+  const [error, setError] = useState('');
+  const fb = useFeedback();
+  const { toast, banner } = fb;
+  const inflight = useRef(null);
+  const liveLoc = useRef(null);
+  const again = useRef(false);
+
+  /* audio can only start after a tap: unlock it on the first one */
+  useEffect(() => {
+    const u = () => unlockAudio();
+    window.addEventListener('pointerdown', u, { once: true });
+    return () => window.removeEventListener('pointerdown', u);
+  }, []);
+
+  /* a new version of the app was deployed */
+  useEffect(() => {
+    const h = () => toast('Nouvelle version disponible', 'Toucher pour recharger', '', () => location.reload());
+    window.addEventListener('dm-update', h);
+    return () => window.removeEventListener('dm-update', h);
+  }, [toast]);
+
+  /* a tapped lock-screen notification asks the app to open a mission */
+  useEffect(() => {
+    const h = e => { if (e.data?.type === 'open') window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind } })); };
+    navigator.serviceWorker?.addEventListener('message', h);
+    return () => navigator.serviceWorker?.removeEventListener('message', h);
+  }, []);
+
+  const logout = useCallback(() => { setToken(null); setTok(null); setState(null); }, []);
+  useEffect(() => {
+    window.addEventListener('dm-logout', logout);
+    return () => window.removeEventListener('dm-logout', logout);
+  }, [logout]);
+
+  /* load the whole state; coalesce bursts of sync events into one extra request */
+  const reload = useCallback(async () => {
+    if (inflight.current) { again.current = true; return inflight.current; }
+    inflight.current = (async () => {
+      try {
+        do {
+          again.current = false;
+          const s = await api('GET', '/state');
+          // a live position received while this request was in flight must not be replaced by an older one
+          const live = liveLoc.current;
+          if (live && s.partner && live.by === s.partner.id && s.partner.sharing
+            && (!s.partner.location || Date.parse(s.partner.location.at) < Date.parse(live.location.at))) {
+            s.partner = { ...s.partner, location: live.location };
+          }
+          setState(s);
+          setError('');
+        } while (again.current);
+      } catch (e) {
+        if (e.status !== 401) setError(e.message);
+      } finally { inflight.current = null; }
+    })();
+    return inflight.current;
+  }, []);
+
+  useEffect(() => { if (token) reload(); }, [token, reload]);
+
+  /* live sync: Server-Sent Events, reconnecting, plus refresh when the app comes back to front */
+  const stateRef = useRef(null);
+  stateRef.current = state;
+  const room = state ? (state.couple?.id || 'solo') : null;
+  useEffect(() => {
+    if (!token || !room) return;
+    let es, retry, closed = false;
+    const open = () => {
+      es = new EventSource(`/api/stream?token=${encodeURIComponent(token)}`);
+      es.addEventListener('open', () => reload());
+      es.addEventListener('sync', e => {
+        let ev = {};
+        try { ev = JSON.parse(e.data); } catch { /* ignore */ }
+        if (ev.kind === 'location') { // live position: patched in place, no full reload
+          liveLoc.current = { by: ev.by, location: ev.location };
+          setState(st => (st?.partner && ev.by === st.partner.id && ev.location ? { ...st, partner: { ...st.partner, sharing: true, location: ev.location } } : st));
+          return;
+        }
+        if (ev.kind === 'reminder') {
+          const m = stateRef.current?.missions.find(x => x.id === ev.id);
+          if (m && m.toUser === stateRef.current.me.id) toast('Plus qu\'une heure !', m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
+          return;
+        }
+        reload();
+      });
+      es.onerror = () => {
+        if (es.readyState === EventSource.CLOSED && !closed) { clearTimeout(retry); retry = setTimeout(open, 4000); }
+      };
+    };
+    open();
+    const vis = () => { if (document.visibilityState === 'visible') reload(); };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('online', reload);
+    return () => {
+      closed = true; es?.close(); clearTimeout(retry);
+      document.removeEventListener('visibilitychange', vis);
+      window.removeEventListener('online', reload);
+    };
+  }, [token, room, reload, toast]);
+
+  /* opened from a notification link (/?m=<mission>) */
+  const ready = !!state?.partner;
+  useEffect(() => {
+    if (!ready) return;
+    const id = new URLSearchParams(location.search).get('m');
+    if (!id) return;
+    history.replaceState(null, '', '/');
+    setTimeout(() => window.dispatchEvent(new CustomEvent('dm-open', { detail: { id } })), 50);
+  }, [ready]);
+
+  /* notifications from what the partner did */
+  const prev = useRef(null);
+  useEffect(() => {
+    if (!state?.partner) { prev.current = null; return; }
+    const before = prev.current;
+    prev.current = state;
+    if (!before || before.me.id !== state.me.id) return;
+    const me = state.me.id, pName = state.partner.name;
+    const old = new Map(before.missions.map(m => [m.id, m]));
+    for (const m of state.missions) {
+      const o = old.get(m.id);
+      if (!o && m.toUser === me) toast(`Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
+      else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `+${money(m.points)} · ${m.title}`); fanfare(); }
+      else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
+      else if (o && o.status === 'done' && m.status === 'open' && m.toUser === me) toast(`${pName} n'a pas validé`, `${m.title} : encore un effort !`);
+    }
+    const oldP = new Set(before.purchases.map(p => p.id));
+    for (const p of state.purchases) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
+  }, [state, toast, banner]);
+
+  let screen;
+  if (!token) screen = <Auth onToken={t => { setToken(t); setTok(t); }} />;
+  else if (!state) {
+    screen = (
+      <main className="gate"><div className="card center">
+        <div className="brand big">DUO MISSIONS</div>
+        {error
+          ? <><p className="err">{error}</p><div className="row"><button className="btn" onClick={reload}>Réessayer</button><button className="btn ghost" onClick={logout}>Se déconnecter</button></div></>
+          : <p className="muted"><span className="dotpulse" /> Chargement…</p>}
+      </div></main>
+    );
+  } else if (!state.couple || !state.partner) screen = <Pair state={state} reload={reload} logout={logout} />;
+  else screen = <Main state={state} reload={reload} logout={logout} fb={fb} />;
+
+  return <>{screen}{fb.view}</>;
+}

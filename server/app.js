@@ -1,0 +1,573 @@
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import fs from 'node:fs';
+import { promisify } from 'node:util';
+
+const scrypt = promisify(crypto.scrypt);
+
+export const CATEGORIES = ['cafe', 'courses', 'maison', 'pressing', 'romance', 'sport', 'sortie', 'surprise'];
+export const POINTS = [100, 250, 500, 1000, 2500]; // in-game $
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const fail = (status, message) => { throw new HttpError(status, message); };
+
+/* ---------- validation ---------- */
+function text(v, field, min, max) {
+  if (typeof v !== 'string') fail(400, `${field} manquant`);
+  const s = v.trim().replace(/\s+/g, ' ');
+  if (s.length < min) fail(400, `${field} trop court`);
+  if (s.length > max) fail(400, `${field} trop long (${max} caractères max)`);
+  return s;
+}
+function optText(v, field, max) {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'string') fail(400, `${field} invalide`);
+  const s = v.trim();
+  if (s.length > max) fail(400, `${field} trop long (${max} caractères max)`);
+  return s;
+}
+function coord(v, field, lim) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || Math.abs(n) > lim) fail(400, `${field} invalide`);
+  return n;
+}
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+
+/* ---------- passwords ---------- */
+async function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const key = await scrypt(pw, salt, 64);
+  return `s1$${salt.toString('base64')}$${key.toString('base64')}`;
+}
+async function checkPassword(pw, stored) {
+  const [, s, k] = String(stored).split('$');
+  if (!s || !k) return false;
+  const key = await scrypt(pw, Buffer.from(s, 'base64'), 64);
+  const want = Buffer.from(k, 'base64');
+  return want.length === key.length && crypto.timingSafeEqual(want, key);
+}
+
+/* ---------- simple rate limiter (per IP) ---------- */
+function limiter({ windowMs, max }) {
+  const hits = new Map();
+  setInterval(() => { const now = Date.now(); for (const [k, v] of hits) if (v.reset < now) hits.delete(k); }, windowMs).unref();
+  return (req, res, next) => {
+    const now = Date.now();
+    const k = req.ip;
+    let h = hits.get(k);
+    if (!h || h.reset < now) { h = { n: 0, reset: now + windowMs }; hits.set(k, h); }
+    if (++h.n > max) return res.status(429).json({ error: 'Trop de tentatives, réessaie dans une minute.' });
+    next();
+  };
+}
+
+/* ---------- mappers ---------- */
+const iso = d => (d ? new Date(d).toISOString() : null);
+const mapMission = r => ({
+  id: r.id, fromUser: r.from_user, toUser: r.to_user, title: r.title, description: r.description,
+  category: r.category, points: r.points, lat: r.lat, lng: r.lng, address: r.address, status: r.status,
+  createdAt: iso(r.created_at), doneAt: iso(r.done_at), validatedAt: iso(r.validated_at),
+  dueAt: iso(r.due_at), proofId: r.proof_id || null,
+});
+const mapReward = r => ({ id: r.id, offeredBy: r.offered_by, title: r.title, cost: r.cost, createdAt: iso(r.created_at) });
+const mapPurchase = r => ({
+  id: r.id, rewardId: r.reward_id, title: r.title, cost: r.cost, buyer: r.buyer, seller: r.seller,
+  createdAt: iso(r.created_at), usedAt: iso(r.used_at),
+});
+
+const LOC_TTL = 12 * 3600_000; // a position older than 12 h is not shown
+const mapLoc = r => ({ lat: r.loc_lat, lng: r.loc_lng, acc: r.loc_acc, heading: r.loc_heading, at: iso(r.loc_at) });
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const newCode = () => Array.from(crypto.randomBytes(6), b => CODE_CHARS[b % CODE_CHARS.length]).join('');
+
+async function balanceOf(q, userId) {
+  const [e] = await q(`SELECT COALESCE(SUM(points),0) AS n FROM missions WHERE to_user=$1 AND status='validated'`, [userId]);
+  const [s] = await q(`SELECT COALESCE(SUM(cost),0) AS n FROM purchases WHERE buyer=$1`, [userId]);
+  const earned = Number(e.n), spent = Number(s.n);
+  return { earned, spent, balance: earned - spent };
+}
+
+/* ======================================================================= */
+export function createApp({ db, secret, staticDir, push = null, logger = console }) {
+  if (!secret) throw new Error('JWT secret required');
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  /* security headers */
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+    res.setHeader('Content-Security-Policy', [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https://*.basemaps.cartocdn.com",
+      "media-src 'self' blob:",
+      "connect-src 'self' https://nominatim.openstreetmap.org",
+      "manifest-src 'self'",
+      "worker-src 'self'",
+      "frame-ancestors 'none'",
+    ].join('; '));
+    next();
+  });
+
+  app.use('/api/images', express.json({ limit: '2mb' }));
+  app.use('/api', express.json({ limit: '20kb' }));
+  app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+
+  /* ---------- live sync hub (Server-Sent Events) ---------- */
+  const rooms = new Map(); // coupleId -> Set<res>
+  const notify = (coupleId, event, alert) => {
+    const set = rooms.get(coupleId);
+    if (set) {
+      const msg = `event: sync\ndata: ${JSON.stringify(event)}\n\n`;
+      for (const res of set) res.write(msg);
+    }
+    // lock-screen notification for the partner of whoever acted
+    if (push && alert && event.by) {
+      db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [coupleId, event.by])
+        .then(rows => Promise.all(rows.map(r => push.sendTo(r.id, { ...alert, kind: event.kind, id: event.id || null }))))
+        .catch(e => logger.warn?.(`push: ${e.message}`));
+    }
+  };
+  const money = n => `$${Number(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')}`;
+  const userRoom = new Map(); // userId -> Set<res> (for pairing before a couple exists)
+
+  /* ---------- auth ---------- */
+  const sign = u => jwt.sign({ sub: u.id }, secret, { expiresIn: '90d' });
+  async function auth(req, res, next) {
+    const h = req.get('authorization') || '';
+    const token = h.startsWith('Bearer ') ? h.slice(7) : req.query.token;
+    if (!token) return res.status(401).json({ error: 'Connexion requise' });
+    let sub;
+    try { ({ sub } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc FROM users WHERE id=$1', [sub]);
+    if (!u) return res.status(401).json({ error: 'Compte introuvable' });
+    req.user = u;
+    next();
+  }
+  const needCouple = (req, res, next) => {
+    if (!req.user.couple_id) return res.status(409).json({ error: "Relie d'abord ton compte à celui de ton ou ta partenaire" });
+    next();
+  };
+
+  const authLimit = limiter({ windowMs: 60_000, max: 15 });
+
+  app.post('/api/auth/register', authLimit, async (req, res) => {
+    const b = req.body || {};
+    const email = text(b.email, 'Email', 3, 254).toLowerCase();
+    if (!EMAIL.test(email)) fail(400, 'Email invalide');
+    const name = text(b.name, 'Prénom', 1, 24);
+    if (typeof b.password !== 'string' || b.password.length < 8) fail(400, 'Mot de passe : 8 caractères minimum');
+    if (b.password.length > 200) fail(400, 'Mot de passe trop long');
+    const [exists] = await db.query('SELECT 1 FROM users WHERE email=$1', [email]);
+    if (exists) fail(409, 'Un compte existe déjà avec cet email');
+    const u = { id: crypto.randomUUID(), email, name };
+    try {
+      await db.query('INSERT INTO users(id,email,name,pass_hash) VALUES($1,$2,$3,$4)', [u.id, email, name, await hashPassword(b.password)]);
+    } catch (e) {
+      if (e.code === '23505') fail(409, 'Un compte existe déjà avec cet email');
+      throw e;
+    }
+    res.status(201).json({ token: sign(u) });
+  });
+
+  app.post('/api/auth/login', authLimit, async (req, res) => {
+    const b = req.body || {};
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const [u] = await db.query('SELECT id, pass_hash FROM users WHERE email=$1', [email]);
+    const ok = u && typeof b.password === 'string' && await checkPassword(b.password, u.pass_hash);
+    if (!ok) fail(401, 'Email ou mot de passe incorrect');
+    res.json({ token: sign(u) });
+  });
+
+  /* ---------- full state for the signed-in user ---------- */
+  async function stateFor(user) {
+    const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc };
+    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {} };
+    const cid = user.couple_id;
+    const [[couple], members, missions, rewards, purchases] = await Promise.all([
+      db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT * FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 500', [cid]),
+      db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
+      db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
+    ]);
+    const pub = m => (m ? {
+      id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, sharing: !!m.share_loc,
+      location: m.share_loc && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
+    } : null);
+    const partner = pub(members.find(m => m.id !== user.id));
+    const meRow = members.find(m => m.id === user.id);
+    me.avatarId = meRow?.avatar_id || null;
+    const balances = {};
+    for (const m of members) balances[m.id] = await balanceOf(db.query, m.id);
+    return {
+      me, partner,
+      couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0 },
+      missions: missions.map(mapMission), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
+    };
+  }
+
+  app.get('/api/state', auth, async (req, res) => res.json(await stateFor(req.user)));
+
+  app.patch('/api/me', auth, async (req, res) => {
+    const b = req.body || {};
+    if (b.name === undefined && b.shareLocation === undefined) fail(400, 'Rien à modifier');
+    if (b.name !== undefined) await db.query('UPDATE users SET name=$1 WHERE id=$2', [text(b.name, 'Prénom', 1, 24), req.user.id]);
+    if (b.shareLocation !== undefined) {
+      if (typeof b.shareLocation !== 'boolean') fail(400, 'Valeur invalide');
+      // turning sharing off also forgets the last known position
+      await db.query(`UPDATE users SET share_loc=$1${b.shareLocation ? '' : ', loc_lat=NULL, loc_lng=NULL, loc_acc=NULL, loc_heading=NULL, loc_at=NULL'} WHERE id=$2`, [b.shareLocation, req.user.id]);
+    }
+    if (req.user.couple_id) notify(req.user.couple_id, { kind: 'profile', by: req.user.id });
+    res.json({ ok: true });
+  });
+
+  /* live position (only stored while the person shares it) */
+  const lastLoc = new Map(); // userId -> ms, to ignore bursts
+  app.put('/api/location', auth, async (req, res) => {
+    const b = req.body || {};
+    const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
+    const acc = b.acc == null ? null : Math.min(100000, Math.max(0, Number(b.acc) || 0));
+    const heading = b.heading == null || !Number.isFinite(Number(b.heading)) ? null : ((Number(b.heading) % 360) + 360) % 360;
+    if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
+    const now = Date.now();
+    if (now - (lastLoc.get(req.user.id) || 0) < 4000) return res.json({ stored: false, reason: 'too_soon' });
+    lastLoc.set(req.user.id, now);
+    const [row] = await db.query('UPDATE users SET loc_lat=$1, loc_lng=$2, loc_acc=$3, loc_heading=$4, loc_at=now() WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at',
+      [lat, lng, acc, heading, req.user.id]);
+    if (req.user.couple_id) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: mapLoc(row) });
+    res.json({ stored: true });
+  });
+
+  /* ---------- couples ---------- */
+  app.post('/api/couple', auth, async (req, res) => {
+    const out = await db.tx(async q => {
+      const [u] = await q('SELECT couple_id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      if (u.couple_id) fail(409, 'Tu es déjà dans un couple');
+      for (let i = 0; i < 5; i++) {
+        const id = crypto.randomUUID(), code = newCode();
+        const [clash] = await q('SELECT 1 FROM couples WHERE code=$1', [code]);
+        if (clash) continue;
+        await q('INSERT INTO couples(id, code) VALUES($1,$2)', [id, code]);
+        await q("UPDATE users SET couple_id=$1, slot='A' WHERE id=$2", [id, req.user.id]);
+        return { id, code };
+      }
+      fail(500, 'Impossible de générer un code, réessaie');
+    });
+    res.status(201).json(out);
+  });
+
+  app.post('/api/couple/join', auth, async (req, res) => {
+    const code = String(req.body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) fail(400, 'Le code fait 6 caractères');
+    const cid = await db.tx(async q => {
+      const [u] = await q('SELECT couple_id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      if (u.couple_id) fail(409, 'Tu es déjà dans un couple');
+      const [c] = await q('SELECT id FROM couples WHERE code=$1 FOR UPDATE', [code]);
+      if (!c) fail(404, 'Code introuvable, vérifie-le avec ton ou ta partenaire');
+      const members = await q('SELECT slot FROM users WHERE couple_id=$1', [c.id]);
+      if (members.length >= 2) fail(409, 'Ce couple est déjà complet');
+      const slot = members.some(m => m.slot === 'A') ? 'B' : 'A';
+      await q('UPDATE users SET couple_id=$1, slot=$2 WHERE id=$3', [c.id, slot, req.user.id]);
+      return c.id;
+    });
+    notify(cid, { kind: 'partner_joined', by: req.user.id }, { title: `${req.user.name} a rejoint votre duo`, body: 'Donnez-vous votre première mission !' });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/couple/leave', auth, needCouple, async (req, res) => {
+    await db.tx(async q => {
+      const members = await q('SELECT id FROM users WHERE couple_id=$1 FOR UPDATE', [req.user.couple_id]);
+      if (members.length > 1) fail(409, 'Ton couple est complet : il ne peut pas être quitté depuis l\'app');
+      await q('UPDATE users SET couple_id=NULL, slot=NULL WHERE id=$1', [req.user.id]);
+      await q('DELETE FROM couples WHERE id=$1', [req.user.couple_id]);
+    });
+    res.json({ ok: true });
+  });
+
+  /* ---------- missions ---------- */
+  const partnerOf = async (q, user) => {
+    const [p] = await q('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id]);
+    return p;
+  };
+
+  app.post('/api/missions', auth, needCouple, async (req, res) => {
+    const b = req.body || {};
+    const partner = await partnerOf(db.query, req.user);
+    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    if (!CATEGORIES.includes(b.category)) fail(400, 'Catégorie invalide');
+    const points = Number(b.points);
+    if (!POINTS.includes(points)) fail(400, 'Récompense invalide');
+    const m = {
+      id: crypto.randomUUID(),
+      title: text(b.title, 'Titre', 2, 60),
+      description: optText(b.description, 'Description', 280),
+      address: optText(b.address, 'Adresse', 140),
+      lat: coord(b.lat, 'Latitude', 90),
+      lng: coord(b.lng, 'Longitude', 180),
+      dueAt: null,
+    };
+    if (b.dueAt != null && b.dueAt !== '') {
+      const t = Date.parse(b.dueAt);
+      if (!Number.isFinite(t)) fail(400, 'Échéance invalide');
+      if (t < Date.now() - 60_000) fail(400, "L'échéance est déjà passée");
+      if (t > Date.now() + 90 * 86400_000) fail(400, 'Échéance trop lointaine (90 jours max)');
+      m.dueAt = new Date(t).toISOString();
+    }
+    const [row] = await db.query(
+      `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [m.id, req.user.couple_id, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt]);
+    notify(req.user.couple_id, { kind: 'mission_new', id: m.id, by: req.user.id },
+      { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}` });
+    res.status(201).json(mapMission(row));
+  });
+
+  const transition = (sql, whoField, from, kind, notFound, alert, extra) => async (req, res) => {
+    const params = [req.params.id, req.user.couple_id, req.user.id];
+    if (extra) params.push(await extra(req));
+    const [row] = await db.query(sql, params);
+    if (!row) {
+      const [m] = await db.query('SELECT status, from_user, to_user FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!m) fail(404, 'Mission introuvable');
+      if (m[whoField] !== req.user.id) fail(403, notFound);
+      fail(409, m.status === from ? 'Action impossible' : 'La mission a déjà changé de statut');
+    }
+    notify(req.user.couple_id, { kind, id: row.id, by: req.user.id }, alert(req.user, row));
+    res.json(mapMission(row));
+  };
+
+  // optional photo proof: must be an image this user uploaded in this couple
+  const proofOf = async req => {
+    const id = req.body?.proofId;
+    if (id == null || id === '') return null;
+    const [img] = await db.query('SELECT id FROM images WHERE id=$1 AND owner=$2 AND couple_id=$3', [String(id), req.user.id, req.user.couple_id]);
+    if (!img) fail(400, 'Photo introuvable');
+    return img.id;
+  };
+
+  app.post('/api/missions/:id/done', auth, needCouple, transition(
+    `UPDATE missions SET status='done', done_at=now(), proof_id=$4 WHERE id=$1 AND couple_id=$2 AND to_user=$3 AND status='open' RETURNING *`,
+    'to_user', 'open', 'mission_done', 'Seule la personne qui a reçu la mission peut la terminer',
+    (u, m) => ({ title: `${u.name} a terminé une mission`, body: `À valider : ${m.title}${m.proof_id ? ' (photo jointe)' : ''}` }), proofOf));
+
+  app.post('/api/missions/:id/validate', auth, needCouple, transition(
+    `UPDATE missions SET status='validated', validated_at=now() WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
+    'from_user', 'done', 'mission_validated', 'Seule la personne qui a donné la mission peut la valider',
+    (u, m) => ({ title: `Mission réussie ! +${money(m.points)}`, body: `${u.name} a validé : ${m.title}` })));
+
+  app.post('/api/missions/:id/reject', auth, needCouple, transition(
+    `UPDATE missions SET status='open', done_at=NULL, proof_id=NULL WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
+    'from_user', 'done', 'mission_rejected', 'Seule la personne qui a donné la mission peut la refuser',
+    (u, m) => ({ title: `${u.name} n'a pas validé`, body: `${m.title} : encore un effort !` })));
+
+  app.delete('/api/missions/:id', auth, needCouple, async (req, res) => {
+    const [row] = await db.query(`DELETE FROM missions WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='open' RETURNING id`,
+      [req.params.id, req.user.couple_id, req.user.id]);
+    if (!row) {
+      const [m] = await db.query('SELECT from_user FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!m) fail(404, 'Mission introuvable');
+      if (m.from_user !== req.user.id) fail(403, 'Seule la personne qui a donné la mission peut la supprimer');
+      fail(409, 'Une mission terminée ne peut plus être supprimée');
+    }
+    notify(req.user.couple_id, { kind: 'mission_deleted', id: row.id, by: req.user.id });
+    res.json({ ok: true });
+  });
+
+  /* ---------- rewards ---------- */
+  app.post('/api/rewards', auth, needCouple, async (req, res) => {
+    const title = text(req.body?.title, 'Récompense', 2, 60);
+    const cost = Number(req.body?.cost);
+    if (!Number.isInteger(cost) || cost < 50 || cost > 100000) fail(400, 'Prix invalide ($50 à $100 000)');
+    const [{ n }] = await db.query('SELECT COUNT(*) AS n FROM rewards WHERE couple_id=$1 AND active', [req.user.couple_id]);
+    if (Number(n) >= 60) fail(409, 'Trop de récompenses actives');
+    const [row] = await db.query('INSERT INTO rewards(id,couple_id,offered_by,title,cost) VALUES($1,$2,$3,$4,$5) RETURNING *',
+      [crypto.randomUUID(), req.user.couple_id, req.user.id, title, cost]);
+    notify(req.user.couple_id, { kind: 'reward_new', id: row.id, by: req.user.id });
+    res.status(201).json(mapReward(row));
+  });
+
+  app.delete('/api/rewards/:id', auth, needCouple, async (req, res) => {
+    const [row] = await db.query('UPDATE rewards SET active=false WHERE id=$1 AND couple_id=$2 AND offered_by=$3 AND active RETURNING id',
+      [req.params.id, req.user.couple_id, req.user.id]);
+    if (!row) fail(404, 'Récompense introuvable');
+    notify(req.user.couple_id, { kind: 'reward_deleted', id: row.id, by: req.user.id });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/rewards/:id/buy', auth, needCouple, async (req, res) => {
+    const row = await db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]); // serialises purchases per buyer
+      const [r] = await q('SELECT * FROM rewards WHERE id=$1 AND couple_id=$2 AND active', [req.params.id, req.user.couple_id]);
+      if (!r) fail(404, 'Récompense introuvable');
+      if (r.offered_by === req.user.id) fail(403, 'Tu ne peux pas débloquer ta propre récompense');
+      const { balance } = await balanceOf(q, req.user.id);
+      if (balance < r.cost) fail(409, `Il te manque ${money(r.cost - balance)}`);
+      const [p] = await q(`INSERT INTO purchases(id,couple_id,reward_id,title,cost,buyer,seller) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [crypto.randomUUID(), req.user.couple_id, r.id, r.title, r.cost, req.user.id, r.offered_by]);
+      return p;
+    });
+    notify(req.user.couple_id, { kind: 'reward_bought', id: row.id, by: req.user.id },
+      { title: `${req.user.name} a débloqué une récompense`, body: row.title });
+    res.status(201).json(mapPurchase(row));
+  });
+
+  app.post('/api/purchases/:id/use', auth, needCouple, async (req, res) => {
+    const [row] = await db.query('UPDATE purchases SET used_at=now() WHERE id=$1 AND couple_id=$2 AND seller=$3 AND used_at IS NULL RETURNING *',
+      [req.params.id, req.user.couple_id, req.user.id]);
+    if (!row) fail(404, 'Bon introuvable ou déjà offert');
+    notify(req.user.couple_id, { kind: 'reward_used', id: row.id, by: req.user.id });
+    res.json(mapPurchase(row));
+  });
+
+  /* ---------- couple goal ---------- */
+  app.patch('/api/couple', auth, needCouple, async (req, res) => {
+    const title = optText(req.body?.goalTitle, 'Objectif', 60);
+    const target = Number(req.body?.goalTarget);
+    if (title && (!Number.isInteger(target) || target < 100 || target > 10_000_000)) fail(400, 'Montant de l\'objectif invalide ($100 à $10 000 000)');
+    await db.query('UPDATE couples SET goal_title=$1, goal_target=$2 WHERE id=$3', [title || null, title ? target : null, req.user.couple_id]);
+    notify(req.user.couple_id, { kind: 'goal', by: req.user.id });
+    res.json({ ok: true });
+  });
+
+  /* ---------- images (avatars, photo proofs) ---------- */
+  const imgLimit = limiter({ windowMs: 60_000, max: 20 });
+  const sniff = b => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg'
+    : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
+      : b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : null);
+
+  app.post('/api/images', imgLimit, auth, async (req, res) => {
+    const kind = req.body?.kind;
+    if (kind !== 'avatar' && kind !== 'proof') fail(400, 'Type de photo invalide');
+    if (kind === 'proof' && !req.user.couple_id) fail(409, 'Relie d\'abord ton compte');
+    const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.data || ''));
+    if (!m) fail(400, 'Photo invalide');
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length < 100) fail(400, 'Photo invalide');
+    if (buf.length > 1_200_000) fail(413, 'Photo trop lourde');
+    const mime = sniff(buf);
+    if (!mime) fail(400, 'Format de photo non reconnu');
+    const id = crypto.randomUUID();
+    await db.query('INSERT INTO images(id, owner, couple_id, mime, data) VALUES($1,$2,$3,$4,$5)', [id, req.user.id, req.user.couple_id, mime, buf]);
+    if (kind === 'avatar') {
+      const old = req.user.avatar_id;
+      await db.query('UPDATE users SET avatar_id=$1 WHERE id=$2', [id, req.user.id]);
+      if (old) await db.query('DELETE FROM images WHERE id=$1 AND owner=$2', [old, req.user.id]);
+      if (req.user.couple_id) notify(req.user.couple_id, { kind: 'profile', by: req.user.id });
+    }
+    res.status(201).json({ id });
+  });
+
+  app.get('/api/images/:id', auth, async (req, res) => {
+    const [img] = await db.query('SELECT owner, couple_id, mime, data FROM images WHERE id=$1', [req.params.id]);
+    const allowed = img && (img.owner === req.user.id || (img.couple_id && img.couple_id === req.user.couple_id)
+      || (req.user.couple_id && (await db.query('SELECT 1 FROM users WHERE id=$1 AND couple_id=$2 AND avatar_id=$3', [img.owner, req.user.couple_id, req.params.id])).length));
+    if (!allowed) fail(404, 'Photo introuvable');
+    res.setHeader('Content-Type', img.mime);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.end(Buffer.from(img.data));
+  });
+
+  /* ---------- push notifications ---------- */
+  app.get('/api/push/key', (req, res) => {
+    if (!push) fail(503, 'Notifications indisponibles');
+    res.json({ key: push.publicKey });
+  });
+  app.post('/api/push/subscribe', auth, async (req, res) => {
+    if (!push) fail(503, 'Notifications indisponibles');
+    const s = req.body || {};
+    const endpoint = String(s.endpoint || '');
+    if (endpoint.length > 1000 || !push.validEndpoint(endpoint)) fail(400, 'Abonnement invalide');
+    const p256dh = String(s.keys?.p256dh || ''), authKey = String(s.keys?.auth || '');
+    if (!/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{8,64}$/.test(authKey)) fail(400, 'Abonnement invalide');
+    await db.query(`INSERT INTO push_subs(endpoint, user_id, p256dh, auth) VALUES($1,$2,$3,$4)
+      ON CONFLICT (endpoint) DO UPDATE SET user_id=EXCLUDED.user_id, p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth`, [endpoint, req.user.id, p256dh, authKey]);
+    res.status(201).json({ ok: true });
+  });
+  app.delete('/api/push/subscribe', auth, async (req, res) => {
+    await db.query('DELETE FROM push_subs WHERE endpoint=$1 AND user_id=$2', [String(req.body?.endpoint || ''), req.user.id]);
+    res.json({ ok: true });
+  });
+
+  /* ---------- deadline reminders (one hour before) ---------- */
+  async function runReminders() {
+    const due = await db.query(`UPDATE missions SET reminded=true
+      WHERE status='open' AND NOT reminded AND due_at IS NOT NULL AND due_at > now() AND due_at <= now() + interval '1 hour'
+      RETURNING id, couple_id, to_user, title`);
+    for (const m of due) {
+      notify(m.couple_id, { kind: 'reminder', id: m.id });
+      if (push) push.sendTo(m.to_user, { title: 'Plus qu\'une heure !', body: m.title, kind: 'reminder', id: m.id }).catch(() => {});
+    }
+    return due.length;
+  }
+  app.locals.runReminders = runReminders;
+  const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);
+  remindTimer.unref();
+  app.locals.stop = () => clearInterval(remindTimer);
+
+  /* ---------- live stream ---------- */
+  app.get('/api/stream', auth, (req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.write('retry: 3000\n\n');
+    const key = req.user.couple_id || `u:${req.user.id}`;
+    const map = req.user.couple_id ? rooms : userRoom;
+    if (!map.has(key)) map.set(key, new Set());
+    map.get(key).add(res);
+    const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+    req.on('close', () => {
+      clearInterval(ping);
+      const set = map.get(key);
+      if (set) { set.delete(res); if (!set.size) map.delete(key); }
+    });
+  });
+
+  app.get('/api/health', async (req, res) => {
+    await db.query('SELECT 1');
+    res.json({ ok: true, db: db.kind });
+  });
+
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Route inconnue' }));
+
+  /* ---------- static client ---------- */
+  if (staticDir && fs.existsSync(staticDir)) {
+    app.use(express.static(staticDir, {
+      index: false,
+      setHeaders(res, file) {
+        if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        else res.setHeader('Cache-Control', 'no-cache');
+      },
+    }));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET') return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(staticDir, 'index.html'));
+    });
+  }
+
+  /* ---------- errors ---------- */
+  app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Requête invalide' });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Requête trop lourde' });
+    logger.error(err);
+    res.status(500).json({ error: 'Erreur serveur, réessaie' });
+  });
+
+  return app;
+}

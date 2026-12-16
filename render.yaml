@@ -1,0 +1,18 @@
+# Render Blueprint: one web service (API + app). The database is Neon (see README).
+services:
+  - type: web
+    name: duo-missions
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false

@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from 'react';
+import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, directionsUrl, compressImage } from './lib.js';
+import { Photo } from './ui.jsx';
+
+const PIN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>;
+const CLOCK = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z" /></svg>;
+
+export function DueChip({ iso, now, status }) {
+  if (!iso || status === 'validated') return null;
+  const d = dueLabel(iso, now);
+  if (status === 'done' && d.late) return null;
+  return <span className={`due${d.late ? ' late' : d.soon ? ' soon' : ''}`}>{CLOCK}{d.text}</span>;
+}
+
+/** Mission sheet shown over the map, in the style of an open-world mission card. */
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onDelete, onPhoto }) {
+  const km = distanceKm(myPos, m);
+  const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
+  const [full, setFull] = useState(false);
+  const [step, setStep] = useState(null); // null | 'proof'
+  const [shot, setShot] = useState(null);
+  const [err, setErr] = useState('');
+  const file = useRef(null);
+  useEffect(() => { setFull(false); setStep(null); setShot(null); setErr(''); }, [m.id, m.status]);
+  const long = m.description.length > 110 || m.description.split('\n').length > 3;
+
+  async function pick(e) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setErr('');
+    try { setShot(await compressImage(f)); } catch (x) { setErr(x.message); }
+  }
+
+  return (
+    <article className="mcard" aria-label={`Mission : ${m.title}`}>
+      {isNew && <span className="newtag">Nouvelle mission</span>}
+      <button className="x" onClick={onClose} aria-label="Fermer la mission">×</button>
+      <div className="mhead">
+        <span className="ini" aria-hidden="true">{initial(nameOf(m.fromUser))}</span>
+        <h3>{m.title}</h3>
+      </div>
+      <p className="likes"><span className="plus">+</span>♥ {nameOf(m.fromUser)} appréciera ça <b className="cash">{money(m.points)}</b></p>
+      {m.description && <p className={`desc${long && !full ? ' clamp' : ''}`} onClick={() => setFull(f => !f)}>{m.description}</p>}
+      {long && <button className="more" onClick={() => setFull(f => !f)}>{full ? 'Réduire' : 'Lire tout le message'}</button>}
+      <p className="addr">
+        {PIN}<span>{m.address || 'Point sur la carte'}</span>
+        <DueChip iso={m.dueAt} now={now} status={m.status} />
+        {km != null && <b className="km">{fmtKm(km)}</b>}
+      </p>
+
+      {m.proofId && m.status !== 'open' && (
+        <div className="proof"><Photo id={m.proofId} alt={`Preuve : ${m.title}`} onOpen={onPhoto} /><span>Photo envoyée par {nameOf(m.toUser)}</span></div>
+      )}
+
+      {m.status === 'done' && mineToDo && <p className="state">Bravo ! En attente de validation par {nameOf(m.fromUser)}.</p>}
+      {m.status === 'open' && iGave && <p className="state">En cours chez {nameOf(m.toUser)} · donnée le {fmtDate(m.createdAt)}</p>}
+      {m.status === 'done' && iGave && <p className="state">{nameOf(m.toUser)} dit l'avoir faite ({fmtDate(m.doneAt)}).</p>}
+      {m.status === 'validated' && <p className="state">Mission réussie le {fmtDate(m.validatedAt)}.</p>}
+
+      {step === 'proof' ? (
+        <div className="proofstep">
+          <p className="state">Une photo pour le prouver ? (facultatif)</p>
+          {shot && <img className="preview" src={shot} alt="Aperçu de ta photo" />}
+          <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={pick} aria-label="Photo de preuve" />
+          {err && <p className="err">{err}</p>}
+          <div className="row">
+            <button className="btn ghost" disabled={busy} onClick={() => file.current?.click()}>{shot ? 'Reprendre' : 'Prendre une photo'}</button>
+            <button className="btn" disabled={busy} onClick={() => onDone(shot)}>{shot ? 'Envoyer avec la photo' : 'Envoyer sans photo'}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="row">
+          {m.status === 'open' && mineToDo && (<>
+            <a className="btn ghost" href={directionsUrl(m)} target="_blank" rel="noreferrer">Itinéraire</a>
+            <button className="btn" disabled={busy} onClick={() => setStep('proof')}>C'est fait !</button>
+          </>)}
+          {m.status === 'open' && iGave && <button className="btn danger" disabled={busy} onClick={onDelete}>Supprimer</button>}
+          {m.status === 'done' && iGave && (<>
+            <button className="btn ghost" disabled={busy} onClick={onReject}>Pas encore</button>
+            <button className="btn" disabled={busy} onClick={onValidate}>Valider {money(m.points)}</button>
+          </>)}
+        </div>
+      )}
+    </article>
+  );
+}

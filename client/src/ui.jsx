@@ -1,0 +1,122 @@
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { loadImage, initial, COLORS } from './lib.js';
+
+export function Sheet({ open, onClose, title, children, label }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const k = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    ref.current?.scrollTo(0, 0);
+    return () => window.removeEventListener('keydown', k);
+  }, [open, onClose]);
+  return (
+    <>
+      <div className={`backdrop${open ? ' on' : ''}`} onClick={onClose} />
+      <section ref={ref} className={`sheet${open ? ' on' : ''}`} role="dialog" aria-modal="true" aria-label={label || title} aria-hidden={!open}>
+        <div className="grab" />
+        <button className="x" onClick={onClose} aria-label="Fermer">×</button>
+        {title && <h2 className="title">{title}</h2>}
+        {open && children}
+      </section>
+    </>
+  );
+}
+
+/* toasts + "mission réussie" banner */
+export function useFeedback() {
+  const [toasts, setToasts] = useState([]);
+  const [pass, setPass] = useState(null);
+  const passT = useRef(0);
+  const toast = useCallback((title, sub, tone, onTap) => {
+    const id = Math.random().toString(36).slice(2);
+    setToasts(t => [...t.slice(-1), { id, title, sub, tone, onTap }]);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), onTap ? 6000 : 3600); // actionable ones stay longer
+  }, []);
+  const banner = useCallback((title, sub) => {
+    setPass({ title, sub, k: Date.now() });
+    clearTimeout(passT.current);
+    passT.current = setTimeout(() => setPass(null), 3200);
+    try { navigator.vibrate?.([60, 40, 120]); } catch { /* not supported */ }
+  }, []);
+  const view = (
+    <>
+      <div className="toasts" aria-live="polite">
+        {toasts.map(t => (t.onTap
+          ? <button key={t.id} className={`toast tap ${t.tone || ''}`} onClick={() => { t.onTap(); setToasts(x => x.filter(y => y.id !== t.id)); }}>{t.title}{t.sub && <small>{t.sub} · Voir</small>}</button>
+          : <div key={t.id} className={`toast ${t.tone || ''}`}>{t.title}{t.sub && <small>{t.sub}</small>}</div>
+        ))}
+      </div>
+      <div className={`pass${pass ? ' on' : ''}`} aria-live="assertive">
+        {pass && <><div className="pass-t">{pass.title}</div><p>{pass.sub}</p></>}
+      </div>
+    </>
+  );
+  return { toast, banner, view };
+}
+
+export function Confirm({ ask, onClose }) {
+  if (!ask) return null;
+  return (
+    <div className="confirm" role="alertdialog" aria-modal="true">
+      <div className="confirm-box">
+        <p>{ask.text}</p>
+        <div className="row">
+          <button className="btn ghost" onClick={onClose}>Annuler</button>
+          <button className="btn danger" onClick={() => { onClose(); ask.onYes(); }}>{ask.yes}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Icon({ d, size = 22, className }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+export function useImage(id) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    loadImage(id).then(u => { if (live) setUrl(u); });
+    return () => { live = false; };
+  }, [id]);
+  return url;
+}
+
+/** Round avatar: the person's photo, or their initial on their colour. */
+export function Avatar({ user, size = 36 }) {
+  const url = useImage(user?.avatarId);
+  return (
+    <span className="avatar" style={{ width: size, height: size, borderColor: COLORS[user?.slot] || '#fff', fontSize: size * 0.45 }}>
+      {url ? <img src={url} alt="" /> : initial(user?.name)}
+    </span>
+  );
+}
+
+export function Photo({ id, alt, className, onOpen }) {
+  const url = useImage(id);
+  if (!url) return <div className={`photo-ph ${className || ''}`} aria-label="Chargement de la photo" />;
+  return <button type="button" className={`photo ${className || ''}`} onClick={() => onOpen?.(url)} aria-label={`Agrandir : ${alt}`}><img src={url} alt={alt} /></button>;
+}
+
+export function Lightbox({ url, onClose }) {
+  useEffect(() => {
+    if (!url) return;
+    const k = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [url, onClose]);
+  if (!url) return null;
+  return (
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label="Photo" onClick={onClose}>
+      <img src={url} alt="Preuve de mission" />
+      <button className="x" aria-label="Fermer">×</button>
+    </div>
+  );
+}

@@ -1,0 +1,211 @@
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { catIcon, COLORS, distanceKm, fmtKm, initial } from './lib.js';
+
+const CARTO = 'https://{s}.basemaps.cartocdn.com/rastertiles';
+const STYLES = {
+  // base without labels, tinted; labels drawn on top untouched so street names stay sharp
+  day: { base: `${CARTO}/voyager_nolabels/{z}/{x}/{y}{r}.png`, labels: `${CARTO}/voyager_only_labels/{z}/{x}/{y}{r}.png`, tint: '#c8d9fb', blend: 'multiply', bg: '#b9cbef' },
+  night: { base: `${CARTO}/dark_nolabels/{z}/{x}/{y}{r}.png`, labels: `${CARTO}/dark_only_labels/{z}/{x}/{y}{r}.png`, tint: '#4a45b8', blend: 'overlay', bg: '#1a1d38' },
+};
+const ATTRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+
+const HEART = '<svg width="10" height="10" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg>';
+const CHECK = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#151a33" stroke-width="4" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function pinHtml(m, { color, isNew, selected, km }) {
+  const badge = m.status === 'done' ? `<span class="pin-badge ok">${CHECK}</span>` : `<span class="pin-badge heart">${HEART}</span>`;
+  const dist = km != null ? `<span class="pin-km">${fmtKm(km)}</span>` : '';
+  return `<div class="pin${selected ? ' sel' : ''}${m.status === 'done' || isNew ? ' pulse' : ''}" style="--c:${color}">
+    <div class="pin-head">${catIcon(m.category, 18)}</div><div class="pin-tail"></div>${badge}${dist}</div>`;
+}
+const ago = iso => {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  return min < 1 ? 'à l\'instant' : min < 60 ? `il y a ${min} min` : `il y a ${Math.floor(min / 60)} h`;
+};
+
+/**
+ * Real map (OpenStreetMap / CARTO) with mission markers, my position, my partner's position and a route line.
+ * Leaflet is driven imperatively; React only passes data in.
+ */
+export default function MapView({
+  missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
+  follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
+}) {
+  const el = useRef(null);
+  const map = useRef(null);
+  const layers = useRef({});
+  const cb = useRef({});
+  cb.current = { onSelect, onPick, onMove, onUserMove, onPartner, picking };
+  const pending = useRef(null); // a camera move asked while the map was hidden (size 0)
+  // run a camera move once the map has a real size; a failed move must never take the app down
+  const safe = fn => m => {
+    try { m.invalidateSize(false); fn(m); } catch (e) { console.warn('map move skipped:', e.message); }
+  };
+  const whenVisible = fn => {
+    const m = map.current;
+    if (!m) return;
+    const c = m.getContainer();
+    if (c.clientWidth > 0 && c.clientHeight > 0) safe(fn)(m); else pending.current = safe(fn);
+  };
+
+  /* create the map once */
+  useEffect(() => {
+    const m = L.map(el.current, { zoomControl: false, attributionControl: true, worldCopyJump: true, zoomSnap: 0.5 })
+      .setView([start.lat, start.lng], start.zoom || 14);
+    m.attributionControl.setPrefix(false);
+    const tint = m.createPane('tint');
+    tint.style.zIndex = 250; tint.style.pointerEvents = 'none';
+    const labels = m.createPane('labels');
+    labels.style.zIndex = 300; labels.style.pointerEvents = 'none';
+    m.createPane('route').style.zIndex = 420;
+    layers.current.pins = L.layerGroup().addTo(m);
+    layers.current.me = L.layerGroup().addTo(m);
+    layers.current.partner = L.layerGroup().addTo(m);
+    layers.current.draft = L.layerGroup().addTo(m);
+    layers.current.route = L.layerGroup().addTo(m);
+    m.on('click', e => { if (cb.current.picking) cb.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }); });
+    m.on('moveend', () => { const c = m.getCenter(); cb.current.onMove?.({ lat: c.lat, lng: c.lng, zoom: m.getZoom() }); });
+    m.on('dragstart', () => cb.current.onUserMove?.()); // the user takes the camera: stop following
+    map.current = m;
+    const ro = new ResizeObserver(() => {
+      if (!el.current || el.current.clientWidth === 0) return;
+      m.invalidateSize();
+      const fn = pending.current;
+      pending.current = null;
+      if (fn) fn(m);
+    });
+    ro.observe(el.current);
+    return () => { ro.disconnect(); m.remove(); map.current = null; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* day / night style */
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const st = STYLES[mapStyle] || STYLES.day;
+    for (const k of ['base', 'labels', 'tint']) layers.current[k]?.remove();
+    layers.current.base = L.tileLayer(st.base, { subdomains: 'abcd', maxZoom: 20, attribution: ATTRIB, className: 'tiles-base' }).addTo(m);
+    m.getPane('tint').style.mixBlendMode = st.blend;
+    layers.current.tint = L.rectangle([[-85, -540], [85, 540]], { pane: 'tint', renderer: L.svg({ pane: 'tint' }), stroke: false, fillColor: st.tint, fillOpacity: 1, interactive: false }).addTo(m);
+    layers.current.labels = L.tileLayer(st.labels, { subdomains: 'abcd', maxZoom: 20, pane: 'labels', className: 'tiles-labels' }).addTo(m);
+    el.current.style.background = st.bg;
+    el.current.dataset.style = mapStyle;
+  }, [mapStyle]);
+
+  /* mission markers */
+  useEffect(() => {
+    const g = layers.current.pins;
+    if (!g) return;
+    g.clearLayers();
+    for (const ms of missions) {
+      const color = COLORS[slotOf(ms.toUser)] || '#ccc';
+      const icon = L.divIcon({
+        className: 'pin-wrap',
+        html: pinHtml(ms, { color, isNew: newIds.has(ms.id), selected: ms.id === selected?.id, km: distanceKm(myPos, ms) }),
+        iconSize: [44, 54], iconAnchor: [22, 52],
+      });
+      L.marker([ms.lat, ms.lng], { icon, keyboard: true, title: ms.title, zIndexOffset: ms.id === selected?.id ? 1000 : 0, riseOnHover: true })
+        .on('click', ev => { L.DomEvent.stopPropagation(ev); if (!cb.current.picking) cb.current.onSelect?.(ms.id); })
+        .addTo(g);
+    }
+  }, [missions, selected, newIds, slotOf, myPos]);
+
+  /* my position: a dot, or an arrow pointing where I walk */
+  useEffect(() => {
+    const g = layers.current.me;
+    if (!g) return;
+    g.clearLayers();
+    if (!myPos) return;
+    if (accuracy && accuracy < 2000) L.circle([myPos.lat, myPos.lng], { radius: accuracy, color: '#4fb3ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(g);
+    const html = heading == null
+      ? '<div class="me-dot"></div>'
+      : `<div class="me-arrow" style="transform:rotate(${Math.round(heading)}deg)"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 2 26 27 15 21 4 27z" fill="#2f8bff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></div>`;
+    L.marker([myPos.lat, myPos.lng], {
+      icon: L.divIcon({ className: 'me-wrap', html, iconSize: [30, 30], iconAnchor: [15, 15] }), interactive: false, keyboard: false, zIndexOffset: 500,
+    }).addTo(g);
+  }, [myPos, accuracy, heading]);
+
+  /* partner's live position */
+  useEffect(() => {
+    const g = layers.current.partner;
+    if (!g) return;
+    g.clearLayers();
+    const loc = partner?.location;
+    if (!loc) return;
+    const face = partnerPhoto ? `<img src="${esc(partnerPhoto)}" alt="">` : `<b>${esc(initial(partner.name))}</b>`;
+    L.marker([loc.lat, loc.lng], {
+      icon: L.divIcon({
+        className: 'mate-wrap', iconSize: [48, 64], iconAnchor: [24, 24],
+        html: `<div class="mate" style="--c:${COLORS[partner.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(partner.name)} · ${esc(ago(loc.at))}</span></div>`,
+      }),
+      title: `${partner.name}, ${ago(loc.at)}`, keyboard: true, zIndexOffset: 400,
+    }).on('click', ev => { L.DomEvent.stopPropagation(ev); cb.current.onPartner?.(); }).addTo(g);
+  }, [partner, partnerPhoto]);
+
+  /* draft marker while creating */
+  useEffect(() => {
+    const g = layers.current.draft;
+    if (!g) return;
+    g.clearLayers();
+    if (!draftPos) return;
+    L.marker([draftPos.lat, draftPos.lng], {
+      icon: L.divIcon({ className: 'pin-wrap', html: '<div class="pin draft" style="--c:#ff3d8b"><div class="pin-head">+</div><div class="pin-tail"></div></div>', iconSize: [44, 54], iconAnchor: [22, 52] }),
+      interactive: false,
+    }).addTo(g);
+  }, [draftPos]);
+
+  /* GPS-style dashed line from me to the open mission */
+  useEffect(() => {
+    const g = layers.current.route;
+    if (!g) return;
+    g.clearLayers();
+    if (!myPos || !selected || selected.status === 'validated') return;
+    const pts = [[myPos.lat, myPos.lng], [selected.lat, selected.lng]];
+    L.polyline(pts, { pane: 'route', color: '#ffffff', weight: 9, opacity: 0.9, lineCap: 'round', interactive: false, className: 'route-casing' }).addTo(g);
+    L.polyline(pts, { pane: 'route', color: '#ff3d8b', weight: 5, dashArray: '2 12', lineCap: 'round', interactive: false, className: 'route-line' }).addTo(g);
+  }, [myPos, selected]);
+
+  /* follow me: the camera glides along when I move (not for GPS jitter, and not over a framing just made) */
+  const followed = useRef(null);
+  useEffect(() => {
+    if (!follow) { followed.current = null; return; }
+    if (!myPos) return;
+    const moved = followed.current ? distanceKm(followed.current, myPos) : Infinity;
+    if (followed.current && moved < 0.015) return;
+    const first = !followed.current;
+    followed.current = myPos;
+    if (first && fit) return; // the first fix already framed me with my missions
+    whenVisible(m => m.panTo([myPos.lat, myPos.lng], { animate: true, duration: 0.8 }));
+  }, [follow, myPos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* fly to a point */
+  useEffect(() => {
+    if (!focus) return;
+    whenVisible(m => {
+      const z = Math.max(m.getZoom(), focus.zoom || 15);
+      if (m.getSize().x > 0) m.flyTo([focus.lat, focus.lng], z, { duration: 0.6 }); else m.setView([focus.lat, focus.lng], z);
+    });
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* frame several points (me + my missions) */
+  useEffect(() => {
+    if (!fit || !fit.points.length) return;
+    const b = L.latLngBounds(fit.points.map(p => [p.lat, p.lng]));
+    // a trip preview leaves room for the mission card on top and the buttons on the right
+    whenVisible(m => {
+      const size = m.getSize();
+      // the trip preview leaves room for the card on top and the buttons on the right, when the screen allows it
+      const pad = fit.trip && size.y > 520 && size.x > 260 ? { paddingTopLeft: [50, 330], paddingBottomRight: [90, 60] } : { padding: [50, 50] };
+      const z = m.getBoundsZoom(b, false, L.point((pad.padding?.[0] || 70) * 2, (pad.padding?.[1] || 390)));
+      if (!Number.isFinite(z) || size.x <= 0 || size.y <= 0) { m.setView(b.getCenter(), 15); return; }
+      m.flyToBounds(b, { ...pad, maxZoom: 17, duration: 0.6 });
+    });
+  }, [fit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { el.current?.classList.toggle('picking', !!picking); }, [picking]);
+
+  return <div ref={el} className="map" role="application" aria-label="Carte des missions" />;
+}
