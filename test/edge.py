@@ -37,7 +37,7 @@ async def run(srv,dev,a,b,errs):
         br=await pw.chromium.launch(**({'executable_path':CHROME} if CHROME else {}),args=['--no-sandbox', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         # 1) GPS refused, 320px screen (iPhone SE), production build, nobody has a profile photo
         ctx=await br.new_context(viewport={'width':320,'height':568},is_mobile=True,has_touch=True,locale='fr-FR')
-        await mock_ofm(ctx); await ctx.route(re.compile('fonts|nominatim'),lambda r:r.abort())
+        await mock_ofm(ctx); await ctx.route(re.compile('fonts\.g|nominatim'),lambda r:r.abort())
         await ctx.add_init_script(f"localStorage.setItem('dm_token','{b}')")
         p=await ctx.new_page(); p.on('pageerror',lambda e:errs.append('prod '+str(e)))
         await p.goto('http://localhost:3998'); await expect(p.locator('.tabs')).to_be_visible()
@@ -72,7 +72,7 @@ async def run(srv,dev,a,b,errs):
         # 4) dev mode (React StrictMode runs effects twice) through the Vite proxy
         wait('http://localhost:5199')
         ctx2=await br.new_context(viewport={'width':390,'height':844},permissions=['geolocation'],geolocation={'latitude':35.17,'longitude':33.36})
-        await mock_ofm(ctx2); await ctx2.route(re.compile('fonts'),lambda r:r.abort())
+        await mock_ofm(ctx2); await ctx2.route(re.compile('fonts\.g'),lambda r:r.abort())
         await ctx2.add_init_script(f"localStorage.setItem('dm_token','{a}')")
         q=await ctx2.new_page(); q.on('pageerror',lambda e:errs.append('dev '+str(e)))
         q.on('console',lambda m: errs.append('dev console '+m.text) if m.type=='error' and 'Failed to load' not in m.text else None)

@@ -1,0 +1,59 @@
+"""Opening the installed app while the server sleeps: it must show at once from the phone, with the last data,
+and switch to fresh data when the server answers. Run after `npm run build`:  python3 test/slow_start.py"""
+import asyncio, os, re, subprocess, tempfile, time, urllib.request
+from pathlib import Path
+from playwright.async_api import async_playwright, expect
+from ofm_mock import mock_ofm
+ROOT = Path(__file__).resolve().parent.parent; HERE = Path(__file__).resolve().parent
+PORT, URL = 3989, "http://localhost:3989"
+def start(dbdir):
+    env = {**os.environ, "PORT": str(PORT), "PGLITE_DIR": dbdir, "JWT_SECRET": "x", "DATABASE_URL": "", "DEMO_KEY": "k"}
+    p = subprocess.Popen(["node", "server/index.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    for _ in range(150):
+        try: urllib.request.urlopen(URL + "/api/health", timeout=1); return p
+        except Exception: time.sleep(0.2)
+async def main():
+    dbdir = tempfile.mkdtemp(); srv = start(dbdir); ok = True; errs = []
+    try:
+        async with async_playwright() as pw:
+            kw = {"args": ["--no-sandbox", "--ignore-gpu-blocklist", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]}
+            if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
+            br = await pw.chromium.launch(**kw)
+            ctx = await br.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="fr-FR",
+                                       permissions=["geolocation"], geolocation={"latitude": 35.1725, "longitude": 33.3640})
+            await mock_ofm(ctx)
+            p = await ctx.new_page(); p.on("pageerror", lambda e: errs.append(str(e)))
+            await p.goto(f"{URL}/demo?key=k")                                  # first visit: everything gets stored on the phone
+            await expect(p.locator(".pin-wrap .pin:not(.draft)")).to_have_count(5, timeout=20000)
+            await p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=10000)
+            await p.wait_for_timeout(1500)
+
+            # 1) the server takes 8 s to wake up
+            async def sleepy(route):
+                await asyncio.sleep(8); await route.continue_()
+            await ctx.route(re.compile(r"/api/state"), sleepy)
+            t0 = time.time(); await p.reload()
+            await expect(p.locator(".tabs")).to_be_visible(timeout=5000)
+            await expect(p.locator(".pin-wrap .pin:not(.draft)")).to_have_count(5, timeout=5000)
+            shown = time.time() - t0
+            await expect(p.locator(".waking")).to_be_visible(timeout=3000)
+            print(f"serveur lent (8 s) : app et 5 missions affichées en {shown:.1f} s, bandeau « Réveil du serveur » visible")
+            await expect(p.locator(".waking")).to_have_count(0, timeout=15000)
+            print("données fraîches reçues : le bandeau disparaît")
+            ok = ok and shown < 2.5
+            await ctx.unroute(re.compile(r"/api/state"))
+
+            # 2) the server is completely down (or the phone offline): the app still opens
+            srv.terminate(); srv.wait(10)
+            t0 = time.time(); await p.reload()
+            await expect(p.locator(".tabs")).to_be_visible(timeout=6000)
+            await expect(p.locator(".pin-wrap .pin:not(.draft)")).to_have_count(5, timeout=6000)
+            print(f"serveur arrêté : l'app s'ouvre quand même en {time.time() - t0:.1f} s avec les dernières missions")
+            srv = start(dbdir)
+            await br.close()
+    finally:
+        srv.terminate()
+    print("erreurs :", errs or "aucune")
+    ok = ok and not errs
+    print("OK" if ok else "ÉCHEC"); raise SystemExit(0 if ok else 1)
+asyncio.run(main())

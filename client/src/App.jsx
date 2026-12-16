@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, getToken, setToken, money, fanfare, unlockAudio } from './lib.js';
+import { api, getToken, setToken, money, fanfare, unlockAudio, store } from './lib.js';
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
 import Main from './Main.jsx';
@@ -7,7 +7,10 @@ import { useFeedback } from './ui.jsx';
 
 export default function App() {
   const [token, setTok] = useState(getToken());
-  const [state, setState] = useState(null);
+  // the last state seen on this phone is shown at once; fresh data replaces it as soon as the server answers
+  const [state, setState] = useState(() => (getToken() ? store.json('dm_state', null) : null));
+  const [fresh, setFresh] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
   const fb = useFeedback();
   const { toast, banner } = fb;
@@ -58,7 +61,7 @@ export default function App() {
     return () => navigator.serviceWorker?.removeEventListener('message', h);
   }, []);
 
-  const logout = useCallback(() => { setToken(null); setTok(null); setState(null); }, []);
+  const logout = useCallback(() => { setToken(null); store.set('dm_state', null); setTok(null); setState(null); }, []);
   useEffect(() => {
     window.addEventListener('dm-logout', logout);
     return () => window.removeEventListener('dm-logout', logout);
@@ -79,7 +82,9 @@ export default function App() {
             s.partner = { ...s.partner, location: live.location };
           }
           setState(s);
+          setFresh(true);
           setError('');
+          try { const j = JSON.stringify(s); if (j.length < 1_500_000) store.set('dm_state', j); } catch { /* storage full */ }
         } while (again.current);
       } catch (e) {
         if (e.status !== 401) setError(e.message);
@@ -89,6 +94,12 @@ export default function App() {
   }, []);
 
   useEffect(() => { if (token) reload(); }, [token, reload]);
+  // a sleeping server takes a while: say so instead of leaving people wondering
+  useEffect(() => {
+    if (!token || fresh) { setWaking(false); return; }
+    const t = setTimeout(() => setWaking(true), 1500);
+    return () => clearTimeout(t);
+  }, [token, fresh]);
 
   /* live sync: Server-Sent Events, reconnecting, plus refresh when the app comes back to front */
   const stateRef = useRef(null);
@@ -161,18 +172,24 @@ export default function App() {
   }, [state, toast, banner]);
 
   let screen;
-  if (!token) screen = <Auth onToken={t => { setToken(t); setTok(t); }} />;
+  if (!token) screen = <Auth onToken={t => { store.set('dm_state', null); setToken(t); setTok(t); }} />;
   else if (!state) {
     screen = (
       <main className="gate"><div className="card center">
         <div className="brand big">DUO MISSIONS</div>
         {error
           ? <><p className="err">{error}</p><div className="row"><button className="btn" onClick={reload}>Réessayer</button><button className="btn ghost" onClick={logout}>Se déconnecter</button></div></>
-          : <p className="muted"><span className="dotpulse" /> Chargement…</p>}
+          : <p className="muted"><span className="dotpulse" /> {waking ? 'Réveil du serveur… (jusqu\'à une minute après une longue pause)' : 'Chargement…'}</p>}
       </div></main>
     );
   } else if (!state.couple || !state.partner) screen = <Pair state={state} reload={reload} logout={logout} />;
   else screen = <Main state={state} reload={reload} logout={logout} fb={fb} />;
 
-  return <>{screen}{fb.view}</>;
+  return (
+    <>
+      {screen}
+      {state && waking && !fresh && <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>}
+      {fb.view}
+    </>
+  );
 }

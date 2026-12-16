@@ -33,11 +33,19 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req)
-        .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); return res; })
-        .catch(() => caches.match('/')),
-    );
+    if (url.pathname.startsWith('/demo')) return; // secret login links always go to the server
+    // The app opens from the phone at once if the server is slow (a free server can take a minute to wake up);
+    // the fresh page is fetched in the background and used next time.
+    e.respondWith((async () => {
+      const cached = await caches.match('/');
+      const net = fetch(req).then(res => {
+        if (res.ok && /text\/html/.test(res.headers.get('content-type') || '')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); }
+        return res;
+      });
+      if (!cached) return net.catch(() => Response.error());
+      e.waitUntil(net.catch(() => {}));
+      return Promise.race([net.catch(() => cached), new Promise(r => setTimeout(() => r(cached), 1500))]);
+    })());
     return;
   }
   if (url.pathname.startsWith('/assets/') || SHELL.includes(url.pathname)) {

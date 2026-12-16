@@ -111,8 +111,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'",
       "script-src 'self'",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
       "img-src 'self' data: blob: https://tile.openstreetmap.org", // the simple fallback map
       "media-src 'self' blob:",
       "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org",
