@@ -96,6 +96,26 @@ CREATE TABLE IF NOT EXISTS settings (
   key    TEXT PRIMARY KEY,
   value  TEXT NOT NULL
 );
+
+-- V5: shared money pot ("cagnotte"), amounts in euro cents
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS pay_revolut  TEXT;
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS pay_paypal   TEXT;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS budget_cents INTEGER;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS spent_cents  INTEGER;
+CREATE TABLE IF NOT EXISTS wallet_tx (
+  id            TEXT PRIMARY KEY,
+  couple_id     TEXT NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  owner         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  by_user       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL CHECK (kind IN ('credit','spend','withdraw')),
+  amount_cents  INTEGER NOT NULL CHECK (amount_cents > 0),
+  note          TEXT NOT NULL DEFAULT '',
+  mission_id    TEXT REFERENCES missions(id) ON DELETE SET NULL,
+  proof_id      TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS wallet_tx_couple ON wallet_tx(couple_id, created_at);
+CREATE INDEX IF NOT EXISTS wallet_tx_owner ON wallet_tx(owner);
 `;
 
 export async function openDb({ url = process.env.DATABASE_URL, dir = process.env.PGLITE_DIR } = {}) {

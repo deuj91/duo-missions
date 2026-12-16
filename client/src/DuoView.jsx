@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { money, complicity, rankOf, COLORS, initial } from './lib.js';
+import { money, complicity, rankOf, COLORS, initial, eur } from './lib.js';
 import { useImage } from './ui.jsx';
 
 const HEART = 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z';
@@ -30,7 +30,7 @@ function Portrait({ user, earned, mine, side, onPick }) {
   );
 }
 
-export default function DuoView({ state, busy, onAvatar, onGoal, children }) {
+export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, children }) {
   const { me, partner, missions, balances, couple } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const hearts = complicity(missions);
@@ -62,6 +62,15 @@ export default function DuoView({ state, busy, onAvatar, onGoal, children }) {
           </span>
         </div>
       </section>
+
+      <button className="panel potpanel" onClick={onWallet} aria-label="Ouvrir la cagnotte">
+        <span className="panel-head"><span className="ptitle">Cagnotte</span><span className="link">Ouvrir ›</span></span>
+        <span className="pots">
+          <span className="pot" style={{ '--c': COLORS[me.slot] }}><small>Toi</small><b>{eur(state.wallet?.pots?.[me.id] || 0)}</b></span>
+          <span className="pot" style={{ '--c': COLORS[partner.slot] }}><small>{partner.name}</small><b>{eur(state.wallet?.pots?.[partner.id] || 0)}</b></span>
+        </span>
+        <span className="muted">Crédite {partner.name} pour payer ce que tu lui demandes d'acheter.</span>
+      </button>
 
       <div className="panel">
         <div className="panel-head">

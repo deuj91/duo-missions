@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { COLORS, CATEGORIES, POINTS, IDEAS, catIcon, searchPlaces, money, duePresets } from './lib.js';
+import { COLORS, CATEGORIES, POINTS, IDEAS, catIcon, searchPlaces, money, duePresets, parseEuros, eur } from './lib.js';
 
 const toLocalInput = d => {
   const p = n => String(n).padStart(2, '0');
@@ -14,7 +14,8 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
   const presets = useMemo(() => duePresets(new Date()), []);
   const set = (k, v) => setDraft(d => ({ ...d, [k]: v }));
   const dueOk = !draft.due || Date.parse(draft.due) > Date.now();
-  const ready = draft.title.trim().length >= 2 && draft.pos && dueOk;
+  const budgetOk = !String(draft.budget || '').trim() || parseEuros(draft.budget) != null;
+  const ready = draft.title.trim().length >= 2 && draft.pos && dueOk && budgetOk;
 
   async function search(e) {
     e.preventDefault();
@@ -80,6 +81,14 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
         )}
         {!dueOk && <p className="err">Cette heure est déjà passée.</p>}
       </fieldset>
+
+      <label className="f" htmlFor="mb">Budget à lui confier (facultatif)</label>
+      <div className="amount">
+        <input className="in" id="mb" inputMode="decimal" autoComplete="off" placeholder="ex. 60" value={draft.budget || ''} onChange={e => set('budget', e.target.value)} />
+        <span aria-hidden="true">€</span>
+      </div>
+      {!budgetOk ? <p className="err">Montant invalide (ex. 45,90 — 10 000 € max).</p>
+        : <p className="muted small">{parseEuros(draft.budget) ? `${eur(parseEuros(draft.budget))} iront dans la cagnotte de ${partner.name} pour payer l'achat.` : 'Pour un achat : la somme va dans sa cagnotte dès l\'envoi.'}</p>}
 
       <label className="f">Lieu</label>
       <div className={`place${draft.pos ? ' set' : ''}`}>

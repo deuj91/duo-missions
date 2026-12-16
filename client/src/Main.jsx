@@ -18,8 +18,9 @@ import Shop from './Shop.jsx';
 import BriefView from './BriefView.jsx';
 import ProgressView from './ProgressView.jsx';
 import Settings from './Settings.jsx';
+import Wallet from './Wallet.jsx';
 import { Sheet, Confirm, Lightbox, useImage, Avatar } from './ui.jsx';
-import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap } from './lib.js';
+import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
 const ADDR_WAIT = 'Recherche de l\'adresse…';
@@ -45,7 +46,7 @@ function useGeo() {
   return g;
 }
 
-const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 250, pos: null, address: '', dueKey: 'none', due: null });
+const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 250, pos: null, address: '', dueKey: 'none', due: null, budget: '' });
 
 export default function Main({ state, reload, logout, fb }) {
   const { me, partner, missions, rewards, purchases, balances } = state;
@@ -55,7 +56,7 @@ export default function Main({ state, reload, logout, fb }) {
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
 
   const [tab, setTab] = useState(() => store.get('dm_tab') || 'map');
-  const [sheet, setSheet] = useState(null); // 'create' | 'settings' | null
+  const [sheet, setSheet] = useState(null); // 'create' | 'settings' | 'wallet' | null
   const [filter, setFilter] = useState('all');
   const [selected, setSelected] = useState(null);
   const [focus, setFocus] = useState(null);
@@ -207,10 +208,11 @@ export default function Main({ state, reload, logout, fb }) {
 
   /* every write goes through here: errors become a toast, success reloads the state */
   const act = async (fn, after) => {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true);
-    try { const r = await fn(); await reload(); after?.(r); } catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(false); }
+    try { const r = await fn(); await reload(); after?.(r); return true; } catch (e) { toast(e.message, '', 'bad'); return false; } finally { setBusy(false); }
   };
+  const myPot = state.wallet?.pots?.[me.id] || 0;
 
   // open a mission on the map: frame the whole trip (me → mission) below the card, like a GPS preview
   const openMission = m => {
@@ -304,11 +306,13 @@ export default function Main({ state, reload, logout, fb }) {
               m={sel} me={me} nameOf={nameOf} myPos={geo.pos} isNew={fresh === sel.id} busy={busy} now={now}
               onClose={() => setSelected(null)}
               onPhoto={setPhoto}
-              onDone={shot => act(async () => {
+              myPot={myPot}
+              onDone={(shot, spentCents) => act(async () => {
                 let proofId = null;
                 if (shot) proofId = (await api('POST', '/images', { kind: 'proof', data: shot })).id;
-                return api('POST', `/missions/${sel.id}/done`, proofId ? { proofId } : undefined);
+                return api('POST', `/missions/${sel.id}/done`, { ...(proofId ? { proofId } : {}), ...(spentCents ? { spentCents } : {}) });
               }, () => toast('Envoyée pour validation', `${partner.name} doit confirmer`))}
+              payPartner={partner} toast={toast}
               onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), () => { setSelected(null); banner('Mission réussie !', `${partner.name} gagne ${money(sel.points)}`); fanfare(); })}
               onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${partner.name} doit la refaire`))}
               onDelete={() => setAsk({ text: `Supprimer « ${sel.title} » ?`, yes: 'Supprimer', onYes: () => act(() => api('DELETE', `/missions/${sel.id}`), () => setSelected(null)) })}
@@ -354,7 +358,7 @@ export default function Main({ state, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && (
-          <DuoView state={state} busy={busy} onAvatar={uploadAvatar}
+          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')}
             onGoal={(goalTitle, goalTarget) => act(() => api('PATCH', '/couple', { goalTitle, goalTarget }), () => toast(goalTitle ? 'Objectif enregistré' : 'Objectif retiré', goalTitle))}>
             <Shop
               me={me} partner={partner} rewards={rewards} purchases={purchases} balance={bal(me.id).balance} busy={busy}
@@ -379,17 +383,30 @@ export default function Main({ state, reload, logout, fb }) {
               () => api('POST', '/missions', {
                 title: draft.title, description: draft.description, category: draft.category, points: draft.points,
                 lat: draft.pos.lat, lng: draft.pos.lng, address: draft.address === ADDR_WAIT ? '' : draft.address, dueAt: draft.due || null,
+                budget: parseEuros(draft.budget) || 0,
               }),
-              m => { toast(`Mission envoyée à ${partner.name}`, m.title); setDraft(null); setSheet(null); setTab('map'); setFilter('all'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
+              m => { toast(`Mission envoyée à ${partner.name}`, m.budget ? `${m.title} · ${eur(m.budget)} dans sa cagnotte` : m.title); setDraft(null); setSheet(null); setTab('map'); setFilter('all'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
             )}
           />
         )}
+      </Sheet>
+
+      <Sheet open={sheet === 'wallet'} onClose={closeSheet} title="Cagnotte">
+        <Wallet state={state} busy={busy} toast={toast} onPhoto={setPhoto}
+          onOpenMission={id => { const m = missions.find(x => x.id === id); if (m) openMission(m); }}
+          onCredit={(amount, note) => act(() => api('POST', '/wallet/credit', { amount, note }))}
+          onWithdraw={(amount, note) => act(() => api('POST', '/wallet/withdraw', { amount, note }), () => toast('Argent repris', eur(amount)))}
+          onSpend={(amount, note, shot) => act(async () => {
+            const proofId = shot ? (await api('POST', '/images', { kind: 'proof', data: shot })).id : null;
+            return api('POST', '/wallet/spend', { amount, note, ...(proofId ? { proofId } : {}) });
+          }, () => toast('Dépense enregistrée', eur(amount)))} />
       </Sheet>
 
       <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
         <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
           onShare={setSharing} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
+          onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
           onLogout={() => setAsk({ text: 'Te déconnecter de Duo Missions sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
       </Sheet>
 

@@ -72,7 +72,7 @@ const mapMission = r => ({
   id: r.id, fromUser: r.from_user, toUser: r.to_user, title: r.title, description: r.description,
   category: r.category, points: r.points, lat: r.lat, lng: r.lng, address: r.address, status: r.status,
   createdAt: iso(r.created_at), doneAt: iso(r.done_at), validatedAt: iso(r.validated_at),
-  dueAt: iso(r.due_at), proofId: r.proof_id || null,
+  dueAt: iso(r.due_at), proofId: r.proof_id || null, budget: r.budget_cents || 0, spent: r.spent_cents ?? null,
 });
 const mapReward = r => ({ id: r.id, offeredBy: r.offered_by, title: r.title, cost: r.cost, createdAt: iso(r.created_at) });
 const mapPurchase = r => ({
@@ -91,6 +91,31 @@ async function balanceOf(q, userId) {
   const [s] = await q(`SELECT COALESCE(SUM(cost),0) AS n FROM purchases WHERE buyer=$1`, [userId]);
   const earned = Number(e.n), spent = Number(s.n);
   return { earned, spent, balance: earned - spent };
+}
+
+/* ---------- cagnotte (euro cents) ---------- */
+const MAX_TX = 1_000_000, MAX_POT = 10_000_000; // 10 000 € per operation, 100 000 € in a pot
+const eur = c => `${(c / 100).toLocaleString('fr-FR', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })} €`;
+function cents(v, field, min = 1) {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  if (!Number.isInteger(n) || n < min || n > MAX_TX) fail(400, `${field} invalide (${eur(Math.max(min, 1))} à ${eur(MAX_TX)})`);
+  return n;
+}
+async function potOf(q, userId) {
+  const [r] = await q(`SELECT COALESCE(SUM(CASE WHEN kind='credit' THEN amount_cents ELSE -amount_cents END),0) AS n FROM wallet_tx WHERE owner=$1`, [userId]);
+  return Number(r.n);
+}
+const mapTx = r => ({
+  id: r.id, owner: r.owner, by: r.by_user, kind: r.kind, amount: r.amount_cents, note: r.note,
+  missionId: r.mission_id || null, proofId: r.proof_id || null, createdAt: iso(r.created_at),
+});
+// accepts "lyna", "@lyna", "revolut.me/lyna", "https://paypal.me/lyna" …
+function payHandle(v, host) {
+  if (v == null || v === '') return null;
+  const s = String(v).trim().replace(new RegExp(`^(https?://)?(www\\.)?${host.replace('.', '\\.')}/`, 'i'), '').replace(/^@/, '').replace(/\/+$/, '');
+  if (!s) return null;
+  if (!/^[A-Za-z0-9._-]{2,40}$/.test(s)) fail(400, `Identifiant ${host} invalide`);
+  return s;
 }
 
 /* ======================================================================= */
@@ -139,7 +164,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // lock-screen notification for the partner of whoever acted
     if (push && alert && event.by) {
       db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [coupleId, event.by])
-        .then(rows => Promise.all(rows.map(r => push.sendTo(r.id, { ...alert, kind: event.kind, id: event.id || null }))))
+        .then(rows => Promise.all(rows.map(r => push.sendTo(r.id, { ...alert, kind: event.kind, id: event.kind === 'wallet' ? null : event.id || null }))))
         .catch(e => logger.warn?.(`push: ${e.message}`));
     }
   };
@@ -154,7 +179,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub;
     try { ({ sub } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     req.user = u;
     next();
@@ -196,29 +221,34 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   /* ---------- full state for the signed-in user ---------- */
   async function stateFor(user) {
-    const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc };
-    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {} };
+    const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
+      pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
+    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, tx: [] } };
     const cid = user.couple_id;
-    const [[couple], members, missions, rewards, purchases] = await Promise.all([
+    const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
-      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal FROM users WHERE couple_id=$1', [cid]),
       db.query('SELECT * FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 500', [cid]),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
+      db.query('SELECT * FROM wallet_tx WHERE couple_id=$1 ORDER BY created_at DESC, id LIMIT 100', [cid]),
     ]);
     const pub = m => (m ? {
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, sharing: !!m.share_loc,
       location: m.share_loc && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
+      pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
     } : null);
     const partner = pub(members.find(m => m.id !== user.id));
     const meRow = members.find(m => m.id === user.id);
     me.avatarId = meRow?.avatar_id || null;
     const balances = {};
-    for (const m of members) balances[m.id] = await balanceOf(db.query, m.id);
+    const pots = {};
+    for (const m of members) { balances[m.id] = await balanceOf(db.query, m.id); pots[m.id] = await potOf(db.query, m.id); }
     return {
       me, partner,
       couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0 },
       missions: missions.map(mapMission), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
+      wallet: { pots, tx: txs.map(mapTx) },
     };
   }
 
@@ -226,7 +256,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   app.patch('/api/me', auth, async (req, res) => {
     const b = req.body || {};
-    if (b.name === undefined && b.shareLocation === undefined) fail(400, 'Rien à modifier');
+    if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined) fail(400, 'Rien à modifier');
+    if (b.payRevolut !== undefined) await db.query('UPDATE users SET pay_revolut=$1 WHERE id=$2', [payHandle(b.payRevolut, 'revolut.me'), req.user.id]);
+    if (b.payPaypal !== undefined) await db.query('UPDATE users SET pay_paypal=$1 WHERE id=$2', [payHandle(b.payPaypal, 'paypal.me'), req.user.id]);
     if (b.name !== undefined) await db.query('UPDATE users SET name=$1 WHERE id=$2', [text(b.name, 'Prénom', 1, 24), req.user.id]);
     if (b.shareLocation !== undefined) {
       if (typeof b.shareLocation !== 'boolean') fail(400, 'Valeur invalide');
@@ -329,12 +361,23 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (t > Date.now() + 90 * 86400_000) fail(400, 'Échéance trop lointaine (90 jours max)');
       m.dueAt = new Date(t).toISOString();
     }
-    const [row] = await db.query(
-      `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [m.id, req.user.couple_id, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt]);
+    // a budget is put straight into the partner's pot, so they can pay for it
+    const budget = b.budget == null || b.budget === '' || b.budget === 0 ? 0 : cents(b.budget, 'Budget');
+    const row = await db.tx(async q => {
+      const [r] = await q(
+        `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        [m.id, req.user.couple_id, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt, budget || null]);
+      if (budget) {
+        await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [partner.id]);
+        if (await potOf(q, partner.id) + budget > MAX_POT) fail(409, `Une cagnotte ne peut pas dépasser ${eur(MAX_POT)}`);
+        await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,mission_id) VALUES($1,$2,$3,$4,'credit',$5,$6,$7)`,
+          [crypto.randomUUID(), req.user.couple_id, partner.id, req.user.id, budget, m.title, m.id]);
+      }
+      return r;
+    });
     notify(req.user.couple_id, { kind: 'mission_new', id: m.id, by: req.user.id },
-      { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}` });
+      { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}${budget ? ` · ${eur(budget)} dans ta cagnotte` : ''}` });
     res.status(201).json(mapMission(row));
   });
 
@@ -361,18 +404,44 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return img.id;
   };
 
-  app.post('/api/missions/:id/done', auth, needCouple, transition(
-    `UPDATE missions SET status='done', done_at=now(), proof_id=$4 WHERE id=$1 AND couple_id=$2 AND to_user=$3 AND status='open' RETURNING *`,
-    'to_user', 'open', 'mission_done', 'Seule la personne qui a reçu la mission peut la terminer',
-    (u, m) => ({ title: `${u.name} a terminé une mission`, body: `À valider : ${m.title}${m.proof_id ? ' (photo jointe)' : ''}` }), proofOf));
+  app.post('/api/missions/:id/done', auth, needCouple, async (req, res) => {
+    const proofId = await proofOf(req);
+    const sc = req.body?.spentCents;
+    const spent = sc == null || sc === '' || sc === 0 ? 0 : cents(sc, 'Montant dépensé');
+    const row = await db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      const [r] = await q(`UPDATE missions SET status='done', done_at=now(), proof_id=$4, spent_cents=$5 WHERE id=$1 AND couple_id=$2 AND to_user=$3 AND status='open' RETURNING *`,
+        [req.params.id, req.user.couple_id, req.user.id, proofId, spent || null]);
+      if (!r) return null;
+      if (spent) {
+        const pot = await potOf(q, req.user.id);
+        if (spent > pot) fail(409, `Ta cagnotte ne contient que ${eur(pot)}`);
+        await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,mission_id,proof_id) VALUES($1,$2,$3,$3,'spend',$4,$5,$6,$7)`,
+          [crypto.randomUUID(), req.user.couple_id, req.user.id, spent, r.title, r.id, proofId]);
+      }
+      return r;
+    });
+    if (!row) {
+      const [m] = await db.query('SELECT status, to_user FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!m) fail(404, 'Mission introuvable');
+      if (m.to_user !== req.user.id) fail(403, 'Seule la personne qui a reçu la mission peut la terminer');
+      fail(409, 'La mission a déjà changé de statut');
+    }
+    notify(req.user.couple_id, { kind: 'mission_done', id: row.id, by: req.user.id },
+      { title: `${req.user.name} a terminé une mission`, body: `À valider : ${row.title}${spent ? ` · ${eur(spent)} dépensés` : ''}${row.proof_id ? ' (photo jointe)' : ''}` });
+    res.json(mapMission(row));
+  });
 
   app.post('/api/missions/:id/validate', auth, needCouple, transition(
     `UPDATE missions SET status='validated', validated_at=now() WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
     'from_user', 'done', 'mission_validated', 'Seule la personne qui a donné la mission peut la valider',
     (u, m) => ({ title: `Mission réussie ! +${money(m.points)}`, body: `${u.name} a validé : ${m.title}` })));
 
+  // refusing sends the mission back, and the spending recorded with it goes back into the pot
   app.post('/api/missions/:id/reject', auth, needCouple, transition(
-    `UPDATE missions SET status='open', done_at=NULL, proof_id=NULL WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
+    `WITH m AS (UPDATE missions SET status='open', done_at=NULL, proof_id=NULL, spent_cents=NULL WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *),
+          d AS (DELETE FROM wallet_tx WHERE mission_id IN (SELECT id FROM m) AND kind='spend')
+     SELECT * FROM m`,
     'from_user', 'done', 'mission_rejected', 'Seule la personne qui a donné la mission peut la refuser',
     (u, m) => ({ title: `${u.name} n'a pas validé`, body: `${m.title} : encore un effort !` })));
 
@@ -434,6 +503,36 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     notify(req.user.couple_id, { kind: 'reward_used', id: row.id, by: req.user.id });
     res.json(mapPurchase(row));
   });
+
+  /* ---------- cagnotte ---------- */
+  // credit: put money in the partner's pot · withdraw: take back from the partner's pot · spend: record a purchase from my own pot
+  const walletOp = kind => async (req, res) => {
+    const b = req.body || {};
+    const amount = cents(b.amount, 'Montant');
+    const note = optText(b.note, 'Note', 60);
+    const proofId = kind === 'spend' ? await proofOf(req) : null;
+    const partner = await partnerOf(db.query, req.user);
+    if (kind !== 'spend' && !partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const owner = kind === 'spend' ? req.user.id : partner.id;
+    const out = await db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [owner]); // one change at a time per pot
+      const pot = await potOf(q, owner);
+      if (kind === 'credit' && pot + amount > MAX_POT) fail(409, `Une cagnotte ne peut pas dépasser ${eur(MAX_POT)}`);
+      if (kind !== 'credit' && amount > pot) fail(409, `${kind === 'spend' ? 'Ta cagnotte' : 'Sa cagnotte'} ne contient que ${eur(pot)}`);
+      const [r] = await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,proof_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [crypto.randomUUID(), req.user.couple_id, owner, req.user.id, kind, amount, note, proofId]);
+      return { tx: mapTx(r), pot: pot + (kind === 'credit' ? amount : -amount) };
+    });
+    const what = note ? ` · ${note}` : '';
+    notify(req.user.couple_id, { kind: 'wallet', id: out.tx.id, by: req.user.id },
+      kind === 'credit' ? { title: `${req.user.name} a crédité ta cagnotte`, body: `+${eur(amount)}${what}` }
+        : kind === 'withdraw' ? { title: `${req.user.name} a repris ${eur(amount)} de ta cagnotte`, body: `Il te reste ${eur(out.pot)}` }
+          : { title: `${req.user.name} a utilisé sa cagnotte`, body: `${eur(amount)}${what}` });
+    res.status(201).json(out);
+  };
+  app.post('/api/wallet/credit', auth, needCouple, walletOp('credit'));
+  app.post('/api/wallet/withdraw', auth, needCouple, walletOp('withdraw'));
+  app.post('/api/wallet/spend', auth, needCouple, walletOp('spend'));
 
   /* ---------- couple goal ---------- */
   app.patch('/api/couple', auth, needCouple, async (req, res) => {

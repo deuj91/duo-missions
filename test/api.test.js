@@ -22,7 +22,7 @@ before(async () => {
     const pg = (await import('pg')).default;
     const c = new pg.Client({ connectionString: url });
     await c.connect();
-    await c.query('DROP TABLE IF EXISTS purchases, rewards, missions, images, push_subs, settings, users, couples CASCADE');
+    await c.query('DROP TABLE IF EXISTS wallet_tx, purchases, rewards, missions, images, push_subs, settings, users, couples CASCADE');
     await c.end();
   }
   db = await openDb(url ? { url } : { url: '', dir: 'memory://' });
@@ -232,6 +232,67 @@ test('récompenses et achats (solde, achats simultanés)', async () => {
   assert.equal((await call('DELETE', `/api/rewards/${r.body.id}`, null, lea)).status, 404);
   assert.equal((await call('DELETE', `/api/rewards/${r.body.id}`, null, lucas)).status, 200);
   assert.equal((await call('POST', `/api/rewards/${r.body.id}/buy`, null, lea)).status, 404, 'récompense retirée');
+});
+
+test('cagnotte : créditer, dépenser, reprendre, budget de mission, sécurité', async () => {
+  const s0 = await state(lucas);
+  const idLucas = s0.me.id, idLea = s0.partner.id;
+  const pot = async (t, id) => (await state(t)).wallet.pots[id];
+  assert.equal(await pot(lucas, idLea), 0);
+  // Lucas crédite Léa de 60 €
+  let r = await call('POST', '/api/wallet/credit', { amount: 6000, note: 'Pull' }, lucas);
+  assert.equal(r.status, 201); assert.equal(r.body.pot, 6000); assert.equal(r.body.tx.owner, idLea);
+  assert.equal(await pot(lea, idLea), 6000);
+  // montants invalides
+  for (const amount of [0, -5, 12.5, '12,50', 'abc', 1_000_001, null]) {
+    r = await call('POST', '/api/wallet/credit', { amount }, lucas); assert.equal(r.status, 400, `montant ${amount}`);
+  }
+  // Léa dépense 45,90 € avec un ticket en photo
+  const img = await call('POST', '/api/images', { kind: 'proof', data: JPEG }, lea);
+  r = await call('POST', '/api/wallet/spend', { amount: 4590, note: 'Pull Zara', proofId: img.body.id }, lea);
+  assert.equal(r.status, 201); assert.equal(r.body.pot, 1410);
+  // pas plus que le solde, ni une photo d'un autre
+  r = await call('POST', '/api/wallet/spend', { amount: 1411 }, lea); assert.equal(r.status, 409); assert.match(r.body.error, /14,10/);
+  const other = await call('POST', '/api/images', { kind: 'proof', data: JPEG }, lucas);
+  r = await call('POST', '/api/wallet/spend', { amount: 100, proofId: other.body.id }, lea); assert.equal(r.status, 400);
+  // Lucas reprend 10 € ; il ne peut pas reprendre plus que ce qui reste
+  r = await call('POST', '/api/wallet/withdraw', { amount: 1000 }, lucas); assert.equal(r.status, 201); assert.equal(r.body.pot, 410);
+  r = await call('POST', '/api/wallet/withdraw', { amount: 411 }, lucas); assert.equal(r.status, 409);
+  // dépenses simultanées : jamais de solde négatif
+  const many = await Promise.all(Array.from({ length: 6 }, () => call('POST', '/api/wallet/spend', { amount: 100 }, lea)));
+  assert.equal(many.filter(x => x.status === 201).length, 4);
+  assert.equal(await pot(lea, idLea), 10);
+  // un intrus ne voit rien et ne peut rien faire
+  r = await call('POST', '/api/wallet/credit', { amount: 100 }, intrus); assert.equal(r.status, 409);
+  assert.deepEqual((await state(intrus)).wallet, { pots: {}, tx: [] });
+  // historique visible des deux côtés, du plus récent au plus ancien
+  const tx = (await state(lucas)).wallet.tx;
+  assert.equal(tx.length, 7); assert.equal(tx.at(-1).kind, 'credit'); assert.equal(tx.at(-1).note, 'Pull');
+  assert.ok(tx.some(t => t.kind === 'spend' && t.proofId === img.body.id));
+  // mission avec budget : la cagnotte est créditée tout de suite
+  r = await call('POST', '/api/missions', { title: 'Achète-moi un pull', category: 'courses', points: 250, ...NIC, budget: 6000 }, lucas);
+  assert.equal(r.status, 201, JSON.stringify(r.body)); assert.equal(r.body.budget, 6000);
+  const mid = r.body.id;
+  assert.equal(await pot(lea, idLea), 6010);
+  // trop dépensé → refusé, la mission reste ouverte
+  r = await call('POST', `/api/missions/${mid}/done`, { spentCents: 999999 }, lea); assert.equal(r.status, 409);
+  assert.equal((await state(lea)).missions.find(m => m.id === mid).status, 'open');
+  r = await call('POST', `/api/missions/${mid}/done`, { spentCents: 5490 }, lea);
+  assert.equal(r.status, 200); assert.equal(r.body.spent, 5490);
+  assert.equal(await pot(lea, idLea), 520);
+  // refusée → la dépense est annulée ; refaite sans dépense
+  r = await call('POST', `/api/missions/${mid}/reject`, {}, lucas); assert.equal(r.status, 200); assert.equal(r.body.spent, null);
+  assert.equal(await pot(lea, idLea), 6010);
+  r = await call('POST', `/api/missions/${mid}/done`, {}, lea); assert.equal(r.status, 200);
+  assert.equal(await pot(lea, idLea), 6010);
+  r = await call('POST', '/api/missions', { title: 'Budget faux', category: 'courses', points: 250, ...NIC, budget: 'beaucoup' }, lucas); assert.equal(r.status, 400);
+  // identifiants Revolut / PayPal, nettoyés
+  r = await call('PATCH', '/api/me', { payRevolut: 'https://revolut.me/lyna_k/', payPaypal: '@LynaK' }, lea); assert.equal(r.status, 200);
+  const sl = await state(lucas);
+  assert.deepEqual(sl.partner.pay, { revolut: 'lyna_k', paypal: 'LynaK' });
+  r = await call('PATCH', '/api/me', { payPaypal: 'lyna k<script>' }, lea); assert.equal(r.status, 400);
+  r = await call('PATCH', '/api/me', { payRevolut: '' }, lea); assert.equal((await state(lea)).me.pay.revolut, '');
+  assert.equal(idLucas, sl.me.id);
 });
 
 test('notifications push : abonnement, envoi chiffré, nettoyage', async () => {

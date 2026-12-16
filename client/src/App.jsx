@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, getToken, setToken, money, fanfare, unlockAudio, store } from './lib.js';
+import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from './lib.js';
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
 import Main from './Main.jsx';
@@ -169,6 +169,13 @@ export default function App() {
     }
     const oldP = new Set(before.purchases.map(p => p.id));
     for (const p of state.purchases) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
+    const oldT = new Set((before.wallet?.tx || []).map(t => t.id));
+    for (const t of state.wallet?.tx || []) {
+      if (oldT.has(t.id) || t.by === me) continue;
+      if (t.kind === 'credit' && !t.missionId) toast(`${pName} a crédité ta cagnotte`, `+${eur(t.amount)}${t.note ? ` · ${t.note}` : ''}`);
+      else if (t.kind === 'withdraw') toast(`${pName} a repris ${eur(t.amount)}`, 'de ta cagnotte');
+      else if (t.kind === 'spend' && !t.missionId) toast(`${pName} a utilisé sa cagnotte`, `${eur(t.amount)}${t.note ? ` · ${t.note}` : ''}`);
+    }
   }, [state, toast, banner]);
 
   let screen;

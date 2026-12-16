@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage } from './lib.js';
+import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros } from './lib.js';
+import { PayButtons } from './Wallet.jsx';
 import { Photo } from './ui.jsx';
 
 const PIN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>;
@@ -13,15 +14,19 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onDelete, onPhoto }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onDelete, onPhoto, myPot = 0, payPartner, toast }) {
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
   const [step, setStep] = useState(null); // null | 'proof' | 'nav'
   const [shot, setShot] = useState(null);
   const [err, setErr] = useState('');
+  const [spent, setSpent] = useState('');
   const file = useRef(null);
-  useEffect(() => { setFull(false); setStep(null); setShot(null); setErr(''); }, [m.id, m.status]);
+  useEffect(() => { setFull(false); setStep(null); setShot(null); setErr(''); setSpent(''); }, [m.id, m.status]);
+  const spentC = parseEuros(spent);
+  const spentBad = spent.trim() !== '' && (spentC == null || spentC > myPot);
+  const askSpent = mineToDo && (m.budget > 0 || myPot > 0);
   const long = m.description.length > 110 || m.description.split('\n').length > 3;
 
   async function pick(e) {
@@ -49,6 +54,16 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
         {km != null && <b className="km">{fmtKm(km)}</b>}
       </p>
 
+      {m.budget > 0 && (
+        <p className="budget">
+          <span>💶 Budget {eur(m.budget)}</span>
+          <small>{mineToDo ? 'versé dans ta cagnotte' : `versé dans la cagnotte de ${nameOf(m.toUser)}`}{m.spent != null && m.status !== 'open' ? ` · dépensé ${eur(m.spent)}` : ''}</small>
+        </p>
+      )}
+      {m.budget > 0 && iGave && m.status === 'open' && payPartner && (
+        <details className="paydetails"><summary>Envoyer les {eur(m.budget)} à {nameOf(m.toUser)}</summary><PayButtons partner={payPartner} cents={m.budget} toast={toast} /></details>
+      )}
+
       {m.proofId && m.status !== 'open' && (
         <div className="proof"><Photo id={m.proofId} alt={`Preuve : ${m.title}`} onOpen={onPhoto} /><span>Photo envoyée par {nameOf(m.toUser)}</span></div>
       )}
@@ -71,13 +86,24 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
         </div>
       ) : step === 'proof' ? (
         <div className="proofstep">
-          <p className="state">Une photo pour le prouver ? (facultatif)</p>
+          <p className="state">Une photo pour le prouver ? (facultatif){m.budget > 0 ? ' Le ticket, par exemple.' : ''}</p>
           {shot && <img className="preview" src={shot} alt="Aperçu de ta photo" />}
           <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={pick} aria-label="Photo de preuve" />
+          {askSpent && (
+            <div className="spent">
+              <label className="f" htmlFor="spent">Payé avec ta cagnotte (facultatif)</label>
+              <div className="amount">
+                <input className="in" id="spent" inputMode="decimal" autoComplete="off" placeholder={m.budget ? (Math.min(m.budget, myPot) / 100).toFixed(2).replace('.', ',') : '0'}
+                  value={spent} onChange={e => setSpent(e.target.value)} />
+                <span aria-hidden="true">€</span>
+              </div>
+              <p className={`small ${spentBad ? 'err' : 'muted'}`}>{spentBad ? (spentC == null ? 'Montant invalide' : `Ta cagnotte contient ${eur(myPot)}`) : `Dans ta cagnotte : ${eur(myPot)}`}</p>
+            </div>
+          )}
           {err && <p className="err">{err}</p>}
           <div className="row">
             <button className="btn ghost" disabled={busy} onClick={() => file.current?.click()}>{shot ? 'Reprendre' : 'Prendre une photo'}</button>
-            <button className="btn" disabled={busy} onClick={() => onDone(shot)}>{shot ? 'Envoyer avec la photo' : 'Envoyer sans photo'}</button>
+            <button className="btn" disabled={busy || spentBad} onClick={() => onDone(shot, spentC || 0)}>{shot ? 'Envoyer avec la photo' : 'Envoyer sans photo'}</button>
           </div>
         </div>
       ) : (

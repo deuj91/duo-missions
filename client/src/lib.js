@@ -326,3 +326,23 @@ export function reportError(where, err) {
 export function canUseVectorMap() {
   try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
 }
+
+/* ---------- cagnotte (real euros, kept in cents) ---------- */
+export const eur = c => {
+  const n = Number(c) || 0;
+  return (n / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: n % 100 ? 2 : 0, maximumFractionDigits: 2 });
+};
+// "60", "45,90", "12.5 €" → cents; null when it isn't a valid amount (max 10 000 €)
+export function parseEuros(s) {
+  const t = String(s ?? '').trim().replace(/[\s  €]/g, '').replace(',', '.');
+  if (!/^\d{1,5}(\.\d{1,2})?$/.test(t)) return null;
+  const c = Math.round(parseFloat(t) * 100);
+  return c > 0 && c <= 1_000_000 ? c : null;
+}
+// links that open the partner's payment app; Revolut.me lets the sender type the amount, PayPal.me takes it in the link
+export function payLinks(pay, cents) {
+  const out = [];
+  if (pay?.revolut) out.push({ id: 'revolut', label: 'Revolut', url: `https://revolut.me/${encodeURIComponent(pay.revolut)}`, typeAmount: true });
+  if (pay?.paypal) out.push({ id: 'paypal', label: 'PayPal', url: `https://paypal.me/${encodeURIComponent(pay.paypal)}${cents ? `/${(cents / 100).toFixed(2)}EUR` : ''}` });
+  return out;
+}

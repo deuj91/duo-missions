@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast }) {
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay }) {
   const [name, setName] = useState(me.name);
+  const [rev, setRev] = useState(me.pay?.revolut || '');
+  const [pp, setPp] = useState(me.pay?.paypal || '');
+  const payChanged = rev.trim() !== (me.pay?.revolut || '') || pp.trim() !== (me.pay?.paypal || '');
   const [push, setPush] = useState('…');
   const [pBusy, setPBusy] = useState(false);
   const [sound, setSound] = useState(store.get('dm_sound') !== 'off');
@@ -44,6 +47,16 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <input className="in" id="pn" maxLength={24} value={name} onChange={e => setName(e.target.value)} />
           <button className="btn" type="submit" disabled={busy || !name.trim() || name.trim() === me.name}>Enregistrer</button>
         </div>
+      </form>
+
+      <h4>Recevoir l'argent de la cagnotte</h4>
+      <form onSubmit={e => { e.preventDefault(); onPay({ payRevolut: rev.trim(), payPaypal: pp.trim() }); }}>
+        <p className="muted small">{partner.name} pourra t'envoyer l'argent en un clic. Mets ton identifiant (revolut.me/<b>toi</b>, paypal.me/<b>toi</b>).</p>
+        <label className="f" htmlFor="prev">Revolut</label>
+        <input className="in" id="prev" maxLength={60} autoCapitalize="off" autoCorrect="off" placeholder="ton identifiant Revolut" value={rev} onChange={e => setRev(e.target.value)} />
+        <label className="f" htmlFor="ppp">PayPal</label>
+        <input className="in" id="ppp" maxLength={60} autoCapitalize="off" autoCorrect="off" placeholder="ton identifiant PayPal.me" value={pp} onChange={e => setPp(e.target.value)} />
+        <div className="row"><button className="btn" type="submit" disabled={busy || !payChanged}>Enregistrer mes comptes</button></div>
       </form>
 
       <h4>Carte et position</h4>
