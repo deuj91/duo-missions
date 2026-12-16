@@ -45,7 +45,7 @@ async def main():
             for style in ("day", "night"):
                 ctx = await br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="fr-FR",
                                            permissions=["geolocation"], geolocation={"latitude": 35.1725, "longitude": 33.3617})
-                await ctx.route(re.compile(r"basemaps\.cartocdn\.com"), lambda r: r.fulfill(body=pick(r.request.url), content_type="image/png"))
+                await ctx.route(re.compile(r"basemaps\.cartocdn\.com|tile\.openstreetmap\.org"), lambda r: r.fulfill(body=pick(r.request.url), content_type="image/png"))
                 await ctx.route(re.compile(r"fonts\.(googleapis|gstatic)\.com"), lambda r: r.abort())
                 await ctx.add_init_script(f"localStorage.setItem('dm_token','{a}');localStorage.setItem('dm_mapstyle','{style}');localStorage.setItem('dm_tab','map');localStorage.setItem('dm_askshare_x','1')")
                 p = await ctx.new_page()

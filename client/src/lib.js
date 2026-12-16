@@ -242,11 +242,16 @@ export function loadImage(id) {
 
 /* ---------- sound: an original little fanfare, made in the browser ---------- */
 let audio;
+/** Returns true once sound is really allowed, so the listeners can stop. */
 export function unlockAudio() {
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume();
-  } catch { /* no audio */ }
+    // iOS also wants a sound to actually start inside the gesture: a silent blip
+    const o = audio.createOscillator(), g = audio.createGain();
+    g.gain.value = 0; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.01);
+    return audio.state === 'running';
+  } catch { return false; }
 }
 export function fanfare() {
   if (!audio || audio.state !== 'running' || store.get('dm_sound') === 'off') return;

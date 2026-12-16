@@ -3,6 +3,14 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import './styles.css';
+import { setToken } from './lib.js';
+
+// demo / magic link: /#login=<session>  → keep the session, then remove it from the address bar and history
+if (location.hash.startsWith('#login=')) {
+  setToken(decodeURIComponent(location.hash.slice(7)));
+  for (const k of Object.keys(localStorage)) if (k.startsWith('dm_') && k !== 'dm_token') localStorage.removeItem(k);
+  history.replaceState(null, '', '/');
+}
 
 createRoot(document.getElementById('root')).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
 

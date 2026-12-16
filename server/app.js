@@ -93,7 +93,7 @@ async function balanceOf(q, userId) {
 }
 
 /* ======================================================================= */
-export function createApp({ db, secret, staticDir, push = null, logger = console }) {
+export function createApp({ db, secret, staticDir, push = null, cartoKey = process.env.CARTO_KEY || '', demoKey = process.env.DEMO_KEY || '', logger = console }) {
   if (!secret) throw new Error('JWT secret required');
   const app = express();
   app.set('trust proxy', 1);
@@ -110,7 +110,7 @@ export function createApp({ db, secret, staticDir, push = null, logger = console
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: blob: https://*.basemaps.cartocdn.com",
+      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com",
       "media-src 'self' blob:",
       "connect-src 'self' https://nominatim.openstreetmap.org",
       "manifest-src 'self'",
@@ -516,6 +516,55 @@ export function createApp({ db, secret, staticDir, push = null, logger = console
   remindTimer.unref();
   app.locals.stop = () => clearInterval(remindTimer);
 
+  /* ---------- demo duo: a secret link logs straight into a ready-made couple (never into real accounts) ---------- */
+  const demoLimit = limiter({ windowMs: 60_000, max: 10 });
+  const sameKey = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+  async function ensureDemo() {
+    const emails = ['demo-a@duo-missions.test', 'demo-b@duo-missions.test'];
+    return db.tx(async q => {
+      let users = await q('SELECT id, email, couple_id FROM users WHERE email = ANY($1) FOR UPDATE', [emails]);
+      if (users.length < 2) {
+        const cid = crypto.randomUUID();
+        await q('INSERT INTO couples(id, code) VALUES($1,$2)', [cid, newCode()]);
+        for (const [i, email] of emails.entries()) {
+          if (users.some(u => u.email === email)) continue;
+          await q('INSERT INTO users(id,email,name,pass_hash,couple_id,slot) VALUES($1,$2,$3,$4,$5,$6)',
+            [crypto.randomUUID(), email, i ? 'Léa (test)' : 'Moi', await hashPassword(crypto.randomBytes(24).toString('hex')), cid, i ? 'B' : 'A']);
+        }
+        users = await q('SELECT id, email, couple_id FROM users WHERE email = ANY($1)', [emails]);
+      }
+      const a = users.find(u => u.email === emails[0]), b = users.find(u => u.email === emails[1]);
+      const [{ n }] = await q('SELECT COUNT(*) AS n FROM missions WHERE couple_id=$1', [a.couple_id]);
+      if (Number(n) === 0) { // sample game around Nicosia's old town
+        const soon = new Date(Date.now() + 3 * 3600_000).toISOString();
+        const M = [
+          [b, a, 'Lui apporter un café', 'Un americano glacé, s\'il te plaît. Je suis tellement fatiguée.', 'cafe', 250, 35.1728, 33.3622, 'Rue Ledra', soon],
+          [b, a, 'Récupérer son pressing', 'Le ticket est sur le frigo.', 'pressing', 500, 35.1702, 33.3655, 'Rue Onasagorou', null],
+          [b, a, 'Rapporter des fleurs', '', 'romance', 500, 35.1747, 33.3601, 'Place Eleftheria', null],
+          [b, a, 'Footing de 30 minutes', 'Au parc, avant le dîner.', 'sport', 250, 35.1680, 33.3700, 'Parc municipal', null],
+          [a, b, 'Réserver un resto pour samedi', 'Surprends-moi !', 'sortie', 1000, 35.1755, 33.3668, 'Laiki Geitonia', null],
+        ];
+        for (const [from, to, title, desc, cat, pts, lat, lng, addr, due] of M) {
+          await q(`INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [crypto.randomUUID(), a.couple_id, from.id, to.id, title, desc, cat, pts, lat, lng, addr, due]);
+        }
+        for (const [by, title, cost] of [[b, 'Massage de 15 minutes', 1000], [b, 'Tu choisis le film ce soir', 500], [a, 'Petit-déjeuner au lit', 1500]]) {
+          await q('INSERT INTO rewards(id,couple_id,offered_by,title,cost) VALUES($1,$2,$3,$4,$5)', [crypto.randomUUID(), a.couple_id, by.id, title, cost]);
+        }
+      }
+      return { a, b };
+    });
+  }
+  app.get('/demo', demoLimit, async (req, res) => {
+    if (!demoKey || !sameKey(req.query.key || '', demoKey)) return res.status(404).send('Page introuvable');
+    const { a, b } = await ensureDemo();
+    const who = req.query.as === 'lea' ? b : a;
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    // the app picks the session up from the address, then wipes it from history
+    res.redirect(302, `/#login=${encodeURIComponent(sign(who))}`);
+  });
+
   /* ---------- live stream ---------- */
   app.get('/api/stream', auth, (req, res) => {
     res.writeHead(200, {
@@ -535,6 +584,12 @@ export function createApp({ db, secret, staticDir, push = null, logger = console
       const set = map.get(key);
       if (set) { set.delete(res); if (!set.size) map.delete(key); }
     });
+  });
+
+  // public settings for the app: which map tiles to use (a CARTO key is optional, OpenStreetMap needs none)
+  app.get('/api/config', (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ map: cartoKey ? { provider: 'carto', key: cartoKey } : { provider: 'osm' } });
   });
 
   app.get('/api/health', async (req, res) => {

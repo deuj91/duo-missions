@@ -3,13 +3,23 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { catIcon, COLORS, distanceKm, fmtKm, initial } from './lib.js';
 
-const CARTO = 'https://{s}.basemaps.cartocdn.com/rastertiles';
-const STYLES = {
-  // base without labels, tinted; labels drawn on top untouched so street names stay sharp
-  day: { base: `${CARTO}/voyager_nolabels/{z}/{x}/{y}{r}.png`, labels: `${CARTO}/voyager_only_labels/{z}/{x}/{y}{r}.png`, tint: '#c8d9fb', blend: 'multiply', bg: '#b9cbef' },
-  night: { base: `${CARTO}/dark_nolabels/{z}/{x}/{y}{r}.png`, labels: `${CARTO}/dark_only_labels/{z}/{x}/{y}{r}.png`, tint: '#4a45b8', blend: 'overlay', bg: '#1a1d38' },
-};
-const ATTRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+// Two tile sources. OpenStreetMap needs no key (default). CARTO is prettier (separate labels) and needs a free key.
+const OSM_ATTRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const CARTO_ATTRIB = `${OSM_ATTRIB} &copy; <a href="https://carto.com/attributions">CARTO</a>`;
+function styleFor(provider, mode, key) {
+  if (provider === 'carto' && key) {
+    const k = `?key=${encodeURIComponent(key)}`;
+    const C = 'https://{s}.basemaps.cartocdn.com';
+    return mode === 'night'
+      ? { base: `${C}/dark_nolabels/{z}/{x}/{y}{r}.png${k}`, labels: `${C}/dark_only_labels/{z}/{x}/{y}{r}.png${k}`, tint: '#4a45b8', blend: 'overlay', bg: '#1a1d38', attrib: CARTO_ATTRIB, sub: 'abcd', zoom: 20 }
+      : { base: `${C}/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png${k}`, labels: `${C}/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png${k}`, tint: '#c8d9fb', blend: 'multiply', bg: '#b9cbef', attrib: CARTO_ATTRIB, sub: 'abcd', zoom: 20 };
+  }
+  const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  return mode === 'night'
+    // night: the day map inverted into a dark one, then tinted violet
+    ? { base: OSM, invert: true, tint: '#4a45b8', blend: 'overlay', bg: '#1a1d38', attrib: OSM_ATTRIB, zoom: 19 }
+    : { base: OSM, tint: '#d6e2fb', blend: 'multiply', bg: '#b9cbef', attrib: OSM_ATTRIB, zoom: 19 };
+}
 
 const HEART = '<svg width="10" height="10" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg>';
 const CHECK = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#151a33" stroke-width="4" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
@@ -32,7 +42,7 @@ const ago = iso => {
  */
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
-  follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
+  follow, mapStyle, tiles, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -81,19 +91,23 @@ export default function MapView({
     return () => { ro.disconnect(); m.remove(); map.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* day / night style */
+  /* day / night style, on the tile source the server chose */
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    const st = STYLES[mapStyle] || STYLES.day;
-    for (const k of ['base', 'labels', 'tint']) layers.current[k]?.remove();
-    layers.current.base = L.tileLayer(st.base, { subdomains: 'abcd', maxZoom: 20, attribution: ATTRIB, className: 'tiles-base' }).addTo(m);
+    const st = styleFor(tiles?.provider, mapStyle, tiles?.key);
+    for (const k of ['base', 'labels', 'tint']) { layers.current[k]?.remove(); layers.current[k] = null; }
+    layers.current.base = L.tileLayer(st.base, {
+      maxZoom: st.zoom, maxNativeZoom: 19, attribution: st.attrib, className: `tiles-base${st.invert ? ' tiles-invert' : ''}`,
+      ...(st.sub ? { subdomains: st.sub } : {}), crossOrigin: false,
+    }).addTo(m);
     m.getPane('tint').style.mixBlendMode = st.blend;
     layers.current.tint = L.rectangle([[-85, -540], [85, 540]], { pane: 'tint', renderer: L.svg({ pane: 'tint' }), stroke: false, fillColor: st.tint, fillOpacity: 1, interactive: false }).addTo(m);
-    layers.current.labels = L.tileLayer(st.labels, { subdomains: 'abcd', maxZoom: 20, pane: 'labels', className: 'tiles-labels' }).addTo(m);
+    if (st.labels) layers.current.labels = L.tileLayer(st.labels, { subdomains: st.sub, maxZoom: st.zoom, pane: 'labels', className: 'tiles-labels' }).addTo(m);
     el.current.style.background = st.bg;
     el.current.dataset.style = mapStyle;
-  }, [mapStyle]);
+    el.current.dataset.tiles = tiles?.provider === 'carto' && tiles?.key ? 'carto' : 'osm';
+  }, [mapStyle, tiles]);
 
   /* mission markers */
   useEffect(() => {

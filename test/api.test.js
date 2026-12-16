@@ -36,7 +36,7 @@ before(async () => {
   }
   const tls = { key: fs.readFileSync(new URL('key.pem', dir)), cert: fs.readFileSync(new URL('cert.pem', dir)) };
   const push = await setupPush(db, { allowHosts: '127.0.0.1', agent: new https.Agent({ ca: tls.cert }), logger: silent });
-  app = createApp({ db, secret: 'test-secret', push, logger: silent });
+  app = createApp({ db, secret: 'test-secret', push, demoKey: 'cle-demo-tres-secrete', logger: silent });
   server = http.createServer(app);
   await new Promise(r => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -355,6 +355,45 @@ test('quitter un couple seul, et robustesse des entrées', async () => {
   const h = await fetch(base + '/api/health');
   assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
   assert.match(h.headers.get('content-security-policy'), /default-src 'self'/);
+});
+
+test('configuration publique : fond de carte sans clé par défaut', async () => {
+  const c = await call('GET', '/api/config');
+  assert.equal(c.status, 200);
+  assert.deepEqual(c.body, { map: { provider: 'osm' } });
+  const h = await fetch(base + '/api/health');
+  assert.match(h.headers.get('content-security-policy'), /img-src[^;]*https:\/\/tile\.openstreetmap\.org/);
+});
+
+test('lien de démo : clé secrète, duo prêt à jouer, jamais de doublon', async () => {
+  const get = url => fetch(base + url, { redirect: 'manual' });
+  assert.equal((await get('/demo')).status, 404);
+  assert.equal((await get('/demo?key=mauvaise')).status, 404);
+  const r = await get('/demo?key=cle-demo-tres-secrete');
+  assert.equal(r.status, 302);
+  const loc = r.headers.get('location');
+  assert.match(loc, /^\/#login=/);
+  const tok = decodeURIComponent(loc.slice(8));
+  const s = await state(tok);
+  assert.equal(s.me.name, 'Moi');
+  assert.equal(s.partner.name, 'Léa (test)');
+  assert.equal(s.missions.length, 5);
+  assert.equal(s.missions.filter(m => m.toUser === s.me.id).length, 4);
+  assert.equal(s.rewards.length, 3);
+  assert.ok(s.missions.some(m => m.dueAt));
+  // a second visit logs in again without duplicating anything
+  await get('/demo?key=cle-demo-tres-secrete');
+  assert.equal((await state(tok)).missions.length, 5);
+  const lea = decodeURIComponent((await get('/demo?key=cle-demo-tres-secrete&as=lea')).headers.get('location').slice(8));
+  const sl = await state(lea);
+  assert.equal(sl.me.name, 'Léa (test)');
+  assert.equal(sl.couple.id, s.couple.id);
+  // the demo duo plays like any couple
+  const m = s.missions.find(x => x.toUser === s.me.id);
+  assert.equal((await call('POST', `/api/missions/${m.id}/done`, null, tok)).status, 200);
+  assert.equal((await call('POST', `/api/missions/${m.id}/validate`, null, lea)).status, 200);
+  // and it cannot reach real couples
+  assert.notEqual(s.couple.id, (await state(lucas)).couple.id);
 });
 
 test('limitation des tentatives de connexion', async () => {

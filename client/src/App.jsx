@@ -15,11 +15,17 @@ export default function App() {
   const liveLoc = useRef(null);
   const again = useRef(false);
 
+  /* public settings (map tiles) */
+  const [config, setConfig] = useState({ map: { provider: 'osm' } });
+  useEffect(() => { fetch('/api/config').then(r => (r.ok ? r.json() : null)).then(c => c && setConfig(c)).catch(() => {}); }, []);
+
   /* audio can only start after a tap: unlock it on the first one */
+  // iPhone Safari only counts the END of a touch (touchend / pointerup / click) as permission to play sound
   useEffect(() => {
-    const u = () => unlockAudio();
-    window.addEventListener('pointerdown', u, { once: true });
-    return () => window.removeEventListener('pointerdown', u);
+    const evs = ['touchend', 'pointerup', 'click', 'keydown'];
+    const u = () => { if (unlockAudio()) evs.forEach(e => window.removeEventListener(e, u, true)); };
+    evs.forEach(e => window.addEventListener(e, u, true));
+    return () => evs.forEach(e => window.removeEventListener(e, u, true));
   }, []);
 
   /* a new version of the app was deployed */
@@ -150,7 +156,7 @@ export default function App() {
       </div></main>
     );
   } else if (!state.couple || !state.partner) screen = <Pair state={state} reload={reload} logout={logout} />;
-  else screen = <Main state={state} reload={reload} logout={logout} fb={fb} />;
+  else screen = <Main state={state} reload={reload} logout={logout} fb={fb} tiles={config.map} />;
 
   return <>{screen}{fb.view}</>;
 }

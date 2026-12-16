@@ -36,7 +36,7 @@ function useGeo() {
 
 const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 250, pos: null, address: '', dueKey: 'none', due: null });
 
-export default function Main({ state, reload, logout, fb }) {
+export default function Main({ state, reload, logout, fb, tiles }) {
   const { me, partner, missions, rewards, purchases, balances } = state;
   const { toast, banner } = fb;
   const slotOf = useCallback(id => (id === me.id ? me.slot : partner.slot), [me.id, me.slot, partner.slot]);
@@ -226,7 +226,7 @@ export default function Main({ state, reload, logout, fb }) {
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
           <MapView
             missions={visible} slotOf={slotOf} myPos={geo.pos} accuracy={geo.acc} heading={geo.heading}
-            partner={partner} partnerPhoto={partnerPhoto} mapStyle={mapStyle}
+            partner={partner} partnerPhoto={partnerPhoto} mapStyle={mapStyle} tiles={tiles}
             follow={follow && !sel && !picking}
             picking={picking} draftPos={(sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}

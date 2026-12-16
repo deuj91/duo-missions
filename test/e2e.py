@@ -20,9 +20,13 @@ NICOSIA = {"latitude": 35.1725, "longitude": 33.3617}
 LEA_POS = {"latitude": 35.1790, "longitude": 33.3700}
 PHONE = dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
              user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-             locale="fr-FR", permissions=["geolocation", "notifications"], bypass_csp=True)  # CSP bypass only so the accessibility checker can be injected
+             locale="fr-FR", permissions=["geolocation", "notifications"], bypass_csp=os.environ.get("E2E_STRICT_CSP") != "1")
 
 errors, a11y = [], []
+TILE_HOSTS = set()
+# E2E_STRICT_CSP=1 keeps the app's Content-Security-Policy on (exactly like production) and skips the accessibility checker,
+# which can only be injected with the policy off.
+STRICT = os.environ.get("E2E_STRICT_CSP") == "1"
 step_no = 0
 
 def step(msg):
@@ -46,7 +50,10 @@ async def fake_network(ctx):
     def pick(url):
         night = "dark" in url
         return tiles[("labels-" if "only_labels" in url else "") + ("night" if night else "day")]
-    await ctx.route(re.compile(r"basemaps\.cartocdn\.com"), lambda r: r.fulfill(body=pick(r.request.url), content_type="image/png"))
+    async def tile(r):
+        TILE_HOSTS.add(r.request.url.split("/")[2])
+        await r.fulfill(body=pick(r.request.url), content_type="image/png")
+    await ctx.route(re.compile(r"basemaps\.cartocdn\.com|tile\.openstreetmap\.org"), tile)
     await ctx.route(re.compile(r"fonts\.(googleapis|gstatic)\.com"), lambda r: r.abort())
     async def nomi(route):
         u = route.request.url
@@ -70,6 +77,7 @@ async def shot(page, name):
 
 async def audit(page, where):
     """Automatic accessibility check (axe-core): serious and critical problems fail the test."""
+    if STRICT: return
     await page.add_script_tag(path=str(AXE))
     res = await page.evaluate("""async () => {
         const r = await axe.run(document, { resultTypes: ['violations'], rules: { 'color-contrast': { enabled: true } } });
@@ -324,8 +332,7 @@ async def main():
             await lucas.locator(".mapctl .ctl").first.click()
             await toast(lucas, "Carte : nuit")
             await expect(lucas.locator(".mapview .map")).to_have_attribute("data-style", "night")
-            await expect(lucas.locator("img.leaflet-tile[src*='dark_nolabels']").first).to_be_attached()
-            await expect(lucas.locator("img.leaflet-tile[src*='dark_only_labels']").first).to_be_attached()
+            await expect(lucas.locator(".tiles-invert img.leaflet-tile[src*='tile.openstreetmap.org']").first).to_be_attached()
             await audit(lucas, "carte de nuit")
             await shot(lucas, "10c-lucas-nuit")
             await lucas.locator(".mapctl .ctl").first.click()
@@ -441,6 +448,9 @@ async def main():
         shutil.rmtree(dbdir, ignore_errors=True)
 
     bad = False
+    print("tuiles demandées à :", sorted(TILE_HOSTS))
+    if any("cartocdn" in h for h in TILE_HOSTS):
+        bad = True; print("ERREUR : tuiles CARTO demandées sans clé (filigrane « API key required »)")
     if errors:
         bad = True; print("\nERREURS NAVIGATEUR :"); [print(" -", e) for e in errors]
     if a11y:
