@@ -469,3 +469,7 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
 .champions { list-style: none; margin: 6px 0 0; padding: 0; }
 .champions li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); align-items: baseline; }
 .champions small { color: var(--mute); }
+
+/* partner's last known position, app closed on their phone */
+.mate.stale .mate-face { filter: grayscale(.85); opacity: .7; box-shadow: 0 0 0 3px #fff, 0 4px 12px rgba(0, 0, 0, .4); }
+.mate.stale .mate-tag { background: rgba(60, 64, 90, .92); }

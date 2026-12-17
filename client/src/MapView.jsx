@@ -23,6 +23,8 @@ function pinHtml(m, { color, isNew, selected, km }) {
   return `<div class="pin${selected ? ' sel' : ''}${m.status === 'done' || isNew ? ' pulse' : ''}" style="--c:${color}">
     <div class="pin-head">${catIcon(m.category, 18)}</div><div class="pin-tail"></div>${badge}${dist}</div>`;
 }
+// beyond 5 min the position is the last one known (the app was closed or in the background on that phone)
+const STALE = 5 * 60_000;
 const ago = iso => {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
   return min < 1 ? 'à l\'instant' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`;
@@ -125,7 +127,8 @@ export default function MapView({
     const loc = pt?.location;
     if (!loc) { mate.clear(); return; }
     const face = photo ? `<img src="${esc(photo)}" alt="">` : `<b>${esc(initial(pt.name))}</b>`;
-    mate.set(loc, `<div class="mate" style="--c:${COLORS[pt.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(pt.name)} · ${esc(ago(loc.at))}</span></div>`,
+    const stale = Date.now() - Date.parse(loc.at) > STALE;
+    mate.set(loc, `<div class="mate${stale ? ' stale' : ''}" style="--c:${COLORS[pt.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(pt.name)} · ${stale ? 'app fermée · ' : ''}${esc(ago(loc.at))}</span></div>`,
       { className: 'mate-wrap', anchor: 'top', offset: [0, -24], onClick: () => cb.current.onPartner?.(), label: `${pt.name}, ${ago(loc.at)}` });
   };
   const drawDraft = () => {
@@ -234,6 +237,7 @@ export default function MapView({
   useEffect(drawPins, [missions, selected, newIds, slotOf, myPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawMe, [myPos, heading, myPhoto, meUser?.name, meUser?.slot]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawMate, [partner, partnerPhoto]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setInterval(drawMate, 60_000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawRoute, [myPos, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawPlace, [place]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -189,7 +189,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
   useEffect(() => {
     if (!me.shareLocation) return;
     const t = setInterval(() => { if (document.visibilityState === 'visible') setBeat(b => b + 1); }, 60_000);
-    return () => clearInterval(t);
+    // back in the app: send the position at once (it pauses while the app is in the background)
+    const back = () => { if (document.visibilityState === 'visible') { sent.current = { at: 0, pos: null }; setBeat(b => b + 1); } };
+    document.addEventListener('visibilitychange', back);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', back); };
   }, [me.shareLocation]);
   useEffect(() => {
     if (!me.shareLocation || !geo.pos) return;
