@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, showPlaces = true, onPlaces }) {
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces }) {
   const [name, setName] = useState(me.name);
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
@@ -64,6 +64,18 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <span><b>Partager ma position avec {partner.name}</b><small>{me.shareLocation ? `${partner.name} te voit en direct quand ton app est ouverte` : 'Ta position reste sur ton téléphone'}</small></span>
         <button className={`btn sm${me.shareLocation ? ' ghost' : ''}`} disabled={busy} onClick={() => onShare(!me.shareLocation)}>{me.shareLocation ? 'Arrêter' : 'Partager'}</button>
       </div>
+      <div className="setting">
+        <span><b>Prévenir {partner.name} quand je m'installe quelque part</b><small>{!me.shareLocation ? 'Demande le partage de ta position' : me.placeAlerts ? `Après 5 min dans un bar, un resto, un café, une boutique ou un ciné, ${partner.name} reçoit une notif` : 'Désactivé : personne n\'est prévenu'}</small></span>
+        <button className={`btn sm${me.placeAlerts ? ' ghost' : ''}`} disabled={busy} data-testid="place-alerts" onClick={() => onMe?.({ placeAlerts: !me.placeAlerts })}>{me.placeAlerts ? 'Désactiver' : 'Activer'}</button>
+      </div>
+      <fieldset className="fs">
+        <legend className="f">Le ton des alertes que tu reçois</legend>
+        <div className="opts">
+          {[['f', 'Version fille 💅'], ['m', 'Version mec 😎'], ['', 'Neutre']].map(([v, l]) => (
+            <label key={v || 'n'}><input type="radio" name="tone" checked={(me.gender || '') === v} disabled={busy} onChange={() => onMe?.({ gender: v || null })} /><span>{l}</span></label>
+          ))}
+        </div>
+      </fieldset>
       <div className="setting">
         <span><b>Position de {partner.name}</b><small>{partner.sharing ? (partner.location ? 'Visible sur ta carte' : 'Partagée, en attente de son téléphone') : `${partner.name} ne la partage pas`}</small></span>
       </div>

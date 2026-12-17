@@ -1,6 +1,6 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v4.0.0';
+const CACHE = 'duo-missions-v4.1.0';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -72,19 +72,20 @@ self.addEventListener('push', e => {
     body: d.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: d.id ? `m-${d.id}` : d.kind || 'duo',
+    tag: d.kind === 'place_alert' ? 'place' : d.id ? `m-${d.id}` : d.kind || 'duo',
     renotify: true,
-    data: { id: d.id || null, kind: d.kind || null },
+    data: { id: d.id || null, kind: d.kind || null, place: d.place || null },
   }));
 });
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const { id, kind } = e.notification.data || {};
-  const url = id && (String(kind || '').startsWith('mission') || kind === 'reminder') ? `/?m=${encodeURIComponent(id)}` : '/';
+  const { id, kind, place } = e.notification.data || {};
+  const url = kind === 'place_alert' && place ? `/?pl=${encodeURIComponent(JSON.stringify(place))}`
+    : id && (String(kind || '').startsWith('mission') || kind === 'reminder') ? `/?m=${encodeURIComponent(id)}` : '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const c of list) {
-      if ('focus' in c) { c.postMessage({ type: 'open', id, kind }); return c.focus(); }
+      if ('focus' in c) { c.postMessage({ type: 'open', id, kind, place }); return c.focus(); }
     }
     return self.clients.openWindow(url);
   }));

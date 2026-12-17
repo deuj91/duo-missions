@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { promisify } from 'node:util';
 import { challengeFor, dayKey } from '../shared/challenges.js';
 import { MOODS, heartMissions } from '../shared/moods.js';
+import { kindOf, alertFor, KINDS } from '../shared/placeAlerts.js';
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -137,7 +138,8 @@ function payHandle(v, host) {
 
 /* ======================================================================= */
 export function createApp({ db, secret, staticDir, push = null, demoKey = process.env.DEMO_KEY || '', logger = console,
-  placesKey = process.env.GOOGLE_PLACES_KEY || '', fetchImpl = globalThis.fetch }) {
+  placesKey = process.env.GOOGLE_PLACES_KEY || '', fetchImpl = globalThis.fetch,
+  dwellMs = 5 * 60_000, overpassUrl = 'https://overpass-api.de/api/interpreter' }) {
   if (!secret) throw new Error('JWT secret required');
   const app = express();
   app.set('trust proxy', 1);
@@ -183,7 +185,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // lock-screen notification for the partner of whoever acted
     if (push && alert && event.by) {
       db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [coupleId, event.by])
-        .then(rows => Promise.all(rows.map(r => push.sendTo(r.id, { ...alert, kind: event.kind, id: event.kind === 'wallet' ? null : event.id || null }))))
+        .then(rows => Promise.all(rows.map(r => push.sendTo(r.id, { ...alert, kind: event.kind, id: event.kind === 'wallet' ? null : event.id || null, ...(event.place ? { place: event.place } : {}) }))))
         .catch(e => logger.warn?.(`push: ${e.message}`));
     }
   };
@@ -198,7 +200,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub;
     try { ({ sub } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     req.user = u;
     next();
@@ -241,6 +243,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* ---------- full state for the signed-in user ---------- */
   async function stateFor(user) {
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
+      gender: user.gender || '', placeAlerts: user.place_alerts !== false,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], challenge: null };
     const cid = user.couple_id;
@@ -290,12 +293,21 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   app.patch('/api/me', auth, async (req, res) => {
     const b = req.body || {};
-    if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.tz === undefined) fail(400, 'Rien à modifier');
+    if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.tz === undefined
+      && b.gender === undefined && b.placeAlerts === undefined) fail(400, 'Rien à modifier');
+    if (b.gender !== undefined) {
+      if (![null, '', 'f', 'm'].includes(b.gender)) fail(400, 'Valeur invalide');
+      await db.query('UPDATE users SET gender=$1 WHERE id=$2', [b.gender || null, req.user.id]);
+    }
+    if (b.placeAlerts !== undefined) {
+      if (typeof b.placeAlerts !== 'boolean') fail(400, 'Valeur invalide');
+      await db.query('UPDATE users SET place_alerts=$1 WHERE id=$2', [b.placeAlerts, req.user.id]);
+    }
     if (b.tz !== undefined) { // time zone of the phone, for the Sunday-evening recap
       const tz = String(b.tz);
       try { if (tz.length > 60) throw 0; new Intl.DateTimeFormat('fr', { timeZone: tz }); } catch { fail(400, 'Fuseau horaire invalide'); }
       await db.query('UPDATE users SET tz=$1 WHERE id=$2', [tz, req.user.id]);
-      if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined) return res.json({ ok: true });
+      if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.gender === undefined && b.placeAlerts === undefined) return res.json({ ok: true });
     }
     if (b.payRevolut !== undefined) await db.query('UPDATE users SET pay_revolut=$1 WHERE id=$2', [payHandle(b.payRevolut, 'revolut.me'), req.user.id]);
     if (b.payPaypal !== undefined) await db.query('UPDATE users SET pay_paypal=$1 WHERE id=$2', [payHandle(b.payPaypal, 'paypal.me'), req.user.id]);
@@ -303,7 +315,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (b.shareLocation !== undefined) {
       if (typeof b.shareLocation !== 'boolean') fail(400, 'Valeur invalide');
       // turning sharing off also forgets the last known position
-      await db.query(`UPDATE users SET share_loc=$1${b.shareLocation ? '' : ', loc_lat=NULL, loc_lng=NULL, loc_acc=NULL, loc_heading=NULL, loc_at=NULL'} WHERE id=$2`, [b.shareLocation, req.user.id]);
+      await db.query(`UPDATE users SET share_loc=$1${b.shareLocation ? '' : ', loc_lat=NULL, loc_lng=NULL, loc_acc=NULL, loc_heading=NULL, loc_at=NULL, dwell_since=NULL, dwell_done=false'} WHERE id=$2`, [b.shareLocation, req.user.id]);
     }
     if (req.user.couple_id) notify(req.user.couple_id, { kind: 'profile', by: req.user.id });
     res.json({ ok: true });
@@ -324,7 +336,53 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       [lat, lng, acc, heading, req.user.id]);
     if (req.user.couple_id) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: mapLoc(row) });
     res.json({ stored: true });
+    // after the answer: has this person been at the same spot (a bar, a resto…) for 5 minutes?
+    app.locals.dwellJob = trackDwell(req.user, lat, lng, acc).catch(e => logger.warn?.(`lieux: ${e.message}`));
   });
+
+  /* ---------- "stayed 5 min at a bar" → the partner gets a playful notification ---------- */
+  const metres = (a, b, c, d) => {
+    const R = 6371000, r = Math.PI / 180, x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r;
+    return Math.hypot(x, y) * R;
+  };
+  async function placesAround(lat, lng) {
+    const am = [...new Set(Object.values(KINDS).flatMap(k => k.amenity || []))].join('|');
+    const sh = [...new Set(Object.values(KINDS).flatMap(k => k.shop || []))].join('|');
+    const q = `[out:json][timeout:8];(node(around:45,${lat},${lng})["amenity"~"^(${am})$"]["name"];way(around:45,${lat},${lng})["amenity"~"^(${am})$"]["name"];node(around:45,${lat},${lng})["shop"~"^(${sh})$"]["name"];);out center 15;`;
+    const r = await fetchImpl(overpassUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `data=${encodeURIComponent(q)}`, signal: AbortSignal.timeout?.(10_000) });
+    if (!r.ok) throw new Error(`overpass ${r.status}`);
+    const els = (await r.json()).elements || [];
+    return els.map(e => ({ key: `${e.type}/${e.id}`, name: e.tags?.name, kind: kindOf(e.tags), lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon }))
+      .filter(p => p.name && p.kind && Number.isFinite(p.lat))
+      .map(p => ({ ...p, d: metres(lat, lng, p.lat, p.lng) }))
+      .sort((a, b) => a.d - b.d);
+  }
+  async function trackDwell(user, lat, lng, acc) {
+    if (acc != null && acc > 80) return null; // too imprecise to know where we are
+    const [u] = await db.query('SELECT dwell_lat, dwell_lng, dwell_since, dwell_done, place_alerts, couple_id, name FROM users WHERE id=$1', [user.id]);
+    if (!u?.couple_id) return null;
+    if (!u.dwell_since || metres(u.dwell_lat, u.dwell_lng, lat, lng) > 50) {
+      await db.query('UPDATE users SET dwell_lat=$1, dwell_lng=$2, dwell_since=now(), dwell_done=false WHERE id=$3', [lat, lng, user.id]);
+      return null;
+    }
+    if (u.dwell_done || !u.place_alerts || Date.now() - new Date(u.dwell_since).getTime() < dwellMs) return null;
+    const [claim] = await db.query('UPDATE users SET dwell_done=true WHERE id=$1 AND NOT dwell_done RETURNING id', [user.id]);
+    if (!claim) return null; // another update got there first
+    const place = (await placesAround(u.dwell_lat, u.dwell_lng)).find(p => p.d <= 45);
+    if (!place) return null;
+    const [recent] = await db.query(`SELECT 1 FROM place_alerts WHERE user_id=$1 AND place_key=$2 AND created_at > now() - interval '3 hours'`, [user.id, place.key]);
+    if (recent) return null;
+    const [partner] = await db.query('SELECT id, gender FROM users WHERE couple_id=$1 AND id<>$2', [u.couple_id, user.id]);
+    if (!partner) return null;
+    const id = crypto.randomUUID();
+    await db.query('INSERT INTO place_alerts(id,user_id,couple_id,place_key,place_name,kind,lat,lng) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id, user.id, u.couple_id, place.key, place.name, place.kind, place.lat, place.lng]);
+    const [{ n }] = await db.query('SELECT COUNT(*) AS n FROM place_alerts WHERE user_id=$1', [user.id]);
+    const msg = alertFor(place.kind, partner.gender || '', u.name, place.name, Number(n));
+    const pl = { name: place.name, kind: place.kind, lat: place.lat, lng: place.lng };
+    notify(u.couple_id, { kind: 'place_alert', id, by: user.id, place: pl, title: msg.title, body: msg.body }, msg);
+    return { id, place: pl, ...msg };
+  }
 
   /* ---------- couples ---------- */
   app.post('/api/couple', auth, async (req, res) => {

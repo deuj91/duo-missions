@@ -20,7 +20,9 @@ if (!secret) {
 
 const db = await openDb();
 const push = await setupPush(db);
-const app = createApp({ db, secret, push, staticDir: path.join(root, 'dist') });
+// DWELL_MS / OVERPASS_URL only exist for the browser tests (fake place lookup, short stay)
+const app = createApp({ db, secret, push, staticDir: path.join(root, 'dist'),
+  dwellMs: Number(process.env.DWELL_MS) || undefined, overpassUrl: process.env.OVERPASS_URL || undefined });
 const server = app.listen(port, () => console.log(`Loove sur http://localhost:${port} (base : ${db.kind})`));
 
 const stop = async () => {

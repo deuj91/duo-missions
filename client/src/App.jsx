@@ -59,7 +59,7 @@ export default function App() {
 
   /* a tapped lock-screen notification asks the app to open a mission */
   useEffect(() => {
-    const h = e => { if (e.data?.type === 'open') window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind } })); };
+    const h = e => { if (e.data?.type === 'open') window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind, place: e.data.place } })); };
     navigator.serviceWorker?.addEventListener('message', h);
     return () => navigator.serviceWorker?.removeEventListener('message', h);
   }, []);
@@ -122,6 +122,13 @@ export default function App() {
           setState(st => (st?.partner && ev.by === st.partner.id && ev.location ? { ...st, partner: { ...st.partner, sharing: true, location: ev.location } } : st));
           return;
         }
+        if (ev.kind === 'place_alert') { // someone stayed 5 min somewhere: tell the partner, reassure the one who is there
+          const st = stateRef.current;
+          if (!st?.partner || !ev.place) return;
+          if (ev.by === st.me.id) toast(`${st.partner.name} sait que tu es là 😉`, `${ev.place.name} · depuis 5 min`);
+          else toast(ev.title || `${st.partner.name} est au ${ev.place.name}`, ev.body || '', '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: { kind: 'place_alert', place: ev.place } })));
+          return;
+        }
         if (ev.kind === 'reminder') {
           const m = stateRef.current?.missions.find(x => x.id === ev.id);
           if (m && m.toUser === stateRef.current.me.id) toast('Plus qu\'une heure !', m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
@@ -148,10 +155,13 @@ export default function App() {
   const ready = !!state?.partner;
   useEffect(() => {
     if (!ready) return;
-    const id = new URLSearchParams(location.search).get('m');
-    if (!id) return;
+    const q = new URLSearchParams(location.search);
+    const id = q.get('m');
+    let place = null;
+    try { const p = JSON.parse(q.get('pl') || 'null'); if (p && Number.isFinite(p.lat) && Number.isFinite(p.lng)) place = { name: String(p.name || '').slice(0, 120), kind: String(p.kind || ''), lat: p.lat, lng: p.lng }; } catch { /* bad link */ }
+    if (!id && !place) return;
     history.replaceState(null, '', '/');
-    setTimeout(() => window.dispatchEvent(new CustomEvent('dm-open', { detail: { id } })), 50);
+    setTimeout(() => window.dispatchEvent(new CustomEvent('dm-open', { detail: place ? { kind: 'place_alert', place } : { id } })), 50);
   }, [ready]);
 
   /* notifications from what the partner did */

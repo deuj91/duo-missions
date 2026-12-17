@@ -134,3 +134,15 @@ test('défi du jour : stable par couple et par jour, varié', () => {
   assert.ok(new Set(days).size >= 12, 'au moins 12 défis différents sur un mois');
   for (const [t, c] of CHALLENGES) { assert.ok(t.length <= 60, t); assert.ok(['cafe', 'courses', 'maison', 'pressing', 'romance', 'sport', 'sortie', 'surprise'].includes(c), c); }
 });
+
+test('alertes de lieux : bons mots selon le lieu et qui lit', async () => {
+  const { au, alertFor, kindOf } = await import('../shared/placeAlerts.js');
+  assert.equal(au('Le Néon'), 'au Néon'); assert.equal(au('Les Deux Magots'), 'aux Deux Magots');
+  assert.equal(au('La Perla'), 'à La Perla'); assert.equal(au("L'Atelier"), "à L'Atelier"); assert.equal(au('Lemon Bar'), 'au Lemon Bar');
+  assert.equal(kindOf({ amenity: 'pub' }), 'bar'); assert.equal(kindOf({ shop: 'shoes' }), 'shopping'); assert.equal(kindOf({ amenity: 'bank' }), null);
+  for (const k of ['bar', 'restaurant', 'cafe', 'shopping', 'cinema']) for (const g of ['f', 'm', '']) for (let i = 0; i < 6; i++) {
+    const a = alertFor(k, g, 'Lyna', 'Le Néon', i);
+    assert.ok(a.title && (a.body.includes('Lyna') || /^Ton chéri|^Ta chérie/.test(a.body)) && a.body.includes('Néon') && !a.body.includes('{'), JSON.stringify(a));
+    assert.ok(!/au Le /.test(a.body), a.body);
+  }
+});

@@ -262,9 +262,14 @@ export default function Main({ state: raw, reload, logout, fb }) {
     else setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() });
   };
   const openRef = useRef(null);
-  openRef.current = ({ id, kind }) => {
+  openRef.current = ({ id, kind, place }) => {
     const m = missions.find(x => x.id === id);
-    if (m) openMission(m);
+    if (kind === 'place_alert' && place && Number.isFinite(place.lat)) {
+      const type = { bar: 'bar', restaurant: 'restaurant', cafe: 'cafe', shopping: 'clothes', cinema: 'cinema' }[place.kind] || 'bar';
+      setSheet(null); setPicking(false); setSelected(null); setFollow(false); setTab('map');
+      setPlace({ id: `${place.lng.toFixed(6)},${place.lat.toFixed(6)}`, type, name: place.name, lat: place.lat, lng: place.lng });
+      setFocus({ lat: place.lat, lng: place.lng, zoom: 17, k: Date.now() });
+    } else if (m) openMission(m);
     else if (String(kind || '').startsWith('reward')) { setSheet(null); setTab('duo'); }
   };
   useEffect(() => {
@@ -483,7 +488,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
         <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
           showPlaces={showPlaces} onPlaces={v => { setShowPlaces(v); store.set('dm_places', v ? 'on' : 'off'); if (!v) setPlace(null); }}
-          onShare={setSharing} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
+          onShare={setSharing} onMe={p => act(() => api('PATCH', '/me', p), () => {})} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
           onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />

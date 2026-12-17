@@ -573,6 +573,64 @@ test('humeur du jour : partagée, modifiable, et mission du cœur envoyée à l\
   await new Promise(r => setTimeout(r, 4100)); // the 4 s anti-burst window on positions
 });
 
+test('alertes de lieux : 5 min au même bar → notification à l\'autre (ton selon qui la lit), une seule fois, désactivable', async () => {
+  const calls = [];
+  const fakeFetch = async (url, opts) => {
+    calls.push(decodeURIComponent(String(opts.body)));
+    const json = b => ({ ok: true, status: 200, json: async () => b });
+    return json({ elements: [
+      { type: 'node', id: 1, lat: 35.17005, lon: 33.36005, tags: { amenity: 'bar', name: 'Bar Le Néon' } },
+      { type: 'node', id: 2, lat: 35.1702, lon: 33.3603, tags: { amenity: 'bank', name: 'Banque' } },
+    ] });
+  };
+  const sent = [];
+  const fakePush = { sendTo: async (id, payload) => { sent.push({ id, payload }); } };
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, fetchImpl: fakeFetch, dwellMs: 6000, overpassUrl: 'https://overpass.test/api', push: fakePush });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  const put = async (lat, lng, acc = 10) => { const r = await c2('PUT', '/api/location', { lat, lng, acc }, lea); await app2.locals.dwellJob; return r; };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    assert.equal((await c2('PATCH', '/api/me', { gender: 'x' }, lucas)).status, 400);
+    assert.equal((await c2('PATCH', '/api/me', { placeAlerts: 'oui' }, lea)).status, 400);
+    assert.equal((await c2('PATCH', '/api/me', { gender: 'm' }, lucas)).status, 200);
+    assert.equal((await c2('PATCH', '/api/me', { gender: 'f' }, lea)).status, 200);
+    assert.equal((await state(lea)).me.placeAlerts, true);
+    await c2('PATCH', '/api/me', { shareLocation: true }, lea);
+    await put(35.17, 33.36);                        // arrives
+    await wait(4100); await put(35.17002, 33.36003); // still there, too early
+    assert.equal(sent.length, 0); assert.equal(calls.length, 0);
+    await wait(4100); await put(35.17001, 33.36001); // still there after the wait → alert to Lucas
+    assert.equal(calls.length, 1); assert.match(calls[0], /around:45,35\.17,33\.36/);
+    assert.equal(sent.length, 1);
+    const p = sent[0];
+    assert.equal(p.id, (await state(lucas)).me.id, 'seulement au partenaire');
+    assert.equal(p.payload.kind, 'place_alert'); assert.equal(p.payload.place.name, 'Bar Le Néon');
+    assert.match(p.payload.body, /Léa/); assert.match(p.payload.body, /Bar Le Néon/);
+    // same stay: nothing more
+    await wait(4100); await put(35.17001, 33.36002);
+    assert.equal(sent.length, 1);
+    // moved away and back within 3 h: no new alert for the same bar
+    await wait(4100); await put(35.18, 33.38);
+    await wait(4100); await put(35.17, 33.36);
+    await wait(4100); await put(35.17001, 33.36001);
+    await wait(4100); await put(35.17001, 33.36002);
+    assert.equal(calls.length, 2, 'le bar est bien retrouvé…');
+    assert.equal(sent.length, 1, '…mais pas de deuxième alerte avant 3 h');
+    // imprecise positions are ignored; switched off → nothing is looked up
+    await c2('PATCH', '/api/me', { placeAlerts: false }, lea);
+    await wait(4100); await put(35.19, 33.39);
+    await wait(4100); await put(35.19, 33.39);
+    assert.equal(calls.length, 2, 'désactivé : aucune recherche');
+    await c2('PATCH', '/api/me', { placeAlerts: true }, lea);
+  } finally {
+    await c2('PATCH', '/api/me', { shareLocation: false }, lea);
+    app2.locals.stop(); srv2.closeAllConnections(); srv2.close();
+  }
+  await new Promise(r => setTimeout(r, 4100));
+});
+
 test('notifications push : abonnement, envoi chiffré, nettoyage', async () => {
   const key = await call('GET', '/api/push/key');
   assert.equal(key.status, 200);

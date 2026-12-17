@@ -171,6 +171,26 @@ CREATE TABLE IF NOT EXISTS moods (
   PRIMARY KEY (user_id, day)
 );
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS from_mood TEXT;
+
+-- V9: "stayed 5 min at a bar" alerts to the partner (each person chooses), tone from the reader's gender
+ALTER TABLE users ADD COLUMN IF NOT EXISTS gender       TEXT CHECK (gender IN ('f','m'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS place_alerts BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dwell_lat    DOUBLE PRECISION;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dwell_lng    DOUBLE PRECISION;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dwell_since  TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dwell_done   BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS place_alerts (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  couple_id   TEXT NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  place_key   TEXT NOT NULL,
+  place_name  TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  lat         DOUBLE PRECISION NOT NULL,
+  lng         DOUBLE PRECISION NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS place_alerts_user ON place_alerts(user_id, created_at);
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
     UPDATE missions  SET points = 1;
