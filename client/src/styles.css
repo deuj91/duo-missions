@@ -542,3 +542,34 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
   repeating-linear-gradient(0deg, rgba(255, 255, 255, .06) 0 2px, transparent 2px 9px),
   linear-gradient(180deg, #ff9fc8 0%, #ff7aa8 30%, #ff8f6b 58%, #c2328f 80%, #4a1f86 100%); }
 .stage.hero::after { background: linear-gradient(180deg, transparent, rgba(18, 23, 58, .35)); }
+
+/* mood of the day */
+.moodbar { position: relative; z-index: 850; margin: 8px 10px 0; padding: 12px 14px; border-radius: 16px; background: linear-gradient(135deg, #2a1d5c, #3b1f63);
+  border: 1px solid rgba(255, 61, 139, .45); box-shadow: 0 10px 28px rgba(0, 0, 0, .35); animation: slidedown .3s ease both; }
+@keyframes slidedown { from { opacity: 0; transform: translateY(-10px); } }
+.mood-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mood-top h3 { margin: 0; font-family: var(--cond); text-transform: uppercase; font-size: 17px; letter-spacing: .4px; }
+.mood-top .x { position: static; }
+.moods { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; scrollbar-width: none; }
+.moods::-webkit-scrollbar { display: none; }
+.mood { flex: none; display: inline-flex; gap: 6px; align-items: center; min-height: 38px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line);
+  background: #11152b; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.mood.on { border-color: var(--pink); background: rgba(255, 61, 139, .2); }
+.moodbar .in { margin-top: 8px; }
+.heart { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .1); }
+.heart p { margin: 0; }
+.heart-title { font-weight: 800; font-size: 16px; margin: 2px 0 8px !important; }
+.moodchip { display: inline-flex; gap: 6px; align-items: center; margin: 8px 10px 0; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line);
+  background: #1b2150; color: var(--ink); font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; max-width: calc(100% - 20px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.moodchip small { color: var(--pink-text); margin-left: 4px; }
+.f-mood { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 99px; background: rgba(10, 8, 30, .7); font-size: 12px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-mood { border: 0; color: #fff; font-family: inherit; cursor: default; }
+button.f-mood { cursor: pointer; }
+.f-mood.ask { background: var(--pink-strong); }
+
+/* swipe between tabs: the arriving page slides in, unblurring */
+.view.swipe-in-r { animation: swin-r .32s cubic-bezier(.2, .7, .3, 1) both; }
+.view.swipe-in-l { animation: swin-l .32s cubic-bezier(.2, .7, .3, 1) both; }
+@keyframes swin-r { from { transform: translate3d(38%, 0, 0); filter: blur(7px); opacity: .4; } }
+@keyframes swin-l { from { transform: translate3d(-38%, 0, 0); filter: blur(7px); opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .view.swipe-in-r, .view.swipe-in-l { animation: none; } }

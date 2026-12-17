@@ -34,6 +34,7 @@ async def main():
                 await route.fulfill(json={"elements": els}, headers={"access-control-allow-origin": "*"})
             await ctx.route(re.compile(r"overpass-api\.de"), overpass)
             await ctx.add_init_script(NO_GL2)
+            await ctx.add_init_script("localStorage.setItem('loove_test_nomood', '1')")
             p = await ctx.new_page()
             p.on("pageerror", lambda e: errs.append(str(e)))
             p.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errs.append(m.text))

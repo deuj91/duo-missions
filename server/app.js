@@ -6,6 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
 import { challengeFor, dayKey } from '../shared/challenges.js';
+import { MOODS, heartMissions } from '../shared/moods.js';
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -75,7 +76,7 @@ const mapMission = r => ({
   createdAt: iso(r.created_at), doneAt: iso(r.done_at), validatedAt: iso(r.validated_at),
   dueAt: iso(r.due_at), proofId: r.proof_id || null, budget: r.budget_cents || 0, spent: r.spent_cents ?? null,
   cancelledBy: r.cancelled_by || null, cancelledAt: iso(r.cancelled_at),
-  recur: r.recur || null, seriesId: r.series_id || null, autoDone: !!r.auto_done, autoAt: iso(r.auto_at),
+  recur: r.recur || null, seriesId: r.series_id || null, autoDone: !!r.auto_done, autoAt: iso(r.auto_at), fromMood: r.from_mood || null,
 });
 const mapReward = r => ({ id: r.id, offeredBy: r.offered_by, title: r.title, cost: r.cost, createdAt: iso(r.created_at) });
 const mapPurchase = r => ({
@@ -251,9 +252,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
       db.query(`SELECT * FROM wallet_tx WHERE couple_id=$1 ORDER BY (status='pending') DESC, created_at DESC, id LIMIT 150`, [cid]),
     ]);
-    const [reacts, dates] = await Promise.all([
+    const [reacts, dates, moods] = await Promise.all([
       db.query(`SELECT r.* FROM reactions r JOIN missions m ON m.id=r.mission_id WHERE m.couple_id=$1`, [cid]),
       db.query(`SELECT * FROM dates WHERE couple_id=$1 AND (status IN ('pending','accepted') AND at > now() - interval '6 hours' OR created_at > now() - interval '60 days') ORDER BY at LIMIT 60`, [cid]),
+      db.query(`SELECT DISTINCT ON (user_id) * FROM moods WHERE couple_id=$1 ORDER BY user_id, day DESC`, [cid]),
     ]);
     const byMission = {};
     for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
@@ -278,6 +280,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0 },
       missions: missions.map(m => ({ ...mapMission(m), reactions: byMission[m.id] || [] })),
       dates: dates.map(mapDate),
+      moods: Object.fromEntries(moods.map(m => [m.user_id, { mood: m.mood, note: m.note, day: m.day, missionId: m.mission_id || null, at: iso(m.created_at) }])),
       challenge: challengeFor(cid, dayKey(localNow(user.tz))), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
       wallet: { pots, incoming, tx: txs.map(mapTx) },
     };
@@ -817,6 +820,48 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (photoCache.size > 500) photoCache.clear();
     photoCache.set(key, { at: Date.now(), data });
     res.json(data);
+  });
+
+  /* ---------- mood of the day → "mission du cœur" for the other ---------- */
+  app.post('/api/mood', auth, needCouple, async (req, res) => {
+    const b = req.body || {};
+    if (!Object.hasOwn(MOODS, b.mood)) fail(400, 'Humeur invalide');
+    const note = optText(b.note, 'Humeur', 80);
+    if (b.mood === 'other' && !note) fail(400, 'Écris ce que tu ressens');
+    const day = dayKey(localNow(req.user.tz));
+    const partner = await partnerOf(db.query, req.user);
+    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const ideas = heartMissions(b.mood, note, req.user.name);
+    let mission = null;
+    if (b.send) {
+      const pick = Number.isInteger(b.pick) && b.pick >= 0 && b.pick < ideas.length ? b.pick : 0;
+      const [{ n }] = await db.query(`SELECT COUNT(*) AS n FROM missions WHERE from_user=$1 AND from_mood IS NOT NULL AND created_at > now() - interval '24 hours'`, [req.user.id]);
+      if (Number(n) >= 3) fail(429, 'Déjà 3 missions du cœur aujourd\'hui : repose-toi, c\'est à l\'autre de jouer 😉');
+      // where: the phone's position, else the last shared one of either of us
+      let lat = b.lat, lng = b.lng;
+      if (lat == null || lng == null) {
+        const [p] = await db.query(`SELECT loc_lat, loc_lng FROM users WHERE id = ANY($1) AND loc_lat IS NOT NULL ORDER BY (id=$2) DESC, loc_at DESC LIMIT 1`, [[req.user.id, partner.id], req.user.id]);
+        const [m] = p ? [] : await db.query('SELECT lat, lng FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 1', [req.user.couple_id]);
+        lat = p?.loc_lat ?? m?.lat; lng = p?.loc_lng ?? m?.lng;
+      }
+      if (lat == null || lng == null) fail(409, 'Active ta position pour envoyer la mission');
+      lat = coord(lat, 'Latitude', 90); lng = coord(lng, 'Longitude', 180);
+      const idea = ideas[pick];
+      const feel = b.mood === 'other' ? `« ${note} »` : `${MOODS[b.mood].emoji} ${MOODS[b.mood].label.toLowerCase()}${note ? ` · « ${note} »` : ''}`;
+      const [r] = await db.query(`INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,from_mood)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        [crypto.randomUUID(), req.user.couple_id, req.user.id, partner.id, idea.title, `Mission du cœur 💗 ${req.user.name} se sent ${feel}. ${idea.description}`.slice(0, 280),
+          idea.category, POINT, lat, lng, '', b.mood]);
+      mission = r;
+    }
+    await db.query(`INSERT INTO moods(user_id,couple_id,day,mood,note,mission_id) VALUES($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (user_id, day) DO UPDATE SET mood=EXCLUDED.mood, note=EXCLUDED.note, mission_id=COALESCE(EXCLUDED.mission_id, moods.mission_id), created_at=now()`,
+      [req.user.id, req.user.couple_id, day, b.mood, note, mission?.id || null]);
+    const label = b.mood === 'other' ? `✏️ « ${note} »` : `${MOODS[b.mood].emoji} ${MOODS[b.mood].label}`;
+    notify(req.user.couple_id, { kind: mission ? 'mission_new' : 'mood', id: mission?.id || null, by: req.user.id },
+      mission ? { title: `${req.user.name} : ${label}`, body: `Mission du cœur 💗 ${mission.title}` }
+        : { title: `Humeur de ${req.user.name} aujourd'hui`, body: label });
+    res.json({ day, ideas, mission: mission ? mapMission(mission) : null });
   });
 
   /* ---------- couple goal ---------- */

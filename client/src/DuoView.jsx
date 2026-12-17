@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store } from './lib.js';
 import { useAvatar } from './ui.jsx';
+import { MOODS } from '../../shared/moods.js';
+import { dayKey } from '../../shared/challenges.js';
 
 const HEART = 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z';
 const CAM = 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z';
 
 /** One of the two "characters": big portrait cut at an angle, name, rank and points. */
-function Fighter({ user, earned, balance, mine, side, onPick }) {
+function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
   const url = useAvatar(user.avatarId);
   const rank = rankOf(earned);
   const input = useRef(null);
@@ -26,6 +28,11 @@ function Fighter({ user, earned, balance, mine, side, onPick }) {
         <div className="pname">{user.name}</div>
         <div className="prank"><span>Niv. {rank.level}</span>{rank.title}</div>
         <div className="f-pts">{money(balance)}</div>
+        {mood && mood.day === dayKey()
+          ? (mine
+            ? <button className="f-mood" data-testid="my-mood" onClick={() => window.dispatchEvent(new Event('dm-mood'))} aria-label="Changer mon humeur du jour">{MOODS[mood.mood]?.emoji} {mood.mood === 'other' ? mood.note : MOODS[mood.mood]?.label}</button>
+            : <div className="f-mood" data-testid="their-mood">{MOODS[mood.mood]?.emoji} {mood.mood === 'other' ? mood.note : MOODS[mood.mood]?.label}</div>)
+          : mine && <button className="f-mood ask" onClick={() => window.dispatchEvent(new Event('dm-mood'))}>Mon humeur ?</button>}
       </div>
       {mine && (<>
         <input ref={input} type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onPick(f); }} aria-label="Ma photo de profil" />
@@ -79,14 +86,14 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
     <div className="view duo" tabIndex={-1}>
       <section className="stage hero" aria-label="Votre duo">
         <div className="portraits fighters">
-          <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} />
+          <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} mood={state.moods?.[left.id]} />
           <div className="vs" aria-label={`Score de la semaine : ${left.name} ${week[left.id]}, ${right.name} ${week[right.id]}`}>
             <small>Semaine</small>
             <b style={{ color: COLORS[left.slot] }}>{week[left.id]}</b>
             <i>VS</i>
             <b style={{ color: COLORS[right.slot] }}>{week[right.id]}</b>
           </div>
-          <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} />
+          <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} mood={state.moods?.[right.id]} />
         </div>
       </section>
 

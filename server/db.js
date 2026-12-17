@@ -158,6 +158,19 @@ CREATE TABLE IF NOT EXISTS dates (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS dates_couple ON dates(couple_id, at);
+
+-- V8: mood of the day (one per person and day, can be changed), and the "mission du cœur" it sent
+CREATE TABLE IF NOT EXISTS moods (
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  couple_id   TEXT NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  day         TEXT NOT NULL,
+  mood        TEXT NOT NULL,
+  note        TEXT NOT NULL DEFAULT '',
+  mission_id  TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, day)
+);
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS from_mood TEXT;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
     UPDATE missions  SET points = 1;

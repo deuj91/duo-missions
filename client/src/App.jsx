@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MOODS } from '../../shared/moods.js';
 import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from './lib.js';
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
 import Main from './Main.jsx';
 import { useFeedback } from './ui.jsx';
+
+const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
 
 export default function App() {
   const [token, setTok] = useState(getToken());
@@ -162,7 +165,7 @@ export default function App() {
     const old = new Map(before.missions.map(m => [m.id, m]));
     for (const m of state.missions) {
       const o = old.get(m.id);
-      if (!o && m.toUser === me) toast(`Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
+      if (!o && m.toUser === me) toast(m.fromMood ? `Mission du cœur de ${pName} 💗` : `Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
       else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `${m.autoAt ? 'Arrivé·e sur place · ' : ''}+${money(m.points)} · ${m.title}`); fanfare(); }
       else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
       else if (o && o.status === 'done' && m.status === 'open' && m.toUser === me) toast(`${pName} n'a pas validé`, `${m.title} : encore un effort !`);
@@ -174,6 +177,12 @@ export default function App() {
     }
     const oldP = new Set(before.purchases.map(p => p.id));
     for (const p of state.purchases) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
+    // partner's mood of the day (when no mission came with it: that one has its own notice)
+    const pid = Object.keys(state.moods || {}).find(id => id !== me);
+    const om = before.moods?.[pid], nm = state.moods?.[pid];
+    if (nm && (!om || om.at !== nm.at) && (!nm.missionId || nm.missionId === om?.missionId)) {
+      toast(`Humeur de ${pName} aujourd'hui`, nm.mood === 'other' ? `✏️ « ${nm.note} »` : `${MOOD_LABEL[nm.mood] || ''}`);
+    }
     // dates
     const oldD = new Map((before.dates || []).map(d => [d.id, d]));
     const openBrief = () => window.dispatchEvent(new Event('dm-brief'));

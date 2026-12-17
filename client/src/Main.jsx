@@ -20,6 +20,8 @@ import ProgressView from './ProgressView.jsx';
 import Settings from './Settings.jsx';
 import Wallet, { myTodo } from './Wallet.jsx';
 import PlaceCard from './PlaceCard.jsx';
+import MoodBanner from './MoodBanner.jsx';
+import { useSwipeTabs } from './swipe.js';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
@@ -292,6 +294,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
 
   const tabs = [['duo', `${me.name} & ${partner.name}`], ['map', 'Carte'], ['brief', 'Brief'], ['progress', <><span className="long">Progression</span><span className="short">Progrès</span></>]];
   const tabsRef = useRef(null);
+  const viewsRef = useRef(null);
+  useSwipeTabs(viewsRef, { order: tabs.map(t => t[0]), tab, setTab: k => { setPicking(false); setTab(k); }, enabled: !sheet && !picking && !photo });
   useEffect(() => { tabsRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }, [tab]);
 
   return (
@@ -309,7 +313,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </button>
       </header>
 
-      <main className="views">
+      <MoodBanner me={me} partner={partner} myMood={state.moods?.[me.id]} busy={busy}
+        onSend={b => act(() => api('POST', '/mood', { ...b, ...(b.send && geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }),
+          r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />
+      <main className="views" ref={viewsRef}>
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
           <MapBoundary key={engine} onError={mapFailed}>
           <Suspense fallback={<div className="map" aria-label="Chargement de la carte" />}>

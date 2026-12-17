@@ -534,6 +534,45 @@ test('défi du jour : le même pour les deux, et une seule notification le matin
   assert.equal(await run(new Date('2026-12-22T08:30:00Z')), 0, 'une seule fois par jour');
 });
 
+test('humeur du jour : partagée, modifiable, et mission du cœur envoyée à l\'autre', async () => {
+  const s0 = await state(lea);
+  const idLea = s0.me.id;
+  for (const bad of [{ mood: 'nope' }, { mood: 'other' }, { mood: 'other', note: 'x'.repeat(81) }, {}]) {
+    assert.equal((await call('POST', '/api/mood', bad, lea)).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await call('POST', '/api/mood', { mood: 'happy' }, intrus)).status, 409);
+  // just share the mood
+  let r = await call('POST', '/api/mood', { mood: 'tired' }, lea);
+  assert.equal(r.status, 200); assert.equal(r.body.mission, null); assert.ok(r.body.ideas.length >= 2);
+  let st = await state(lucas);
+  assert.equal(st.moods[idLea].mood, 'tired');
+  // headache + send: a mission from Léa to Lucas, at the given place
+  pushInbox = [];
+  r = await call('POST', '/api/mood', { mood: 'headache', send: true, pick: 0, ...NIC }, lea);
+  assert.equal(r.status, 200);
+  const m = r.body.mission;
+  assert.equal(m.title, 'Passer à la pharmacie pour Léa'); assert.equal(m.fromMood, 'headache');
+  assert.equal(m.toUser, st.me.id); assert.match(m.description, /Mission du cœur/); assert.match(m.description, /mal à la tête/);
+  st = await state(lucas);
+  assert.equal(st.moods[idLea].mood, 'headache', 'humeur modifiée le même jour');
+  assert.equal(st.moods[idLea].missionId, m.id);
+  // free text, analysed: "j'ai le moral à zéro" → sad → shopping
+  r = await call('POST', '/api/mood', { mood: 'other', note: "J'ai le moral à zéro", send: true, pick: 0, ...NIC }, lea);
+  assert.equal(r.body.ideas[0].basis, 'sad'); assert.equal(r.body.mission.title, 'Emmener Léa faire du shopping');
+  assert.match(r.body.mission.description, /« J'ai le moral à zéro »/);
+  // no position given: the last one known is used
+  await call('PATCH', '/api/me', { shareLocation: true }, lea);
+  await call('PUT', '/api/location', { lat: 35.17, lng: 33.36, acc: 10 }, lea);
+  r = await call('POST', '/api/mood', { mood: 'bored', send: true, pick: 2 }, lea);
+  assert.equal(r.status, 200); assert.equal(r.body.mission.lat, 35.17); assert.equal(r.body.mission.title, 'Une séance de cinéma avec Léa');
+  // at most 3 missions du cœur a day
+  r = await call('POST', '/api/mood', { mood: 'sad', send: true, ...NIC }, lea);
+  assert.equal(r.status, 429);
+  for (const id of (await state(lea)).missions.filter(x => x.fromMood && x.status === 'open').map(x => x.id)) await call('POST', `/api/missions/${id}/cancel`, null, lea);
+  await call('PATCH', '/api/me', { shareLocation: false }, lea); // leave things as the next tests expect
+  await new Promise(r => setTimeout(r, 4100)); // the 4 s anti-burst window on positions
+});
+
 test('notifications push : abonnement, envoi chiffré, nettoyage', async () => {
   const key = await call('GET', '/api/push/key');
   assert.equal(key.status, 200);
