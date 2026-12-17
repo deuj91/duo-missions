@@ -177,13 +177,18 @@ export default function App() {
         if (ev.kind === 'arrived' && ev.by !== stateRef.current?.me.id) {
           const st = stateRef.current;
           const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || st?.circle?.people?.[ev.by]?.name || 'Quelqu\'un';
-          toast(`${who} est bien arrivé·e ✅`, ev.where ? `À ${ev.where}` : 'Tout va bien 💕');
+          toast(`${who} est bien arrivé·e ✅`, `${ev.where ? `À ${ev.where} · ` : ''}📍 position GPS jointe`, '', ev.pos ? () => window.dispatchEvent(new CustomEvent('dm-focus-user', { detail: { id: ev.by, trip: { pos: ev.pos } } })) : undefined);
           return;
         }
         if (ev.kind === 'nickname' && ev.name && ev.by !== stateRef.current?.me.id) {
           const st = stateRef.current;
           const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || st?.circle?.people?.[ev.by]?.name || 'Quelqu\'un';
           toast('Nouveau surnom ✏️', `${who} vous a renommé${st?.me?.gender === 'f' ? 'e' : ''} en ${ev.name}`);
+        }
+        if (ev.kind === 'wall' && ev.by !== stateRef.current?.me.id) {
+          const st = stateRef.current;
+          const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || 'Ton proche';
+          toast(`${who} a changé le fond de votre discussion 🎨`, 'Ouvre la discussion pour le voir');
         }
         if (ev.kind === 'memory') window.dispatchEvent(new CustomEvent('dm-memory', { detail: { conv: ev.conv } }));
         if (ev.kind === 'presence') { // "en ligne" / "vu il y a…": patched in place
@@ -279,7 +284,17 @@ export default function App() {
       const pt = oldT.get(t.id);
       const home = t.dest.name === 'Maison';
       if (!pt && t.status === 'active') toast(`${name(t.by)} ${home ? 'rentre 🏠' : `part vers ${t.dest.name}`}`, t.etaAt ? `Arrivée vers ${new Date(t.etaAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'Suis son trajet en direct');
-      else if (pt && pt.status === 'active' && t.status === 'arrived') toast(`${name(t.by)} est bien arrivé·e ${home ? '🏠' : '📍'}`, home ? 'À la maison' : `À ${t.dest.name}`);
+      else if (pt && pt.status === 'active' && t.status === 'arrived') toast(`${name(t.by)} est bien arrivé·e ${home ? '🏠' : '📍'}`, `${home ? 'À la maison' : `À ${t.dest.name}`} · confirmé par GPS`);
+      else if (pt && pt.status === 'active' && t.status === 'cancelled') toast(`${name(t.by)} a arrêté son trajet`, 'Arrivée non confirmée');
+      else if (pt && pt.status === 'active' && t.status === 'expired') toast(`Arrivée de ${name(t.by)} non confirmée ⚠️`, 'Aucune position reçue sur place', 'bad');
+      else if (pt && !pt.lost && t.lost) toast(`Trajet de ${name(t.by)} : signal perdu 📡`, 'Sa position n\'arrive plus');
+    }
+    for (const t of c.trips || []) {
+      if (t.by !== me) continue;
+      const pt = oldT.get(t.id);
+      if (pt && pt.status === 'active' && t.status === 'arrived') toast('Bien arrivé·e ✅', 'Confirmé par GPS : tes proches sont prévenus');
+      else if (pt && pt.status === 'active' && t.status === 'expired') toast('Ton trajet a expiré', 'Ton arrivée n\'a pas pu être confirmée', 'bad');
+      else if (pt && !pt.lost && t.lost) toast('Position non reçue 📡', 'Garde Loove ouverte jusqu\'à l\'arrivée');
     }
     const oldA = new Map((o.activities || []).map(a => [a.id, a]));
     for (const a of c.activities || []) {

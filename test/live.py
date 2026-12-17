@@ -18,6 +18,13 @@ def api(method, path, body=None, token=None):
         with urllib.request.urlopen(req) as r: return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b"{}")
 
+async def until(page, js, timeout=15000):
+    end = time.time() + timeout / 1000
+    while time.time() < end:
+        if await page.evaluate(js): return
+        await page.wait_for_timeout(200)
+    raise AssertionError(f"jamais vrai : {js}")
+
 async def toast(page, *subs, timeout=8000):
     end = time.time() + timeout / 1000
     while time.time() < end:
@@ -71,11 +78,25 @@ async def main():
             await toast(lea, "rentre 🏠", "Arrivée vers")
             await expect(lea.locator(".tripbar").first).to_contain_text("rentre")
             await moi.screenshot(path=str(SHOTS / "lv1-trajet.png")); await lea.screenshot(path=str(SHOTS / "lv1-trajet-lea.png"))
+            await expect(moi.locator(".tripbar").first.get_by_role("button", name=re.compile("Arrivé"))).to_have_count(0)  # no button: only the GPS
             await lea.locator(".tripbar").first.get_by_role("button", name="Voir").click()
             await cm.set_geolocation({"latitude": 35.1851, "longitude": 33.3701})
             await toast(lea, "bien arrivé", timeout=40000)
             await expect(lea.locator(".tripbar.done").first).to_contain_text("bien arrivé")
             await expect(moi.locator(".tripbar:not(.done)")).to_have_count(0, timeout=15000)
+
+            assert api("POST", f"/api/trips/{api('GET', '/api/state', None, mtok)[1]['circle']['trips'][0]['id']}/arrived", None, mtok)[0] == 403
+
+            step("Trajet arrêté avant d'arriver : Léa voit « arrivée non confirmée »")
+            await cm.set_geolocation({"latitude": 35.176, "longitude": 33.36})
+            await moi.get_by_test_id("people-btn").click()
+            await menu.get_by_role("button", name=re.compile("Je rentre")).click()
+            await menu.get_by_role("button", name="Partager mon trajet").click()
+            await toast(lea, "rentre 🏠")
+            await expect(moi.locator(".tripbar").first).to_contain_text("Arrivée confirmée par GPS")
+            await moi.locator(".tripbar").first.get_by_role("button", name="Arrêter").click()
+            await toast(lea, "a arrêté son trajet", "non confirmée")
+            await expect(lea.locator(".tripbar.warn").first).to_contain_text("a arrêté son trajet")
 
             step("Bien arrivé·e : un tap prévient le cercle")
             await moi.get_by_test_id("people-btn").click()
@@ -123,8 +144,38 @@ async def main():
             acts = api("GET", "/api/state", None, otok)[1]["circle"]["activities"]
             assert any("Samedi" in a["title"] for a in acts), acts
 
+            step("Fond d'écran : un thème pour moi, puis une photo de la galerie pour nous deux")
+            if await menu.get_by_role("button", name="Fermer le menu").is_visible(): await menu.get_by_role("button", name="Fermer le menu").click()
+            await moi.get_by_role("button", name=re.compile("^Messages")).click()
+            await moi.get_by_role("dialog", name="Discussions").get_by_test_id("conv").filter(has_text="Léa (test)").click()
+            dlg = moi.get_by_role("dialog", name="Messages avec Léa (test)")
+            await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
+            await dlg.get_by_role("radio", name="Nuit étoilée").click()
+            assert "nuit.svg" in await dlg.evaluate("e => e.style.backgroundImage")  # live preview
+            await dlg.get_by_label("Assombrir le fond").fill("40")
+            await dlg.get_by_role("button", name="Enregistrer", exact=True).click()
+            await toast(moi, "Fond d'écran enregistré")
+            await expect(dlg.locator(".wallpick")).to_have_count(0)
+            assert "nuit.svg" in await dlg.evaluate("e => e.style.backgroundImage")
+            await moi.screenshot(path=str(SHOTS / "lv5-fond-theme.png"))
+            await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
+            await dlg.get_by_label("Photo de la galerie").set_input_files(str(ROOT / "test" / "fixtures" / "lucas.jpg"))
+            await expect(dlg.get_by_role("radio", name=re.compile("Ma photo"))).to_have_attribute("aria-checked", "true")
+            await dlg.get_by_label(re.compile("Aussi chez")).check()
+            await dlg.get_by_role("button", name="Enregistrer", exact=True).click()
+            await toast(lea, "a changé le fond de votre discussion")
+            await until(moi, "() => document.querySelector('.chat').style.backgroundImage.includes('blob:')")
+            await moi.screenshot(path=str(SHOTS / "lv5-fond-photo.png"))
+            if await lm.get_by_role("button", name="Fermer le menu").is_visible(): await lm.get_by_role("button", name="Fermer le menu").click()
+            await lea.get_by_role("button", name=re.compile("^Messages")).click()
+            await lea.get_by_role("dialog", name="Discussions").get_by_test_id("conv").filter(has_text="Moi").first.click()
+            await until(lea, "() => document.querySelector('.chat')?.style.backgroundImage.includes('blob:')")
+            await lea.get_by_role("button", name="Retour aux discussions").click()
+            await lea.get_by_role("button", name="Fermer les discussions").click()
+            await dlg.get_by_role("button", name="Retour aux discussions").click()
+            await moi.get_by_role("button", name="Fermer les discussions").click()
+
             step("Thème clair + couleur du couple (Léa la voit aussi)")
-            await menu.get_by_role("button", name="Fermer le menu").click()
             await moi.get_by_role("button", name=re.compile("Réglages")).first.click()
             await moi.get_by_role("button", name=re.compile("Clair")).click()
             assert await moi.evaluate("document.documentElement.dataset.theme") == "light"

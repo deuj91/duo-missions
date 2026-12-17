@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, seenLabel, compressImage, loadImage } from './lib.js';
+import { WallPicker, useWallStyle, wallFor } from './Wall.jsx';
 import { useDictation, MicButton, Avatar, Lightbox } from './ui.jsx';
 import { ReportForm } from './Report.jsx';
 
@@ -17,7 +18,7 @@ function dayLabel(iso, now = new Date()) {
 }
 
 /** One conversation (couple, a friend, a circle). Live: new messages arrive through the app's live connection. */
-export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}, reload }) {
+export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}, reload, walls }) {
   // conv: { id, kind, title, emoji, person (for couple / friend), names: { id: name } }
   const partner = conv?.person || { name: conv?.title || '' };
   const [msgs, setMsgs] = useState(null);
@@ -35,6 +36,9 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const [report, setReport] = useState(null); // { p, messageId }
   const [view, setView] = useState(null); // a photo, full screen
   const photoIn = useRef(null);
+  const [wallOpen, setWallOpen] = useState(false);
+  const [preview, setPreview] = useState(null); // the wallpaper being chosen, shown live
+  const wallStyle = useWallStyle(preview || wallFor(walls, conv?.id));
   const rec = useRecorder((media, preview, problem) => (problem ? setErr(problem) : sendMedia(media, preview)));
 
   const markRead = () => api('POST', '/messages/read', { conv: conv.id }).then(() => onRead?.(conv.id)).catch(() => {});
@@ -150,12 +154,15 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const status = group ? `${(conv.with || []).length + 1} membres` : seenLabel(partner);
   let day = '';
   return (
-    <div ref={box} className="chat" role="dialog" aria-modal="true" aria-label={group ? `Discussion ${conv.title}` : `Messages avec ${conv.title}`}>
+    <div ref={box} className={`chat${wallStyle ? ' walled' : ''}`} style={wallStyle || undefined} data-testid="chat" role="dialog" aria-modal="true" aria-label={group ? `Discussion ${conv.title}` : `Messages avec ${conv.title}`}>
       <header className="chat-h">
         <button className="chat-back" onClick={onClose} aria-label="Retour aux discussions">‹</button>
         {group ? <span className="gface" aria-hidden="true">{conv.emoji || '👥'}</span> : <Avatar user={partner} size={34} rel={conv.kind === 'couple' ? 'couple' : 'friend'} />}
         <div className="chat-who"><b>{conv.title}</b>{status && <small className={!group && partner.online ? 'on' : ''}>{status}</small>}</div>
+        <button className="chat-wallbtn" onClick={() => setWallOpen(true)} aria-label="Fond d'écran de la discussion">🎨</button>
       </header>
+      {wallOpen && <WallPicker conv={conv} current={wallFor(walls, conv.id)} partnerName={partner.name} toast={toast} reload={reload}
+        onPreview={setPreview} onClose={() => { setWallOpen(false); setPreview(null); }} />}
       <div className="chat-list" ref={list} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} aria-live="polite">
         {more && <button className="more chat-older" onClick={older}>Messages plus anciens</button>}
         {msgs == null ? <p className="chat-empty">Chargement…</p>

@@ -52,7 +52,7 @@ export function ChatHub({ state, reload, toast }) {
   }, [open, convId]);
   if (!open) return null;
   const conv = convId && c.convs.find(v => v.id === convId);
-  if (conv) return <Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} />;
+  if (conv) return <Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} walls={state.circle?.walls} />;
   const list = [...c.convs].sort((a, b) => (a.kind === 'couple' ? -1 : b.kind === 'couple' ? 1 : (b.last?.at || '').localeCompare(a.last?.at || '')));
   return (
     <div className="chat hub" role="dialog" aria-modal="true" aria-label="Discussions">

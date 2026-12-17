@@ -1087,7 +1087,7 @@ test('cercles (admin, bannir, renommer), surnoms avec notification, suggestions,
   } finally { app2.locals.stop?.(); srv2.closeAllConnections(); srv2.close(); }
 });
 
-test('je rentre (heure d\'arrivée en direct, bien arrivé·e), liste partagée, sondages, couleur du couple', async () => {
+test('je rentre (heure d\'arrivée en direct, arrivée confirmée par GPS seulement, bien arrivé·e avec position), liste partagée, sondages, couleur du couple', async () => {
   const sent = [];
   const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (to, p) => { sent.push({ ...p, id: to }); } } });
   const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
@@ -1115,24 +1115,53 @@ test('je rentre (heure d\'arrivée en direct, bien arrivé·e), liste partagée,
     assert.equal(tl.status, 'active'); assert.equal(tl.watchers, undefined, 'la liste des personnes : pour elle seule');
     // she moves (even without sharing her position on the map): live ETA, then arrival → "bien arrivée"
     await c2('PATCH', '/api/me', { shareLocation: false }, lea);
+    await db.query(`UPDATE trips SET last_at=now() - interval '2 minutes' WHERE id=$1`, [trip.id]);
     await c2('PUT', '/api/location', { lat: 35.1650, lng: 33.3600, acc: 10 }, lea); await app2.locals.tripJob;
     tl = (await st2(lucas)).circle.trips.find(t => t.id === trip.id);
     assert.ok(tl.dist > 500 && tl.dist < 600, String(tl.dist));
     sent.length = 0;
+    // no tap can say "arrived": only the GPS
+    assert.equal((await c2('POST', `/api/trips/${trip.id}/arrived`, null, lea)).status, 403);
+    // a jump of 500 m in 4 s (faked or stale position): never confirms by itself
+    await wait(4100);
+    await c2('PUT', '/api/location', { lat: 35.16005, lng: 33.36005, acc: 8 }, lea); await app2.locals.tripJob;
+    assert.equal((await st2(lucas)).circle.trips.find(t => t.id === trip.id).status, 'active', 'saut impossible : pas confirmé');
+    // at the door but with an imprecise fix (cell towers): not confirmed
+    await wait(4100);
+    await c2('PUT', '/api/location', { lat: 35.16005, lng: 33.36005, acc: 400 }, lea); await app2.locals.tripJob;
+    assert.equal((await st2(lucas)).circle.trips.find(t => t.id === trip.id).status, 'active', 'position imprécise : pas confirmée');
+    // still there a moment later, precise: confirmed by GPS
     await wait(4100);
     await c2('PUT', '/api/location', { lat: 35.16005, lng: 33.36005, acc: 10 }, lea); await app2.locals.tripJob;
     await wait(50);
     assert.equal((await st2(lucas)).circle.trips.find(t => t.id === trip.id).status, 'arrived');
     assert.equal(sent.find(x => x.id === L.me.id).title, 'Léa est bien arrivée 🏠');
+    assert.match(sent.find(x => x.id === L.me.id).body, /^À la maison · confirmé par GPS à \d\d:\d\d$/);
+    // a phone that goes quiet: flagged, she is asked to reopen Loove; never confirmed → expired
+    r = await c2('POST', '/api/trips', { dest: { name: 'Gare', lat: 35.2, lng: 33.4 }, people: [L.me.id], from: { lat: 35.17, lng: 33.36 } }, lea);
+    await db.query(`UPDATE trips SET last_at=now() - interval '6 minutes' WHERE id=$1`, [r.body.id]);
+    sent.length = 0;
+    await app2.locals.sweepTrips(); await wait(50);
+    assert.equal((await st2(lucas)).circle.trips.find(t => t.id === r.body.id).lost, true);
+    assert.match(sent.find(x => x.id === E.me.id).title, /plus suivi/);
+    await db.query(`UPDATE trips SET eta_at=now() - interval '2 hours' WHERE id=$1`, [r.body.id]);
+    sent.length = 0;
+    await app2.locals.sweepTrips(); await wait(50);
+    assert.equal((await st2(lucas)).circle.trips.find(t => t.id === r.body.id).status, 'expired');
+    assert.equal(sent.find(x => x.id === L.me.id).title, 'Arrivée de Léa non confirmée ⚠️');
     // a trip to a place, cancelled; "bien arrivée" in one tap
     r = await c2('POST', '/api/trips', { dest: { name: 'Plage', lat: 34.9, lng: 33.6 }, people: [L.me.id], from: { lat: 35.17, lng: 33.36 } }, lea);
     assert.equal((await c2('POST', `/api/trips/${r.body.id}/cancel`, null, lucas)).status, 404);
-    assert.equal((await c2('POST', `/api/trips/${r.body.id}/cancel`, null, lea)).body.status, 'cancelled');
-    assert.equal((await c2('POST', `/api/trips/${r.body.id}/arrived`, null, lea)).status, 409);
     sent.length = 0;
-    assert.equal((await c2('POST', '/api/arrived', { people: [L.me.id], where: 'chez Sam' }, lea)).body.told, 1);
+    assert.equal((await c2('POST', `/api/trips/${r.body.id}/cancel`, null, lea)).body.status, 'cancelled');
     await wait(50);
-    assert.deepEqual([sent[0].title, sent[0].body], ['Léa est bien arrivée ✅', 'À chez Sam'.replace('À chez', 'À chez')]);
+    assert.deepEqual([sent[0].title, sent[0].body], ['Léa a arrêté son trajet', 'Arrivée à Plage non confirmée']);
+    sent.length = 0;
+    assert.equal((await c2('POST', '/api/arrived', { people: [L.me.id], where: 'chez Sam' }, lea)).status, 400, 'sans position : refusé');
+    assert.equal((await c2('POST', '/api/arrived', { people: [L.me.id], lat: 35.1, lng: 33.3, acc: 2000 }, lea)).status, 400, 'position imprécise');
+    assert.equal((await c2('POST', '/api/arrived', { people: [L.me.id], where: 'chez Sam', lat: 35.1, lng: 33.3, acc: 12 }, lea)).body.told, 1);
+    await wait(50);
+    assert.deepEqual([sent[0].title, sent[0].body], ['Léa est bien arrivée ✅', 'À chez Sam · position GPS jointe (±12 m)']);
     // shared list: add, tick, live for the other, clear what is taken
     const scope = `couple:${L.couple.id}`;
     const i1 = (await c2('POST', '/api/lists', { scope, text: 'Lait' }, lucas)).body;
@@ -1178,6 +1207,32 @@ test('je rentre (heure d\'arrivée en direct, bien arrivé·e), liste partagée,
     await c2('DELETE', `/api/friends/${S.me.id}`, null, lucas);
     await c2('PATCH', '/api/me', { gender: null }, lea);
   } finally { app2.locals.stop?.(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('fonds d\'écran des discussions : thème, photo de la galerie, pour tous, pour nous deux', async () => {
+  const L = await state(lucas), E = await state(lea);
+  const conv = `couple:${L.couple.id}`;
+  assert.equal((await call('PUT', '/api/walls', { conv, wall: 'arc-en-ciel' }, lucas)).status, 400);
+  assert.equal((await call('PUT', '/api/walls', { conv, wall: 'nuit' }, intrus)).status, 404, 'pas sa discussion');
+  let r = await call('PUT', '/api/walls', { conv, wall: 'nuit', dim: 90 }, lucas);
+  assert.deepEqual(r.body.walls[conv], { wall: 'nuit', dim: 70, image: null }, 'assombri à 70 % maximum');
+  assert.equal((await state(lea)).circle.walls[conv], undefined, 'pour lui seul');
+  // a photo from the phone, then shared with her: she can see it, an outsider can't
+  assert.equal((await call('PUT', '/api/walls', { conv, wall: 'photo', imageId: 'nope' }, lucas)).status, 400);
+  const img = (await call('POST', '/api/images', { kind: 'wall', data: JPEG }, lucas)).body.id;
+  assert.equal((await call('PUT', '/api/walls', { conv, wall: 'photo', imageId: img }, lea)).status, 400, 'pas sa photo');
+  r = await call('PUT', '/api/walls', { conv, wall: 'photo', imageId: img, dim: 20, both: true }, lucas);
+  assert.equal(r.status, 200);
+  assert.deepEqual((await state(lea)).circle.walls[conv], { wall: 'photo', dim: 20, image: img });
+  assert.equal((await fetch(`${base}/api/images/${img}`, { headers: { authorization: `Bearer ${lea}` } })).status, 200);
+  assert.equal((await fetch(`${base}/api/images/${img}`, { headers: { authorization: `Bearer ${intrus}` } })).status, 404);
+  // one for all my conversations; back to default removes the photo once nobody uses it
+  await call('PUT', '/api/walls', { conv: '*', wall: 'coeurs' }, lea);
+  assert.equal((await state(lea)).circle.walls['*'].wall, 'coeurs');
+  await call('PUT', '/api/walls', { conv, wall: 'none', both: true }, lucas);
+  assert.equal((await state(lucas)).circle.walls[conv], undefined);
+  assert.equal((await fetch(`${base}/api/images/${img}`, { headers: { authorization: `Bearer ${lucas}` } })).status, 404, 'photo supprimée');
+  void E;
 });
 
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {

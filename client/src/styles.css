@@ -1016,3 +1016,28 @@ html[data-theme=light] .chat-send.voice { background: var(--panel2); color: var(
 html[data-theme=light] { --tabbg: #ffffff; }
 html[data-theme=light] .skel, html[data-theme=light] .shimmer { background: linear-gradient(90deg, var(--panel) 0%, var(--panel2) 50%, var(--panel) 100%); background-size: 200% 100%; }
 html[data-theme=light] .tabs button[aria-selected=true] { color: var(--pink-text); }
+.tripbar.done.warn { background: rgba(255, 176, 32, .14); border-color: rgba(255, 176, 32, .5); }
+.tb-gps { color: var(--okt) !important; font-weight: 700; }
+.tb-lost { color: var(--goldt) !important; font-weight: 800; }
+/* chat wallpapers */
+.chat-wallbtn { margin-left: auto; width: 40px; height: 40px; border-radius: 50%; font-size: 19px; background: rgb(var(--fg) / .07); }
+.chat.walled .chat-day, .chat.walled .chat-from, .chat.walled .chat-empty, .chat.walled .chat-seen { width: max-content; max-width: 90%; padding: 3px 10px; border-radius: 99px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--ink); }
+.chat.walled .chat-day, .chat.walled .chat-empty { margin-left: auto; margin-right: auto; }
+.chat.walled .chat-seen { margin-left: auto; }
+.chat.walled .chat-empty { margin-top: 28vh; }
+.chat.walled .chat-h, .chat.walled .chat-in, .chat.walled .chat-quick { background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.wallpick { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; max-height: 78%; overflow-y: auto; padding: 14px 14px calc(14px + var(--safe-b)); border-radius: 20px 20px 0 0;
+  background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -10px 40px rgba(0, 0, 0, .45); animation: chatin .2s ease both; }
+.wp-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 17px; }
+.wp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.wp-t { position: relative; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; background-size: cover; background-position: center; border: 2px solid var(--line); display: flex; align-items: flex-end; justify-content: center; }
+.wp-t span { width: 100%; padding: 14px 2px 4px; font-size: 10.5px; font-weight: 800; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, .7)); line-height: 1.15; }
+.wp-t.none, .wp-t.photo { background: var(--panel2); align-items: center; }
+.wp-t.none span, .wp-t.photo span { background: none; color: var(--ink); padding: 0; font-size: 12px; }
+.wp-t[aria-checked=true] { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
+.wp-dim { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-weight: 700; font-size: 14px; }
+.wp-dim input { flex: 1; accent-color: var(--pink); }
+.wp-opt { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 14.5px; }
+.wp-opt input { width: 20px; height: 20px; accent-color: var(--pink); }
+.wallpick .btn.wide { width: 100%; margin-top: 8px; }

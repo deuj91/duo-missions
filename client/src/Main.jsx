@@ -26,7 +26,7 @@ import MapSearch from './MapSearch.jsx';
 import StreetView from './StreetView.jsx';
 import { backgroundLocation } from './native.js';
 import LocationFix from './LocationFix.jsx';
-import { TripBar } from './Trip.jsx';
+import { TripBar, useTripKeepAlive } from './Trip.jsx';
 import { setAccent } from './theme.js';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
@@ -233,7 +233,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [askShare, setAskShare] = useState(true);
   const closeAskShare = () => setAskShare(false);
   // iPhone app only: keep sending the position when Loove is closed (nothing happens in a browser)
-  useEffect(() => { backgroundLocation(!!me.shareLocation).catch(() => {}); }, [me.shareLocation]);
+  useEffect(() => { backgroundLocation(!!me.shareLocation || onTrip).catch(() => {}); }, [me.shareLocation, onTrip]);
+  useTripKeepAlive(onTrip, !!me.shareLocation);
 
   /* arriving at one of my missions */
   const arrived = useRef(new Set());

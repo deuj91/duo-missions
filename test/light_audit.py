@@ -60,6 +60,9 @@ async def main():
                 await p.get_by_role("button", name="Réglages", exact=True).click(); await audit(p, "reglages", theme)
                 await p.keyboard.press("Escape")
                 await p.locator(".chatbtn").click(); await audit(p, "chat", theme)
+                await p.get_by_role("dialog", name="Discussions").get_by_test_id("conv").first.click()
+                await p.get_by_role("button", name="Fond d'écran de la discussion").click(); await audit(p, "fond", theme)
+                await p.get_by_role("radio", name="Plage").click(); await p.get_by_role("button", name="Fermer le choix du fond").click(); await audit(p, "chat-fond", theme)
                 await ctx.close()
     finally:
         srv.terminate()

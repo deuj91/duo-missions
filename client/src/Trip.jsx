@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, fmtKm } from './lib.js';
+import { isNative, backgroundLocation } from './native.js';
 
 /* "Je rentre": a trip shared with chosen people, with a live arrival time; "bien arrivé·e" in one tap */
 
@@ -7,10 +8,10 @@ const MODES = [['walk', '🚶', 'À pied'], ['bike', '🚲', 'Vélo'], ['car', '
 const hhmm = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const mins = iso => Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60000));
 
-const here = () => new Promise((ok, ko) => {
+export const here = (why = 'partager ton trajet') => new Promise((ok, ko) => {
   if (!navigator.geolocation) { ko(new Error('Position indisponible sur ce téléphone')); return; }
-  navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }),
-    e => ko(new Error(e.code === 1 ? 'Active ta localisation pour partager ton trajet' : 'Position introuvable, réessaie dehors')), { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 });
+  navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) }),
+    e => ko(new Error(e.code === 1 ? `Active ta localisation pour ${why}` : 'Position introuvable, réessaie dehors')), { enableHighAccuracy: true, timeout: 15000, maximumAge: 15000 });
 });
 
 /* who to tell: the couple (ticked by default), friends, circles */
@@ -78,13 +79,14 @@ export function TripForm({ c, busyAct, onDone }) {
         <button className="btn" disabled={busy || (!people.length && !circles.length) || (dest === 'home' ? !c.home : !place)} onClick={async () => {
           setErr(''); setBusy(true);
           try {
-            const from = await here();
-            const r = await busyAct(() => api('POST', '/trips', { dest: dest === 'home' ? 'home' : place, mode, people, circles, from }), ['C\'est parti 🚀', 'Ils suivent ton arrivée en direct']);
+            const p = await here();
+            const r = await busyAct(() => api('POST', '/trips', { dest: dest === 'home' ? 'home' : place, mode, people, circles, from: { lat: p.lat, lng: p.lng } }), ['C\'est parti 🚀', 'Ils suivent ton arrivée en direct']);
             if (r) onDone();
           } catch (e) { setErr(e.message); } finally { setBusy(false); }
         }}>Partager mon trajet</button>
       </div>
-      <p className="muted small">Ta position est envoyée seulement pendant le trajet, tant que Loove est ouverte (même appli fermée avec l'appli iPhone).</p>
+      <p className="muted small">📡 Ton arrivée est confirmée <b>uniquement par ta position GPS</b>, quand tu es sur place : pas de bouton « arrivé ».
+        {isNative() ? ' Le suivi continue même appli fermée.' : ' Dans le navigateur, garde Loove ouverte pendant le trajet (l\'écran reste allumé) : un iPhone coupe la position des sites fermés.'}</p>
     </div>
   );
 }
@@ -93,13 +95,21 @@ export function ArrivedForm({ c, busyAct, onDone }) {
   const [people, setPeople] = useState(c.partner ? [c.partner.id] : []);
   const [circles, setCircles] = useState([]);
   const [where, setWhere] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
   return (
     <div className="pp-form">
       <Who c={c} people={people} setPeople={setPeople} circles={circles} setCircles={setCircles} />
       <input className="in" maxLength={60} placeholder="Où ? (facultatif, ex. : à la maison)" value={where} onChange={e => setWhere(e.target.value)} aria-label="Où es-tu arrivé·e" />
-      <div className="row"><button className="btn" disabled={!people.length && !circles.length} onClick={async () => {
-        if (await busyAct(() => api('POST', '/arrived', { people, circles, where: where.trim() }), ['Ils savent que tu es bien arrivé·e ✅', ''])) onDone();
-      }}>✅ Prévenir</button></div>
+      {err && <p className="err small" role="alert">{err}</p>}
+      <div className="row"><button className="btn" disabled={busy || (!people.length && !circles.length)} onClick={async () => {
+        setErr(''); setBusy(true);
+        try {
+          const p = await here('confirmer où tu es');
+          if (await busyAct(() => api('POST', '/arrived', { people, circles, where: where.trim(), ...p }), ['Ils savent que tu es bien arrivé·e ✅', 'Ta position GPS est jointe'])) onDone();
+        } catch (e) { setErr(e.message); } finally { setBusy(false); }
+      }}>{busy ? 'Position…' : '✅ Prévenir'}</button></div>
+      <p className="muted small">📍 Ta position GPS du moment est jointe : ils voient où tu es vraiment arrivé·e.</p>
     </div>
   );
 }
@@ -112,21 +122,27 @@ export function TripBar({ state, reload, toast }) {
   const [hide, setHide] = useState(() => new Set());
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(t); }, []);
   const name = id => (state.partner?.id === id ? state.partner.name : null) || state.circle.friends?.find(f => f.id === id)?.name || state.circle.people?.[id]?.name || '';
-  const shown = trips.filter(t => !hide.has(t.id) && (t.status === 'active' || (t.status === 'arrived' && t.by !== me.id)));
+  const shown = trips.filter(t => !hide.has(t.id) && (t.status === 'active' || t.by !== me.id || t.status === 'expired'));
   if (!shown.length) return null;
   return (
     <div className="tripbars" aria-live="polite">
       {shown.slice(0, 2).map(t => {
         const mine = t.by === me.id;
         const home = t.dest.name === 'Maison';
-        if (t.status === 'arrived') {
+        if (t.status !== 'active') {
+          const where = home ? 'à la maison' : `à ${t.dest.name}`;
+          const txt = t.status === 'arrived' ? <>✅ <b>{name(t.by)}</b> est bien arrivé·e {where} <small>· GPS {t.endedAt ? hhmm(t.endedAt) : ''}</small></>
+            : t.status === 'expired' ? <>⚠️ {mine ? <>Ton arrivée {where} n'a pas pu être confirmée</> : <>Arrivée de <b>{name(t.by)}</b> {where} non confirmée</>}</>
+              : <>⏹️ <b>{name(t.by)}</b> a arrêté son trajet (arrivée non confirmée)</>;
           return (
-            <div key={t.id} className="tripbar done" data-testid="trip">
-              <span>✅ <b>{name(t.by)}</b> est bien arrivé·e {home ? 'à la maison' : `à ${t.dest.name}`}</span>
+            <div key={t.id} className={`tripbar done${t.status === 'arrived' ? '' : ' warn'}`} data-testid="trip">
+              <span>{txt}</span>
               <button className="xbtn sm" onClick={() => setHide(h => new Set(h).add(t.id))} aria-label="Masquer">×</button>
             </div>
           );
         }
+        const quiet = t.lost || (t.at && Date.now() - Date.parse(t.at) > 3 * 60_000);
+        const since = t.at ? Math.round((Date.now() - Date.parse(t.at)) / 60000) : null;
         const eta = t.etaAt ? `arrivée ~${hhmm(t.etaAt)}${mins(t.etaAt) <= 60 ? ` (${mins(t.etaAt)} min)` : ''}` : 'en route';
         return (
           <div key={t.id} className="tripbar" data-testid="trip">
@@ -134,9 +150,10 @@ export function TripBar({ state, reload, toast }) {
             <span className="tb-tx">
               <b>{mine ? `Tu ${home ? 'rentres' : `vas à ${t.dest.name}`}` : `${name(t.by)} ${home ? 'rentre' : `va à ${t.dest.name}`}`}</b>
               <small>{eta}{t.dist != null ? ` · ${fmtKm(t.dist / 1000)}` : ''}</small>
+              {quiet ? <small className="tb-lost">📡 {mine ? 'Position non reçue : garde Loove ouverte' : `Signal perdu${since ? ` depuis ${since} min` : ''}`}</small>
+                : <small className="tb-gps">📡 Arrivée confirmée par GPS</small>}
             </span>
             {mine ? (<>
-              <button className="btn sm" onClick={() => api('POST', `/trips/${t.id}/arrived`).then(reload).then(() => toast('Bien arrivé·e ✅', 'Ils sont prévenus')).catch(e => toast(e.message, '', 'bad'))}>Arrivé·e</button>
               <button className="btn sm ghost" onClick={() => api('POST', `/trips/${t.id}/cancel`).then(reload).catch(e => toast(e.message, '', 'bad'))}>Arrêter</button>
             </>) : <button className="btn sm ghost" onClick={() => window.dispatchEvent(new CustomEvent('dm-focus-user', { detail: { id: t.by, trip: t } }))}>Voir</button>}
           </div>
@@ -159,4 +176,24 @@ export function useTripSender(state) {
     }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
     return () => navigator.geolocation.clearWatch(id);
   }, [active]);
+  useTripKeepAlive(active);
+}
+
+/* while my trip goes on: the iPhone app keeps following in the background; in a browser the screen stays on (else the phone stops the position) */
+export function useTripKeepAlive(active, keepBackground = false) {
+  useEffect(() => {
+    if (!active) return undefined;
+    backgroundLocation(true).catch(() => {});
+    let lock = null, dead = false;
+    const take = async () => {
+      if (dead || isNative() || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+      try { lock = await navigator.wakeLock.request('screen'); } catch { /* refused: low battery… */ }
+    };
+    take();
+    document.addEventListener('visibilitychange', take);
+    return () => {
+      dead = true; document.removeEventListener('visibilitychange', take); lock?.release().catch(() => {});
+      if (!keepBackground) backgroundLocation(false).catch(() => {});
+    };
+  }, [active, keepBackground]);
 }

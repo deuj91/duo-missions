@@ -418,6 +418,21 @@ CREATE TABLE IF NOT EXISTS poll_votes (
   at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (poll_id, user_id)
 );
+-- V19: honest trips (arrival only by GPS, lost signal, expiry), chat wallpapers
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS warned_at TIMESTAMPTZ;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS last_acc REAL;
+ALTER TABLE trips DROP CONSTRAINT IF EXISTS trips_status_check;
+ALTER TABLE trips ADD CONSTRAINT trips_status_check CHECK (status IN ('active','arrived','cancelled','expired'));
+ALTER TABLE images ADD COLUMN IF NOT EXISTS kind TEXT;
+CREATE TABLE IF NOT EXISTS chat_walls (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  conv TEXT NOT NULL,
+  wall TEXT NOT NULL,
+  dim INT NOT NULL DEFAULT 30,
+  image_id TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, conv)
+);
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

@@ -9,17 +9,18 @@ const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
 let watcher = null;
 let last = { at: 0, lat: 0, lng: 0 };
 
-/** Start or stop sending the position in the background (only while the person shares it). */
+/** Start or stop sending the position in the background (while the person shares it, or during a trip). */
 export async function backgroundLocation(on) {
   if (!isNative()) return false;
   if (!on) {
-    if (watcher) { await BackgroundGeolocation.removeWatcher({ id: watcher }).catch(() => {}); watcher = null; }
+    // forget it at once: a "start" that comes right after must not see a watcher that is being removed
+    if (watcher) { const w = watcher; watcher = null; const id = await w.catch(() => null); if (id) await BackgroundGeolocation.removeWatcher({ id }).catch(() => {}); }
     return false;
   }
   if (watcher) return true;
-  watcher = await BackgroundGeolocation.addWatcher({
-    backgroundTitle: 'Loove partage ta position',
-    backgroundMessage: 'Ton couple te voit sur la carte. Tu peux l\'arrêter dans les réglages de Loove.',
+  watcher = BackgroundGeolocation.addWatcher({
+    backgroundTitle: 'Loove suit ta position',
+    backgroundMessage: 'Partage avec tes proches ou trajet en cours : ton arrivée est confirmée par GPS.',
     requestPermissions: true,
     stale: false,
     distanceFilter: 25, // metres
@@ -41,6 +42,7 @@ export async function backgroundLocation(on) {
       body: JSON.stringify({ lat: loc.latitude, lng: loc.longitude, acc: Math.round(loc.accuracy || 50), ...(Number.isFinite(loc.bearing) ? { heading: loc.bearing } : {}) }),
     }).catch(() => {});
   });
+  try { await watcher; } catch { watcher = null; return false; }
   return true;
 }
 

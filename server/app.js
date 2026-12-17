@@ -463,8 +463,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   const hhmmIn = (d, tz) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz || 'Europe/Nicosia' });
   const kmTxt = m => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
   const arrivedWord = u => (u.gender === 'f' ? 'arrivée' : u.gender === 'm' ? 'arrivé' : 'arrivé·e');
+  const MAX_ACC = 100; // a GPS fix less precise than this never confirms an arrival
+  const LOST_MS = 5 * 60_000; // no position for 5 min: the owner is asked to reopen Loove
   const mapTrip = (t, me) => ({ id: t.id, by: t.user_id, dest: { name: t.dest_name, lat: t.dest_lat, lng: t.dest_lng }, mode: t.mode, status: t.status,
-    etaAt: iso(t.eta_at), dist: t.dist_m, startedAt: iso(t.started_at), endedAt: iso(t.ended_at), at: iso(t.last_at),
+    etaAt: iso(t.eta_at), dist: t.dist_m, startedAt: iso(t.started_at), endedAt: iso(t.ended_at), at: iso(t.last_at), lost: !!t.warned_at && t.status === 'active',
     pos: t.status === 'active' && t.last_lat != null ? { lat: t.last_lat, lng: t.last_lng } : null,
     ...(t.user_id === me ? { watchers: JSON.parse(t.watchers || '[]') } : {}) });
   // who may be told: my partner, my friends, the people of my circles
@@ -516,41 +518,74 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!x) return null;
     const w = JSON.parse(x.watchers || '[]');
     notifyUsers([...w, user.id], { kind: 'trip', id: x.id, by: user.id }, null);
-    if (how === 'arrived') notifyUsers(w, { kind: 'trip', id: x.id, by: user.id }, { title: `${user.name} est bien ${arrivedWord(user)} ${x.dest_name === 'Maison' ? '🏠' : '📍'}`, body: x.dest_name === 'Maison' ? 'À la maison' : `À ${x.dest_name}` });
+    const ev = { kind: 'trip', id: x.id, by: user.id };
+    if (how === 'arrived') notifyUsers(w, ev, { title: `${user.name} est bien ${arrivedWord(user)} ${x.dest_name === 'Maison' ? '🏠' : '📍'}`, body: `${x.dest_name === 'Maison' ? 'À la maison' : `À ${x.dest_name}`} · confirmé par GPS à ${hhmmIn(new Date(), user.tz)}` });
+    else if (how === 'cancelled') notifyUsers(w, ev, { title: `${user.name} a arrêté son trajet`, body: `Arrivée ${x.dest_name === 'Maison' ? 'à la maison' : `à ${x.dest_name}`} non confirmée` });
+    else if (how === 'expired') {
+      notifyUsers(w, ev, { title: `Arrivée de ${user.name} non confirmée ⚠️`, body: `Aucune position reçue près ${x.dest_name === 'Maison' ? 'de la maison' : `de ${x.dest_name}`}` });
+      notifyUsers([user.id], { ...ev, by: 'loove' }, { title: 'Ton trajet a expiré', body: 'Ton arrivée n\'a pas pu être confirmée par GPS' });
+    }
     return x;
   }
-  async function trackTrip(user, lat, lng) {
+  // the arrival is only ever confirmed by the phone's GPS: a precise fix, at the place, reached at a believable speed
+  async function trackTrip(user, lat, lng, acc) {
     const [t] = await db.query(`SELECT * FROM trips WHERE user_id=$1 AND status='active' ORDER BY started_at DESC LIMIT 1`, [user.id]);
     if (!t) return;
-    const dist = Math.round(metres(lat, lng, t.dest_lat, t.dest_lng));
-    if (dist <= ARRIVE_M) { await endTrip(user, t, 'arrived'); return; }
+    if (acc == null || acc > 1000) return; // no precision given, or a cell-tower guess: not a GPS fix
     const dt = t.last_at ? (Date.now() - new Date(t.last_at).getTime()) / 1000 : 0;
+    const dist = Math.round(metres(lat, lng, t.dest_lat, t.dest_lng));
+    if (t.last_lat != null && metres(lat, lng, t.last_lat, t.last_lng) / Math.max(dt, 1) > 70) {
+      // faster than 250 km/h: a jump (stale start, faked position…). It becomes the new starting point but never confirms an arrival by itself
+      await db.query('UPDATE trips SET dist_m=$2, last_lat=$3, last_lng=$4, last_acc=$5, last_at=now(), warned_at=NULL WHERE id=$1', [t.id, dist, lat, lng, acc]);
+      return;
+    }
+    if (dist <= ARRIVE_M + Math.min(acc, 30) && acc <= MAX_ACC) { await endTrip(user, t, 'arrived'); return; }
     let speed = t.speed;
     if (dt >= 3 && t.dist_m != null) {
       const v = Math.max(0, Math.min(45, (t.dist_m - dist) / dt)); // getting closer, in m/s
       speed = speed == null ? v : speed * 0.6 + v * 0.4;
     }
     const eta = etaFor(dist, t.mode, speed);
-    await db.query('UPDATE trips SET dist_m=$2, speed=$3, eta_at=$4, last_lat=$5, last_lng=$6, last_at=now() WHERE id=$1', [t.id, dist, speed, eta, lat, lng]);
+    await db.query('UPDATE trips SET dist_m=$2, speed=$3, eta_at=$4, last_lat=$5, last_lng=$6, last_acc=$7, last_at=now(), warned_at=NULL WHERE id=$1', [t.id, dist, speed, eta, lat, lng, acc]);
     // live update for the people who follow (no lock-screen notification: only at departure and arrival)
     const w = JSON.parse(t.watchers || '[]');
-    notifyUsers([...w, user.id], { kind: 'trip_live', id: t.id, by: user.id, trip: mapTrip({ ...t, dist_m: dist, eta_at: eta, last_lat: lat, last_lng: lng, last_at: new Date() }, null) }, null);
+    notifyUsers([...w, user.id], { kind: 'trip_live', id: t.id, by: user.id, trip: mapTrip({ ...t, dist_m: dist, eta_at: eta, last_lat: lat, last_lng: lng, last_at: new Date(), warned_at: null }, null) }, null);
   }
+  // every minute: a trip whose phone went quiet (Loove closed in a browser, no network) is flagged; a trip never confirmed expires
+  async function sweepTrips() {
+    const quiet = await db.query(`UPDATE trips SET warned_at=now() WHERE status='active' AND warned_at IS NULL AND COALESCE(last_at, started_at) < $1 RETURNING *`, [new Date(Date.now() - LOST_MS)]);
+    for (const t of quiet) {
+      const w = JSON.parse(t.watchers || '[]');
+      notifyUsers([...w, t.user_id], { kind: 'trip', id: t.id, by: t.user_id }, null);
+      notifyUsers([t.user_id], { kind: 'trip', id: t.id, by: 'loove' }, { title: 'Ton trajet n\'est plus suivi 📍', body: 'Rouvre Loove : ton arrivée ne peut être confirmée que par ta position' });
+    }
+    const old = await db.query(`SELECT t.*, u.name, u.gender, u.tz FROM trips t JOIN users u ON u.id=t.user_id WHERE t.status='active'
+      AND ((t.eta_at IS NOT NULL AND t.eta_at < $1) OR t.started_at < $2)`, [new Date(Date.now() - 90 * 60_000), new Date(Date.now() - 6 * 3600_000)]);
+    for (const t of old) await endTrip({ id: t.user_id, name: t.name, gender: t.gender, tz: t.tz }, t, 'expired');
+  }
+  app.locals.sweepTrips = sweepTrips;
   app.post('/api/trips/:id/:act', auth, async (req, res) => {
     const act = req.params.act;
-    if (act !== 'arrived' && act !== 'cancel') fail(404, 'Route inconnue');
+    if (act === 'arrived') fail(403, 'L\'arrivée se confirme toute seule par GPS, quand tu es sur place');
+    if (act !== 'cancel') fail(404, 'Route inconnue');
     const [t] = await db.query(`SELECT * FROM trips WHERE id=$1 AND user_id=$2`, [req.params.id, req.user.id]);
     if (!t) fail(404, 'Trajet introuvable');
-    const x = await endTrip(req.user, t, act === 'arrived' ? 'arrived' : 'cancelled');
+    const x = await endTrip(req.user, t, 'cancelled');
     if (!x) fail(409, 'Ce trajet est déjà terminé');
     res.json(mapTrip(x, req.user.id));
   });
-  // "bien arrivé·e" in one tap, to friends or a circle (no trip needed)
+  // "bien arrivé·e" in one tap, to friends or a circle: always with the GPS position of that moment, so it can't be faked by a tap
   app.post('/api/arrived', auth, limiter({ windowMs: 600_000, max: 10 }), async (req, res) => {
     const ids = await audience(req.user, req.body?.people, req.body?.circles);
     if (!ids.length) fail(400, 'Choisis qui prévenir');
-    const where = optText(req.body?.where, 'Lieu', 60);
-    notifyUsers(ids, { kind: 'arrived', by: req.user.id, where }, { title: `${req.user.name} est bien ${arrivedWord(req.user)} ✅`, body: where ? `À ${where}` : 'Tout va bien 💕' });
+    const b = req.body || {};
+    if (b.lat == null || b.lng == null) fail(400, 'Active ta position : « bien arrivé·e » envoie l\'endroit où tu es');
+    const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
+    const acc = Number(b.acc);
+    if (!Number.isFinite(acc) || acc > 300) fail(400, 'Position trop imprécise, réessaie dans un instant (dehors ou près d\'une fenêtre)');
+    const where = optText(b.where, 'Lieu', 60);
+    const pos = { lat, lng, acc: Math.round(acc), at: new Date().toISOString() };
+    notifyUsers(ids, { kind: 'arrived', by: req.user.id, where, pos }, { title: `${req.user.name} est bien ${arrivedWord(req.user)} ✅`, body: `${where ? `À ${where} · ` : ''}position GPS jointe (±${Math.max(5, Math.round(acc))} m)` });
     res.json({ told: ids.length });
   });
   async function tripsFor(user) {
@@ -569,7 +604,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const now = Date.now();
     if (now - (lastLoc.get(req.user.id) || 0) < 4000) return res.json({ stored: false, reason: 'too_soon' });
     // a trip in progress ("je rentre") follows the person even when the map sharing is off: it was shared on purpose
-    app.locals.tripJob = trackTrip(req.user, lat, lng).catch(e => logger.warn?.(`trajet: ${e.message}`));
+    app.locals.tripJob = trackTrip(req.user, lat, lng, acc).catch(e => logger.warn?.(`trajet: ${e.message}`));
     if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
     lastLoc.set(req.user.id, now);
     const [row] = await db.query('UPDATE users SET loc_lat=$1, loc_lng=$2, loc_acc=$3, loc_heading=$4, loc_at=now() WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at',
@@ -1432,6 +1467,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       activityId: p.activity_id, at: iso(p.created_at), votes: Object.fromEntries(pv.filter(v => v.poll_id === p.id).map(v => [v.user_id, v.choice])) }));
     const [hm] = await db.query('SELECT home_lat, home_lng FROM users WHERE id=$1', [user.id]);
     return {
+      walls: await wallsFor(user),
       day, mine, matches, board, polls, trips: await tripsFor(user), home: hm?.home_lat != null ? { lat: hm.home_lat, lng: hm.home_lng } : null,
       blocked: blocked.map(b => ({ id: b.id, name: b.name })),
       requests: incoming.map(u => ({ id: u.id, name: u.name, avatarId: null })), asked: outgoing, // photos stay private until friends
@@ -1966,11 +2002,53 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ ok: true });
   });
 
+  /* ---------- chat wallpapers: a ready-made theme or a photo from the phone, per conversation or for all ---------- */
+  const WALLS = new Set(['vice', 'nuit', 'coeurs', 'ocean', 'aurore', 'neon', 'pastel', 'galaxie', 'montagnes', 'motifs', 'plage', 'confettis']);
+  async function wallsFor(user) {
+    const rows = await db.query('SELECT conv, wall, dim, image_id FROM chat_walls WHERE user_id=$1', [user.id]);
+    return Object.fromEntries(rows.map(r => [r.conv, { wall: r.wall, dim: r.dim, image: r.image_id || null }]));
+  }
+  async function dropWallImage(uid, imageId) {
+    if (!imageId) return;
+    const used = await db.query('SELECT 1 FROM chat_walls WHERE image_id=$1 LIMIT 1', [imageId]);
+    if (!used.length) await db.query(`DELETE FROM images WHERE id=$1 AND owner=$2 AND kind='wall'`, [imageId, uid]);
+  }
+  app.put('/api/walls', auth, async (req, res) => {
+    const b = req.body || {};
+    const conv = String(b.conv || '');
+    const c = conv === '*' ? null : await convOf(req.user, conv);
+    const wall = String(b.wall || '');
+    if (wall !== 'none' && wall !== 'photo' && !WALLS.has(wall)) fail(400, 'Fond inconnu');
+    const dim = Math.max(0, Math.min(70, Math.round(Number(b.dim ?? 30)) || 0));
+    let imageId = null;
+    if (wall === 'photo') {
+      imageId = String(b.imageId || '');
+      const [img] = await db.query(`SELECT id FROM images WHERE id=$1 AND owner=$2 AND kind='wall'`, [imageId, req.user.id]);
+      if (!img) fail(400, 'Photo introuvable');
+    }
+    // "for both of us": the couple's (or the friend's) conversation gets the same background on the other phone
+    const both = !!b.both && c && (c.kind === 'couple' || c.kind === 'dm');
+    const who = both ? c.ids : [req.user.id];
+    if (both && imageId) await db.query('UPDATE images SET conv=$2 WHERE id=$1', [imageId, c.conv]);
+    for (const uid of who) {
+      const [old] = await db.query('SELECT image_id FROM chat_walls WHERE user_id=$1 AND conv=$2', [uid, conv]);
+      if (wall === 'none') await db.query('DELETE FROM chat_walls WHERE user_id=$1 AND conv=$2', [uid, conv]);
+      else await db.query(`INSERT INTO chat_walls(user_id, conv, wall, dim, image_id) VALUES($1,$2,$3,$4,$5)
+        ON CONFLICT (user_id, conv) DO UPDATE SET wall=EXCLUDED.wall, dim=EXCLUDED.dim, image_id=EXCLUDED.image_id, updated_at=now()`, [uid, conv, wall, dim, imageId]);
+      if (old?.image_id && old.image_id !== imageId) await dropWallImage(old.image_id && (await db.query('SELECT owner FROM images WHERE id=$1', [old.image_id]))[0]?.owner, old.image_id);
+    }
+    if (both) {
+      const other = c.ids.filter(id => id !== req.user.id);
+      notifyUsers([req.user.id, ...other], { kind: 'wall', conv: c.conv, by: req.user.id }, { title: `${req.user.name} a changé le fond de votre discussion 🎨`, body: wall === 'none' ? 'Fond par défaut' : 'Ouvre la discussion pour le voir' });
+    } else notifyUsers([req.user.id], { kind: 'wall', conv, by: req.user.id }, null);
+    res.json({ walls: await wallsFor(req.user) });
+  });
+
   /* ---------- images (avatars, photo proofs) ---------- */
 
   app.post('/api/images', imgLimit, auth, async (req, res) => {
     const kind = req.body?.kind;
-    if (kind !== 'avatar' && kind !== 'proof') fail(400, 'Type de photo invalide');
+    if (kind !== 'avatar' && kind !== 'proof' && kind !== 'wall') fail(400, 'Type de photo invalide');
     if (kind === 'proof' && !req.user.couple_id) fail(409, 'Relie d\'abord ton compte');
     const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.data || ''));
     if (!m) fail(400, 'Photo invalide');
@@ -1980,7 +2058,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const mime = sniff(buf);
     if (!mime) fail(400, 'Format de photo non reconnu');
     const id = crypto.randomUUID();
-    await db.query('INSERT INTO images(id, owner, couple_id, mime, data) VALUES($1,$2,$3,$4,$5)', [id, req.user.id, req.user.couple_id, mime, buf]);
+    // a chat wallpaper stays private (only the person, or the people of the conversation it is shared in)
+    await db.query('INSERT INTO images(id, owner, couple_id, mime, data, kind) VALUES($1,$2,$3,$4,$5,$6)', [id, req.user.id, kind === 'wall' ? null : req.user.couple_id, mime, buf, kind]);
     if (kind === 'avatar') {
       const old = req.user.avatar_id;
       await db.query('UPDATE users SET avatar_id=$1 WHERE id=$2', [id, req.user.id]);
@@ -2111,7 +2190,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);
   remindTimer.unref();
-  app.locals.stop = () => { clearInterval(remindTimer); clearInterval(recapTimer); };
+  const tripTimer = setInterval(() => sweepTrips().catch(e => logger.warn?.(`trajets: ${e.message}`)), Number(process.env.TRIP_SWEEP_MS) || 60_000);
+  tripTimer.unref();
+  app.locals.stop = () => { clearInterval(remindTimer); clearInterval(recapTimer); clearInterval(tripTimer); };
 
   /* ---------- demo duo: a secret link logs straight into a ready-made couple (never into real accounts) ---------- */
   const demoLimit = limiter({ windowMs: 60_000, max: 10 });
