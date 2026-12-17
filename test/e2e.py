@@ -310,7 +310,7 @@ async def main():
             assert off < 40, f"la carte ne suit pas Léa (décalage {off:.0f} px)"
             box = await lea.locator(".mapview .map").bounding_box()
             cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2 + 60
-            await lea.mouse.move(cx, cy); await lea.mouse.down(); await lea.mouse.move(cx - 120, cy - 80, steps=8); await lea.mouse.up()
+            await lea.mouse.move(cx, cy); await lea.mouse.down(); await lea.mouse.move(cx + 120, cy - 80, steps=8)  # same way as her next move: the offsets add up; await lea.mouse.up()
             await expect(lea.locator(".ctl.locate")).to_have_attribute("aria-pressed", "false")
             await ec.set_geolocation({"latitude": 35.1735, "longitude": 33.3720})
             await lea.wait_for_timeout(1500)
