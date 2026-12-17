@@ -259,7 +259,7 @@ async def main():
 
             step("Filtres de la carte")
             await lea.locator(".mcard .x").click()
-            await lea.locator(".seg button", has_text="Données").click()
+            await lea.locator(".seg button", has_text="Envoyées").click()
             await expect(lea.locator(".pin-wrap .pin:not(.draft)")).to_have_count(0)
             await lea.locator(".seg button", has_text="Pour moi").click()
             await expect(lea.locator(".pin-wrap .pin:not(.draft)")).to_have_count(1)

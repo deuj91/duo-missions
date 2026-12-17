@@ -377,3 +377,5 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
 .todo-money { color: var(--gold); font-weight: 700; font-size: 14px; }
 .badge.money { background: var(--gold); color: #151a33; }
 .lplace { filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+
+.mate-tag { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -40,7 +40,7 @@ async def main():
             await expect(mapel).to_be_attached(timeout=20000)
             # 3D view by default: tilted camera and buildings standing up
             await expect(mapel).to_have_attribute("data-view", "3d")
-            await until(p, "Math.round(document.querySelector('.mapview .map')._map.getPitch()) === 50")
+            await until(p, "Math.round(document.querySelector('.mapview .map')._map.getPitch()) === 45")
             assert await p.evaluate("document.querySelector('.mapview .map')._map.getLayoutProperty('building-3d','visibility')") == "visible"
             await p.evaluate("document.querySelector('.mapview .map')._map.jumpTo({center:[33.3655,35.1730], zoom:15.3})")
             await expect(mapel).to_have_attribute("data-places", re.compile(r"^\d+$"), timeout=15000); await p.wait_for_timeout(2500)
@@ -116,7 +116,7 @@ async def main():
             await until(p, "document.querySelector('.mapview .map')._map.getPitch() < 1")
             assert await p.evaluate("document.querySelector('.mapview .map')._map.getLayoutProperty('building-3d','visibility')") == "none"
             await p.locator(".ctl.v3d").click()
-            await until(p, "Math.round(document.querySelector('.mapview .map')._map.getPitch()) === 50")
+            await until(p, "Math.round(document.querySelector('.mapview .map')._map.getPitch()) === 45")
             # the route to a mission is animated
             await p.locator(".pin-wrap").first.click()
             await expect(mapel).to_have_attribute("data-route", "1", timeout=8000)

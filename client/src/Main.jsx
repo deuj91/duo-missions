@@ -298,7 +298,7 @@ export default function Main({ state, reload, logout, fb }) {
           {!picking && (
             <div className="mapbar">
               <div className="seg">
-                {[['all', 'Tout'], ['me', 'Pour moi'], ['gave', 'Données']].map(([k, l]) => (
+                {[['all', 'Tout'], ['me', 'Pour moi'], ['gave', 'Envoyées']].map(([k, l]) => (
                   <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
                 ))}
               </div>

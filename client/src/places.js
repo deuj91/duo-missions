@@ -77,6 +77,20 @@ export function addPlacesLayer(map, { visible = true, before } = {}) {
       'symbol-sort-key': ['coalesce', ['get', 'rank'], 99],
     },
   }, before);
+  if (map.getStyle().glyphs) {
+    map.addLayer({
+      id: 'places-label', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 16.3,
+      filter: ['all', ['!=', PLACE_TYPE_EXPR, ''], ['has', 'name']],
+      layout: {
+        visibility: visible ? 'visible' : 'none',
+        'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+        'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-offset': [0, 1.55], 'text-anchor': 'top',
+        'text-max-width': 8, 'text-optional': true, 'text-padding': 4, 'text-pitch-alignment': 'viewport',
+        'symbol-sort-key': ['coalesce', ['get', 'rank'], 99],
+      },
+      paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(18,23,58,.92)', 'text-halo-width': 1.6 },
+    }, before);
+  }
   return true;
 }
 

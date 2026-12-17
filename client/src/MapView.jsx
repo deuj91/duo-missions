@@ -25,7 +25,7 @@ function pinHtml(m, { color, isNew, selected, km }) {
 }
 const ago = iso => {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  return min < 1 ? 'à l\'instant' : min < 60 ? `il y a ${min} min` : `il y a ${Math.floor(min / 60)} h`;
+  return min < 1 ? 'à l\'instant' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`;
 };
 
 /** One HTML marker kept alive and only touched when something changed (never a redraw of the whole map). */
@@ -74,7 +74,7 @@ export default function MapView({
   const pending = useRef([]);
   const latest = useRef({});
   latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d };
-  const PITCH = 50;
+  const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
   // run a camera move once the map exists and has a real size; a failed move must never take the app down
@@ -249,7 +249,8 @@ export default function MapView({
   }, [view3d]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const m = map.current;
-    if (m && ready.current && m.getLayer('places')) m.setLayoutProperty('places', 'visibility', showPlaces ? 'visible' : 'none');
+    if (!m || !ready.current) return;
+    for (const id of ['places', 'places-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', showPlaces ? 'visible' : 'none');
   }, [showPlaces]);
   useEffect(() => {
     if (el.current) el.current.dataset.style = mapStyle;

@@ -9,13 +9,13 @@ const PALETTE = {
     bg: '#c4d5f4', residential: '#bccdef', park: '#94d397', wood: '#9fd8a0', water: '#4ba3e3', building: '#b2c5ec', buildingLine: '#a1b6e2',
     path: '#e6eeff', minor: '#ffffff', majorCasing: '#97acd8', major: '#ffffff', motorwayCasing: '#d9a441', motorway: '#ffe39a',
     subtle: '#e9f0ff', rail: '#8fa0c8', boundary: '#7d8fc0', text: '#25305c', halo: '#ffffff', place: '#1d2447', aeroway: '#b3c4ea',
-    tower: '#aebfea',
+    tower: '#b4c5ee', towerLow: '#a7badf', towerHigh: '#dfe6fb', light: 0.32,
   },
   night: {
-    bg: '#12173a', residential: '#161c46', park: '#14392f', wood: '#163f33', water: '#0a2a5c', building: '#1e2656', buildingLine: '#29336e',
-    path: '#252e66', minor: '#323d80', majorCasing: '#20285c', major: '#4a58b0', motorwayCasing: '#0d5a73', motorway: '#3fd6ff', // cyan neon: the pink stays for my route
+    bg: '#12173a', residential: '#161c46', park: '#174a3a', wood: '#184c3c', water: '#0b3170', building: '#1e2656', buildingLine: '#29336e',
+    path: '#252e66', minor: '#34408a', majorCasing: '#1b2150', major: '#5868c8', motorwayCasing: '#0d5a73', motorway: '#3fd6ff', // cyan neon: the pink stays for my route
     subtle: '#2a336e', rail: '#3a4482', boundary: '#5a66a8', text: '#dde3ff', halo: '#12173a', place: '#f1f3ff', aeroway: '#1c2352',
-    tower: '#2b3678',
+    tower: '#2c387e', towerLow: '#222b66', towerHigh: '#6a55c8', light: 0.42,
   },
 };
 
@@ -49,8 +49,10 @@ export function paintFor(layer, mode) {
       if (id.startsWith('boundary')) return { 'line-color': c.boundary };
       if (id.startsWith('aeroway')) return { 'line-color': c.aeroway };
       return null;
-    case 'fill-extrusion': return { 'fill-extrusion-color': c.tower };
+    // the taller the building, the lighter its colour (purple neon tops at night): depth at a glance
+    case 'fill-extrusion': return { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 9], 0, c.towerLow, 14, c.tower, 60, c.towerHigh] };
     case 'symbol':
+      if (id.startsWith('highway-name')) return { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 2, 'text-halo-blur': 0.3 };
       if (!layer.paint || !('text-color' in layer.paint)) return null;
       return id.startsWith('label_') ? { 'text-color': c.place, 'text-halo-color': c.halo } : { 'text-color': c.text, 'text-halo-color': c.halo };
     default: return null;
@@ -61,10 +63,40 @@ export function paintFor(layer, mode) {
 const DROP = /^(highway-shield|road_shield|label_country|label_state)/;
 
 /** The base style, lightened and recoloured, ready for MapLibre. */
+export const lightFor = mode => {
+  const c = PALETTE[mode] || PALETTE.day;
+  return { anchor: 'viewport', color: '#ffffff', intensity: c.light, position: [1.2, 210, 40] };
+};
+// Street names: they stand up facing you even when the map is tilted, grow as you zoom in, and keep only the
+// Latin spelling (shorter, readable at a glance). Sizes in px per zoom level.
+const STREET_SIZE = {
+  'highway-name-major': [12, 11, 14, 12.5, 16, 15, 18, 19, 20, 24],
+  'highway-name-minor': [15, 11.5, 16, 13, 18, 17, 20, 22],
+  'highway-name-path': [15.5, 10.5, 18, 14, 20, 18],
+};
+function streetLabel(l) {
+  const stops = STREET_SIZE[l.id];
+  if (!stops) return l;
+  return {
+    ...l,
+    layout: {
+      ...l.layout,
+      'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name_en'], ['get', 'name']],
+      'text-font': [l.id === 'highway-name-path' ? 'Noto Sans Regular' : 'Noto Sans Bold'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], ...stops],
+      'text-pitch-alignment': 'viewport',
+      'text-rotation-alignment': 'map',
+      'text-letter-spacing': 0.03,
+      'text-max-angle': 35,
+      'symbol-spacing': 320,
+    },
+  };
+}
 export function buildStyle(base, mode, { view3d = true } = {}) {
   const style = { ...base, layers: [] };
-  for (const l of base.layers) {
-    if (DROP.test(l.id) || l.source === 'ne2_shaded') continue;
+  for (const raw of base.layers) {
+    if (DROP.test(raw.id) || raw.source === 'ne2_shaded') continue;
+    const l = streetLabel(raw);
     const p = paintFor(l, mode);
     if (l.type === 'line' && /motorway.*inner$/.test(l.id) && !l.id.includes('tunnel')) {
       // a soft neon halo under the big roads, like the in-game night map (hidden by day)
@@ -82,20 +114,24 @@ export function buildStyle(base, mode, { view3d = true } = {}) {
         layout: { visibility: view3d ? 'visible' : 'none' },
         paint: {
           ...paintFor({ type: 'fill-extrusion' }, mode),
-          'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.6, ['coalesce', ['get', 'render_height'], 9]],
+          // capped so a tower in front never hides the street (rises smoothly as you zoom in)
+          'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.6, ['min', ['coalesce', ['get', 'render_height'], 9], 45]],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': 0.88,
+          'fill-extrusion-opacity': 0.9,
+          'fill-extrusion-vertical-gradient': true,
         },
       });
     }
   }
   // the relief raster is never shown: do not even declare it
   if (style.sources?.ne2_shaded) { const { ne2_shaded, ...rest } = style.sources; style.sources = rest; } // eslint-disable-line no-unused-vars
+  style.light = lightFor(mode);
   return style;
 }
 
 /** Day ↔ night on a live map, colours only. */
 export function applyMode(map, mode) {
+  try { map.setLight(lightFor(mode)); } catch { /* older engine */ }
   for (const l of map.getStyle().layers) {
     const p = paintFor(l, mode);
     if (!p) continue;
