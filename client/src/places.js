@@ -119,6 +119,7 @@ function guessType(p) {
 
 // Google's page for the place (reviews, opening hours, photos), searched by name + street/town
 export const googleUrl = (pl, where = '') => `https://www.google.com/search?q=${encodeURIComponent([pl.name || PLACE_TYPES[pl.type]?.label || '', where].filter(Boolean).join(' ') || `${pl.lat},${pl.lng}`)}`;
+export const googleImagesUrl = (pl, where = '') => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent([pl.name || PLACE_TYPES[pl.type]?.label || '', where].filter(Boolean).join(' '))}`;
 export const googleMapsUrl = (pl, where = '') => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([pl.name, where].filter(Boolean).join(' ') || `${pl.lat},${pl.lng}`)}`;
 
 /* ---------- backup map (no vector tiles): the same places, asked to OpenStreetMap's Overpass service ---------- */

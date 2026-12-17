@@ -55,7 +55,7 @@ async def run(srv,dev,a,b,errs):
         await p.locator('.tabs [role=tab]',has_text='Brief').click()
         await p.locator('.brief').first.click()
         await expect(p.locator('.mcard')).to_be_visible()
-        await expect(p.locator('.mcard .more')).to_have_text('Lire tout le message')
+        await expect(p.locator('.mcard .more:not(.cancel)')).to_have_text('Lire tout le message')
         await p.screenshot(path=str(shots/'edge-320-card.png'))
         await p.locator('.fab.add').click()
         await expect(p.get_by_role('button',name='Ma position')).to_be_disabled()

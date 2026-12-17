@@ -1,25 +1,26 @@
 // Unit tests for the game rules computed in the app (money, ranks, complicity, streaks, achievements, deadlines).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { money, rankOf, complicity, streaks, statsFor, dueLabel, duePresets, distanceKm, fmtKm } from '../client/src/lib.js';
+import { money, rankOf, complicity, streaks, statsFor, dueLabel, duePresets, distanceKm, fmtKm, weekStartLocal, weekScore, recapLine, meMarkerHtml } from '../client/src/lib.js';
 
 const H = 3600_000, D = 24 * H;
 const at = (y, mo, d, h = 12) => new Date(y, mo, d, h).toISOString();
 const won = (validatedAt, extra = {}) => ({ toUser: 'u', fromUser: 'p', status: 'validated', category: 'cafe', points: 250, createdAt: new Date(Date.parse(validatedAt) - D).toISOString(), doneAt: validatedAt, validatedAt, ...extra });
 
-test('argent', () => {
-  assert.equal(money(50023), '$50,023');
-  assert.equal(money(0), '$0');
-  assert.equal(money(undefined), '$0');
-  assert.equal(money(1234.6), '$1,235');
+test('points', () => {
+  assert.equal(money(1), '1 pt');
+  assert.equal(money(0), '0 pt');
+  assert.equal(money(undefined), '0 pt');
+  assert.equal(money(12), '12 pts');
+  assert.equal(money(1234.6).replace(/\s/g, ' '), '1 235 pts');
 });
 
 test('rangs', () => {
-  assert.deepEqual([rankOf(0).title, rankOf(999).title, rankOf(1000).title, rankOf(20000).title], ['Recrue', 'Recrue', 'Complice', 'Légende']);
-  assert.equal(rankOf(500).pct, 50);
-  assert.equal(rankOf(20000).next, null);
-  assert.equal(rankOf(20000).pct, 100);
-  assert.equal(rankOf(3000).level, 3);
+  assert.deepEqual([rankOf(0).title, rankOf(2).title, rankOf(3).title, rankOf(60).title], ['Recrue', 'Recrue', 'Complice', 'Légende']);
+  assert.equal(rankOf(6).pct, 43);
+  assert.equal(rankOf(60).next, null);
+  assert.equal(rankOf(60).pct, 100);
+  assert.equal(rankOf(10).level, 3);
 });
 
 test('complicité sur 7 jours (0 à 4 cœurs)', () => {
@@ -83,4 +84,27 @@ test('distances', () => {
   assert.equal(fmtKm(0.67), '670 m');
   assert.equal(fmtKm(1.114), '1,11 km');
   assert.equal(fmtKm(null), '');
+});
+
+test('score de la semaine (lundi → dimanche) et phrase du récap', () => {
+  const mon = new Date(2026, 11, 14).getTime(); // lundi 14 décembre 2026, minuit local
+  assert.equal(weekStartLocal(new Date(2026, 11, 20, 23, 59).getTime()), mon);
+  assert.equal(weekStartLocal(new Date(2026, 11, 14, 0, 0).getTime()), mon);
+  assert.equal(weekStartLocal(new Date(2026, 11, 21, 0, 1).getTime()), new Date(2026, 11, 21).getTime());
+  const v = (to, d, status = 'validated') => ({ toUser: to, status, validatedAt: new Date(d).toISOString() });
+  const ms = [v('a', mon + 3600e3), v('a', mon + 2 * 86400e3), v('b', mon + 86400e3), v('b', mon - 1000), v('a', mon + 3600e3, 'done'), v('z', mon + 5)];
+  assert.deepEqual(weekScore(ms, ['a', 'b'], mon, mon + 7 * 86400e3), { a: 2, b: 1 });
+  assert.deepEqual(weekScore(ms, ['a', 'b'], mon - 7 * 86400e3, mon), { a: 0, b: 1 });
+  const A = { id: 'a', name: 'Deuj' }, B = { id: 'b', name: 'Lynoush' };
+  assert.equal(recapLine(A, B, { a: 2, b: 5 }), 'Deuj 2 – 5 Lynoush · Lynoush remporte la semaine 🏆');
+  assert.equal(recapLine(A, B, { a: 3, b: 3 }), 'Deuj 3 – 3 Lynoush · Égalité, bravo à vous deux !');
+  assert.equal(recapLine(A, B, { a: 0, b: 0 }), 'Aucune mission validée cette semaine-là.');
+});
+
+test('mon marqueur sur la carte : ma photo, sinon mon initiale ; flèche seulement en mouvement ; rien d\'injectable', () => {
+  const still = meMarkerHtml({ photo: 'blob:x', name: 'Deuj', color: '#ff3d8b', heading: null });
+  assert.match(still, /<img src="blob:x"/); assert.doesNotMatch(still, /me-dir/);
+  const moving = meMarkerHtml({ photo: null, name: 'deuj', color: '#ff3d8b', heading: 92.4 });
+  assert.match(moving, /<b>D<\/b>/); assert.match(moving, /rotate\(92deg\)/);
+  assert.doesNotMatch(meMarkerHtml({ photo: '"><script>', name: '<x>', color: '"red', heading: null }), /<script>|<x>|"red/);
 });

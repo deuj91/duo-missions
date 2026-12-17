@@ -124,7 +124,6 @@ export const CATEGORIES = {
 };
 export const catIcon = (cat, size = 20, color = '#fff') =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${(CATEGORIES[cat] || CATEGORIES.surprise).d}"/></svg>`;
-export const POINTS = [100, 250, 500, 1000, 2500];
 export const IDEAS = [
   ['Lui apporter un café', 'cafe', 250],
   ['Récupérer le pressing', 'pressing', 250],
@@ -133,13 +132,13 @@ export const IDEAS = [
   ['Footing de 30 minutes', 'sport', 500],
   ['Réserver un resto', 'sortie', 1000],
 ];
-export const REWARD_IDEAS = [['Massage de 15 minutes', 1000], ['Tu choisis le film ce soir', 500], ['Petit-déjeuner au lit', 1500], ['Soirée sans corvées', 1200]];
+export const REWARD_IDEAS = [['Massage de 15 minutes', 4], ['Tu choisis le film ce soir', 2], ['Petit-déjeuner au lit', 6], ['Soirée sans corvées', 5]];
 
-/* ---------- money ($ in-game) ---------- */
-export const money = n => `$${Math.round(Number(n) || 0).toLocaleString('en-US')}`;
+/* ---------- points: one per mission done for the other ---------- */
+export const money = n => { const v = Math.round(Number(n) || 0); return `${v.toLocaleString('fr-FR')} pt${Math.abs(v) > 1 ? 's' : ''}`; };
 
 /* ---------- ranks, complicity, achievements ---------- */
-export const RANKS = [[0, 'Recrue'], [1000, 'Complice'], [3000, 'Partenaire de choc'], [7500, 'Duo de choc'], [15000, 'Légende']];
+export const RANKS = [[0, 'Recrue'], [3, 'Complice'], [10, 'Partenaire de choc'], [25, 'Duo de choc'], [50, 'Légende']]; // in missions done
 export function rankOf(earned) {
   let i = 0;
   while (i + 1 < RANKS.length && earned >= RANKS[i + 1][0]) i++;
@@ -376,4 +375,34 @@ export function browserApps(url, os = platform) {
   ] : [{ id: 'default', label: 'Navigateur', url }];
   const last = store.get('dm_browser');
   return list.sort((a, b) => (b.id === last) - (a.id === last));
+}
+
+/* ---------- the week's score: missions each one did for the other (validated), Monday to Sunday ---------- */
+export function weekStartLocal(now = Date.now()) {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime();
+}
+export function weekScore(missions, ids, from, to = Infinity) {
+  const out = Object.fromEntries(ids.map(id => [id, 0]));
+  for (const m of missions) {
+    if (m.status !== 'validated' || !(m.toUser in out)) continue;
+    const t = Date.parse(m.validatedAt);
+    if (t >= from && t < to) out[m.toUser]++;
+  }
+  return out;
+}
+/** "Lynoush 5 – 3 Deuj · Lynoush remporte la semaine 🏆" */
+export function recapLine(a, b, score) {
+  const x = score[a.id] || 0, y = score[b.id] || 0;
+  if (!x && !y) return 'Aucune mission validée cette semaine-là.';
+  const s = `${a.name} ${x} – ${y} ${b.name}`;
+  return x === y ? `${s} · Égalité, bravo à vous deux !` : `${s} · ${x > y ? a.name : b.name} remporte la semaine 🏆`;
+}
+
+/** My position on the map: my photo (or initial) in my colour; a small arrow turns around it when I move. */
+export function meMarkerHtml({ photo, name, color, heading }) {
+  const e = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const face = photo ? `<img src="${e(photo)}" alt="">` : `<b>${e(initial(name || '?'))}</b>`;
+  const dir = heading == null ? '' : `<div class="me-dir" style="transform:rotate(${Math.round(heading)}deg)"><svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><path d="M27 1 34 11H20z" fill="${e(color)}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div>`;
+  return `<div class="me-av" style="--c:${e(color)}">${dir}<div class="me-face">${face}</div></div>`;
 }

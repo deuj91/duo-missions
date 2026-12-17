@@ -111,7 +111,6 @@ test('cycle de vie d\'une mission', async () => {
   for (const bad of [
     { title: 'x', category: 'cafe', points: 250, ...NIC },
     { title: 'Café', category: 'nope', points: 250, ...NIC },
-    { title: 'Café', category: 'cafe', points: 33, ...NIC },
     { title: 'Café', category: 'cafe', points: 250, lat: 200, lng: 0 },
     { title: 'Café', category: 'cafe', points: 250, lat: 'abc', lng: 0 },
     { title: 'Café', category: 'cafe', points: 250, ...NIC, description: 'x'.repeat(281) },
@@ -137,7 +136,7 @@ test('cycle de vie d\'une mission', async () => {
   assert.equal(v.body.status, 'validated');
   assert.equal((await call('POST', `/api/missions/${missionId}/reject`, null, lucas)).status, 409, 'pas de retour après validation');
   const s = await state(lea);
-  assert.equal(s.balances[s.me.id].balance, 500);
+  assert.equal(s.balances[s.me.id].balance, 1, '1 point par mission validée');
   assert.equal(s.balances[s.partner.id].balance, 0);
 });
 
@@ -202,29 +201,33 @@ test('photos : avatar, preuve de mission, droits d\'accès', async () => {
 });
 
 test('objectif commun du duo', async () => {
-  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'Week-end à Rome', goalTarget: 5 }, lea)).status, 400);
-  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'Week-end à Rome', goalTarget: 6000 }, lea)).status, 200);
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'Week-end à Rome', goalTarget: 0 }, lea)).status, 400);
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'Week-end à Rome', goalTarget: 1001 }, lea)).status, 400);
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'Week-end à Rome', goalTarget: 20 }, lea)).status, 200);
   const s = await state(lucas);
   assert.equal(s.couple.goalTitle, 'Week-end à Rome');
-  assert.equal(s.couple.goalTarget, 6000);
+  assert.equal(s.couple.goalTarget, 20);
   assert.equal((await call('PATCH', '/api/couple', { goalTitle: '' }, lucas)).status, 200);
   assert.equal((await state(lea)).couple.goalTarget, 0);
-  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'X', goalTarget: 500 }, intrus)).status, 409);
+  assert.equal((await call('PATCH', '/api/couple', { goalTitle: 'X', goalTarget: 5 }, intrus)).status, 409);
 });
 
 test('récompenses et achats (solde, achats simultanés)', async () => {
-  const r = await call('POST', '/api/rewards', { title: 'Massage de 15 minutes', cost: 300 }, lucas);
+  const r = await call('POST', '/api/rewards', { title: 'Massage de 15 minutes', cost: 1 }, lucas);
   assert.equal(r.status, 201);
-  assert.equal((await call('POST', '/api/rewards', { title: 'Trop bas', cost: 10 }, lucas)).status, 400);
-  assert.equal((await call('POST', '/api/rewards', { title: 'Pas entier', cost: 99.5 }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/rewards', { title: 'Gratuit', cost: 0 }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/rewards', { title: 'Trop cher', cost: 101 }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/rewards', { title: 'Pas entier', cost: 1.5 }, lucas)).status, 400);
   assert.equal((await call('POST', `/api/rewards/${r.body.id}/buy`, null, lucas)).status, 403, 'pas sa propre récompense');
   assert.equal((await call('POST', `/api/rewards/${r.body.id}/buy`, null, intrus)).status, 409);
-  // Léa a $500 : deux achats simultanés à $300 → un seul passe
+  // Léa a 1 point (une mission validée) : deux achats simultanés à 1 point → un seul passe
+  const s0 = await state(lea);
+  assert.deepEqual(s0.balances[s0.me.id], { earned: 1, spent: 0, balance: 1 });
   const both = await Promise.all([1, 2].map(() => call('POST', `/api/rewards/${r.body.id}/buy`, null, lea)));
   assert.deepEqual(both.map(x => x.status).sort(), [201, 409]);
-  assert.match(both.find(x => x.status === 409).body.error, /Il te manque \$100/);
+  assert.match(both.find(x => x.status === 409).body.error, /Il te manque 1 pt$/);
   const s = await state(lea);
-  assert.equal(s.balances[s.me.id].balance, 200);
+  assert.equal(s.balances[s.me.id].balance, 0);
   const p = s.purchases[0];
   assert.equal((await call('POST', `/api/purchases/${p.id}/use`, null, lea)).status, 404, 'seul le vendeur marque offert');
   assert.equal((await call('POST', `/api/purchases/${p.id}/use`, null, lucas)).status, 200);
@@ -339,6 +342,88 @@ test('cagnotte : un transfert ne compte qu\'une fois confirmé par celui qui re�
   assert.equal(idLucas, sl.me.id);
 });
 
+test('annuler une mission : les deux peuvent, jamais après validation ; budget et dépenses libérés', async () => {
+  const mk = async (who, extra = {}) => (await call('POST', '/api/missions', { title: 'Passer à la pharmacie', category: 'courses', ...NIC, ...extra }, who)).body;
+  // celui qui l'a donnée l'annule
+  let m = await mk(lucas);
+  assert.equal(m.points, 1);
+  let r = await call('POST', `/api/missions/${m.id}/cancel`, null, lucas);
+  assert.equal(r.status, 200); assert.equal(r.body.status, 'cancelled'); assert.ok(r.body.cancelledBy);
+  assert.equal((await call('POST', `/api/missions/${m.id}/cancel`, null, lea)).status, 409);
+  assert.equal((await call('POST', `/api/missions/${m.id}/done`, null, lea)).status, 409);
+  // celle qui l'a reçue aussi, même après « c'est fait » ; un budget en attente est annulé
+  m = await mk(lucas, { budget: 2000 });
+  assert.equal((await call('POST', `/api/missions/${m.id}/cancel`, null, intrus)).status, 409);
+  r = await call('POST', `/api/missions/${m.id}/cancel`, null, lea);
+  assert.equal(r.status, 200);
+  const st = await state(lea);
+  assert.equal(st.missions.find(x => x.id === m.id).status, 'cancelled');
+  assert.equal(st.wallet.tx.find(t => t.missionId === m.id).status, 'cancelled');
+  // validée : plus annulable
+  m = await mk(lea);
+  await call('POST', `/api/missions/${m.id}/done`, null, lucas);
+  await call('POST', `/api/missions/${m.id}/validate`, null, lea);
+  assert.equal((await call('POST', `/api/missions/${m.id}/cancel`, null, lucas)).status, 409);
+  assert.equal((await call('POST', '/api/missions/inconnue/cancel', null, lucas)).status, 404);
+  // une mission annulée ne rapporte rien
+  const s = await state(lucas);
+  assert.equal(s.balances[s.me.id].earned, s.missions.filter(x => x.toUser === s.me.id && x.status === 'validated').length);
+});
+
+test('récap de la semaine : dimanche à partir de 20 h, une seule fois, dans le fuseau du couple', async () => {
+  assert.equal((await call('PATCH', '/api/me', { tz: 'Pas/UnFuseau' }, lucas)).status, 400);
+  assert.equal((await call('PATCH', '/api/me', { tz: 'Asia/Nicosia' }, lucas)).status, 200);
+  const run = app.locals.runWeeklyRecap;
+  // dimanche 20 décembre 2026 : 19 h à Nicosie (UTC+2) → rien ; 20 h 30 → récap ; une seconde fois → rien
+  assert.equal(await run(new Date('2026-12-20T17:00:00Z')), 0);
+  const n = await run(new Date('2026-12-20T18:30:00Z'));
+  assert.ok(n >= 1);
+  assert.equal(await run(new Date('2026-12-20T19:30:00Z')), 0);
+  // lundi : rien
+  assert.equal(await run(new Date('2026-12-21T18:30:00Z')), 0);
+  // début de semaine = lundi 00:00 à Nicosie
+  assert.equal(app.locals.weekStart(new Date('2026-12-20T18:30:00Z'), 'Asia/Nicosia').toISOString(), '2026-12-13T22:00:00.000Z');
+  assert.equal(app.locals.weekStart(new Date('2026-12-14T00:30:00Z'), 'Asia/Nicosia').toISOString(), '2026-12-13T22:00:00.000Z');
+});
+
+test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la clé reste côté serveur et les réponses sont gardées', async () => {
+  const r = await call('GET', '/api/places/photos?name=Bar&lat=35.17&lng=33.36', null, lucas);
+  assert.equal(r.status, 404);
+  assert.equal((await call('GET', '/api/places/photos?name=Bar&lat=35.17&lng=33.36', null)).status, 401);
+  // a fake Google Places API
+  const calls = [];
+  const fakeFetch = async (url, opts = {}) => {
+    calls.push({ url, opts });
+    const json = b => ({ ok: true, status: 200, json: async () => b });
+    if (url.endsWith('/places:searchText')) {
+      const q = JSON.parse(opts.body);
+      if (q.textQuery === 'Inconnu') return json({});
+      return json({ places: [{ id: 'p1', displayName: { text: 'Bar Le Néon' }, rating: 4.6, userRatingCount: 128, googleMapsUri: 'https://maps.google.com/?cid=1',
+        photos: [{ name: 'places/p1/photos/a', authorAttributions: [{ displayName: 'Nikos' }] }, { name: 'places/p1/photos/b', authorAttributions: [] }] }] });
+    }
+    if (url.includes('/media?')) return json({ photoUri: `https://lh3.googleusercontent.com/${url.includes('/a/') ? 'a' : 'b'}` });
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, placesKey: 'CLE-SECRETE', fetchImpl: fakeFetch });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const get = async u => { const x = await fetch(`http://127.0.0.1:${srv2.address().port}${u}`, { headers: { authorization: `Bearer ${lucas}` } }); return { status: x.status, body: await x.json() }; };
+  try {
+    let x = await get('/api/places/photos?name=Bar%20Le%20N%C3%A9on&lat=35.1735&lng=33.3655');
+    assert.equal(x.status, 200);
+    assert.deepEqual(x.body, { found: true, name: 'Bar Le Néon', rating: 4.6, reviews: 128, mapsUrl: 'https://maps.google.com/?cid=1',
+      photos: [{ url: 'https://lh3.googleusercontent.com/a', by: 'Nikos' }, { url: 'https://lh3.googleusercontent.com/b', by: '' }] });
+    assert.ok(!JSON.stringify(x.body).includes('CLE-SECRETE'));
+    assert.equal(calls[0].opts.headers['X-Goog-Api-Key'], 'CLE-SECRETE');
+    const n = calls.length;
+    x = await get('/api/places/photos?name=Bar%20Le%20N%C3%A9on&lat=35.1735&lng=33.3655');
+    assert.equal(calls.length, n, 'deuxième demande servie sans rappeler Google');
+    x = await get('/api/places/photos?name=Inconnu&lat=35.1735&lng=33.3655');
+    assert.deepEqual(x.body, { found: false, photos: [] });
+    assert.equal((await get('/api/places/photos?name=&lat=35&lng=33')).status, 400);
+    assert.equal((await get('/api/places/photos?name=Bar&lat=999&lng=33')).status, 400);
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
 test('notifications push : abonnement, envoi chiffré, nettoyage', async () => {
   const key = await call('GET', '/api/push/key');
   assert.equal(key.status, 200);
@@ -363,7 +448,7 @@ test('notifications push : abonnement, envoi chiffré, nettoyage', async () => {
   assert.equal(msg.headers['content-encoding'], 'aes128gcm');
   const clear = JSON.parse(ece.decrypt(msg.body, { version: 'aes128gcm', privateKey: ecdh, authSecret }).toString());
   assert.equal(clear.title, 'Nouvelle mission de Lucas');
-  assert.match(clear.body, /Récupérer le pressing · \$250/);
+  assert.match(clear.body, /Récupérer le pressing · 1 pt$/);
   assert.equal(clear.kind, 'mission_new');
 
   // Léa acts: Lucas has no subscription, Léa must not be notified of her own action

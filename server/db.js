@@ -120,6 +120,22 @@ CREATE INDEX IF NOT EXISTS wallet_tx_owner ON wallet_tx(owner);
 ALTER TABLE wallet_tx ADD COLUMN IF NOT EXISTS status     TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending','approved','refused','cancelled'));
 ALTER TABLE wallet_tx ADD COLUMN IF NOT EXISTS sent_at    TIMESTAMPTZ;
 ALTER TABLE wallet_tx ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
+
+-- V6: a mission can be cancelled by either of the two; points (1 per mission) instead of $; weekly recap
+ALTER TABLE missions DROP CONSTRAINT IF EXISTS missions_status_check;
+ALTER TABLE missions ADD CONSTRAINT missions_status_check CHECK (status IN ('open','done','validated','cancelled'));
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS cancelled_by TEXT;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS tz TEXT;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
+    UPDATE missions  SET points = 1;
+    UPDATE rewards   SET cost = GREATEST(1, ROUND(cost / 250.0));
+    UPDATE purchases SET cost = GREATEST(1, ROUND(cost / 250.0));
+    UPDATE couples   SET goal_target = GREATEST(1, ROUND(goal_target / 250.0)) WHERE goal_target IS NOT NULL;
+    INSERT INTO settings(key, value) VALUES ('points_v6', '1');
+  END IF;
+END $$;
 `;
 
 export async function openDb({ url = process.env.DATABASE_URL, dir = process.env.PGLITE_DIR } = {}) {

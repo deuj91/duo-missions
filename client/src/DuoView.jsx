@@ -37,7 +37,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
   const together = bal(me.id).earned + bal(partner.id).earned;
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(couple.goalTitle || '');
-  const [target, setTarget] = useState(couple.goalTarget || 5000);
+  const [target, setTarget] = useState(couple.goalTarget || 20);
   const pct = couple.goalTarget ? Math.min(100, Math.round((together / couple.goalTarget) * 100)) : 0;
   const left = me.slot === 'A' ? me : partner, right = me.slot === 'A' ? partner : me;
 
@@ -54,7 +54,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
             COMPLICITÉ ({hearts}/4)
           </span>
           <span className="sep" aria-hidden="true" />
-          <span title="Ton argent">{money(bal(me.id).balance)}</span>
+          <span title="Tes points">{money(bal(me.id).balance)}</span>
           <span className="sep" aria-hidden="true" />
           <span title="Objectif du duo">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></svg>
@@ -83,8 +83,8 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
           <form className="goalform" onSubmit={e => { e.preventDefault(); onGoal(title.trim(), Number(target)); setEditing(false); }}>
             <input className="in" maxLength={60} placeholder="Week-end à Rome" value={title} onChange={e => setTitle(e.target.value)} aria-label="Nom de l'objectif" />
             <div className="inline">
-              <select className="in" value={target} onChange={e => setTarget(+e.target.value)} aria-label="Montant à atteindre">
-                {[2000, 5000, 10000, 25000, 50000, 100000].map(v => <option key={v} value={v}>{money(v)}</option>)}
+              <select className="in" value={target} onChange={e => setTarget(+e.target.value)} aria-label="Points à atteindre">
+                {[5, 10, 20, 30, 50, 100].map(v => <option key={v} value={v}>{money(v)}</option>)}
               </select>
               <button className="btn" type="submit" disabled={busy}>{title.trim() ? 'Enregistrer' : 'Retirer'}</button>
             </div>
@@ -92,7 +92,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         ) : couple.goalTarget ? (<>
           <p className="goal"><b>{couple.goalTitle}</b><span>{money(together)} / {money(couple.goalTarget)}</span></p>
           <div className="bar big"><i style={{ width: `${pct}%` }} /></div>
-          <p className="muted">{pct >= 100 ? 'Objectif atteint, bravo à vous deux !' : `Encore ${money(couple.goalTarget - together)} gagnés ensemble pour y arriver.`}</p>
+          <p className="muted">{pct >= 100 ? 'Objectif atteint, bravo à vous deux !' : `Encore ${money(couple.goalTarget - together)} à gagner ensemble pour y arriver.`}</p>
         </>) : <p className="muted">Un rêve à deux (un voyage, un resto…) : chaque mission réussie vous en rapproche.</p>}
       </div>
 

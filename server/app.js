@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 const scrypt = promisify(crypto.scrypt);
 
 export const CATEGORIES = ['cafe', 'courses', 'maison', 'pressing', 'romance', 'sport', 'sortie', 'surprise'];
-export const POINTS = [100, 250, 500, 1000, 2500]; // in-game $
+export const POINT = 1; // every mission is worth one point
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -73,6 +73,7 @@ const mapMission = r => ({
   category: r.category, points: r.points, lat: r.lat, lng: r.lng, address: r.address, status: r.status,
   createdAt: iso(r.created_at), doneAt: iso(r.done_at), validatedAt: iso(r.validated_at),
   dueAt: iso(r.due_at), proofId: r.proof_id || null, budget: r.budget_cents || 0, spent: r.spent_cents ?? null,
+  cancelledBy: r.cancelled_by || null, cancelledAt: iso(r.cancelled_at),
 });
 const mapReward = r => ({ id: r.id, offeredBy: r.offered_by, title: r.title, cost: r.cost, createdAt: iso(r.created_at) });
 const mapPurchase = r => ({
@@ -122,7 +123,8 @@ function payHandle(v, host) {
 }
 
 /* ======================================================================= */
-export function createApp({ db, secret, staticDir, push = null, demoKey = process.env.DEMO_KEY || '', logger = console }) {
+export function createApp({ db, secret, staticDir, push = null, demoKey = process.env.DEMO_KEY || '', logger = console,
+  placesKey = process.env.GOOGLE_PLACES_KEY || '', fetchImpl = globalThis.fetch }) {
   if (!secret) throw new Error('JWT secret required');
   const app = express();
   app.set('trust proxy', 1);
@@ -142,7 +144,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "img-src 'self' data: blob: https://tile.openstreetmap.org", // the simple fallback map
+      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com", // the simple fallback map
       "media-src 'self' blob:",
       "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de",
       "manifest-src 'self'",
@@ -172,7 +174,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         .catch(e => logger.warn?.(`push: ${e.message}`));
     }
   };
-  const money = n => `$${Number(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')}`;
+  const money = n => `${Number(n)} pt${Math.abs(Number(n)) > 1 ? 's' : ''}`;
   const userRoom = new Map(); // userId -> Set<res> (for pairing before a couple exists)
 
   /* ---------- auth ---------- */
@@ -265,7 +267,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   app.patch('/api/me', auth, async (req, res) => {
     const b = req.body || {};
-    if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined) fail(400, 'Rien à modifier');
+    if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.tz === undefined) fail(400, 'Rien à modifier');
+    if (b.tz !== undefined) { // time zone of the phone, for the Sunday-evening recap
+      const tz = String(b.tz);
+      try { if (tz.length > 60) throw 0; new Intl.DateTimeFormat('fr', { timeZone: tz }); } catch { fail(400, 'Fuseau horaire invalide'); }
+      await db.query('UPDATE users SET tz=$1 WHERE id=$2', [tz, req.user.id]);
+      if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined) return res.json({ ok: true });
+    }
     if (b.payRevolut !== undefined) await db.query('UPDATE users SET pay_revolut=$1 WHERE id=$2', [payHandle(b.payRevolut, 'revolut.me'), req.user.id]);
     if (b.payPaypal !== undefined) await db.query('UPDATE users SET pay_paypal=$1 WHERE id=$2', [payHandle(b.payPaypal, 'paypal.me'), req.user.id]);
     if (b.name !== undefined) await db.query('UPDATE users SET name=$1 WHERE id=$2', [text(b.name, 'Prénom', 1, 24), req.user.id]);
@@ -352,8 +360,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const partner = await partnerOf(db.query, req.user);
     if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
     if (!CATEGORIES.includes(b.category)) fail(400, 'Catégorie invalide');
-    const points = Number(b.points);
-    if (!POINTS.includes(points)) fail(400, 'Récompense invalide');
+    const points = POINT;
     const m = {
       id: crypto.randomUUID(),
       title: text(b.title, 'Titre', 2, 60),
@@ -444,6 +451,24 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     'from_user', 'done', 'mission_validated', 'Seule la personne qui a donné la mission peut la valider',
     (u, m) => ({ title: `Mission réussie ! +${money(m.points)}`, body: `${u.name} a validé : ${m.title}` })));
 
+  // either of the two can call a mission off while it is not validated yet; money set aside for it is released
+  app.post('/api/missions/:id/cancel', auth, needCouple, async (req, res) => {
+    const row = await db.tx(async q => {
+      const [m] = await q('SELECT * FROM missions WHERE id=$1 AND couple_id=$2 FOR UPDATE', [req.params.id, req.user.couple_id]);
+      if (!m) fail(404, 'Mission introuvable');
+      if (m.from_user !== req.user.id && m.to_user !== req.user.id) fail(403, 'Action impossible');
+      if (m.status === 'validated') fail(409, 'Une mission validée ne peut plus être annulée');
+      if (m.status === 'cancelled') fail(409, 'Mission déjà annulée');
+      await q(`DELETE FROM wallet_tx WHERE mission_id=$1 AND kind='spend'`, [m.id]);
+      await q(`UPDATE wallet_tx SET status='cancelled', decided_at=now() WHERE mission_id=$1 AND status='pending'`, [m.id]);
+      const [r] = await q(`UPDATE missions SET status='cancelled', cancelled_by=$2, cancelled_at=now(), spent_cents=NULL WHERE id=$1 RETURNING *`, [m.id, req.user.id]);
+      return r;
+    });
+    notify(req.user.couple_id, { kind: 'mission_cancelled', id: row.id, by: req.user.id },
+      { title: `${req.user.name} a annulé une mission`, body: row.title });
+    res.json(mapMission(row));
+  });
+
   // refusing sends the mission back, and the spending recorded with it goes back into the pot
   app.post('/api/missions/:id/reject', auth, needCouple, transition(
     `WITH m AS (UPDATE missions SET status='open', done_at=NULL, proof_id=NULL, spent_cents=NULL WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *),
@@ -471,7 +496,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.post('/api/rewards', auth, needCouple, async (req, res) => {
     const title = text(req.body?.title, 'Récompense', 2, 60);
     const cost = Number(req.body?.cost);
-    if (!Number.isInteger(cost) || cost < 50 || cost > 100000) fail(400, 'Prix invalide ($50 à $100 000)');
+    if (!Number.isInteger(cost) || cost < 1 || cost > 100) fail(400, 'Prix invalide (1 à 100 points)');
     const [{ n }] = await db.query('SELECT COUNT(*) AS n FROM rewards WHERE couple_id=$1 AND active', [req.user.couple_id]);
     if (Number(n) >= 60) fail(409, 'Trop de récompenses actives');
     const [row] = await db.query('INSERT INTO rewards(id,couple_id,offered_by,title,cost) VALUES($1,$2,$3,$4,$5) RETURNING *',
@@ -615,11 +640,46 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     fail(409, 'Ce transfert a déjà été traité');
   }
 
+  /* ---------- photos of a place (Google Places API, only when a key is configured on the server) ---------- */
+  // The key never leaves the server. Answers are kept 24 h so the same café isn't paid for twice.
+  const photoCache = new Map();
+  const photoLimit = limiter({ windowMs: 60_000, max: 30 });
+  app.get('/api/places/photos', auth, photoLimit, async (req, res) => {
+    if (!placesKey) return res.status(404).json({ error: 'Photos Google non configurées' });
+    const name = text(req.query.name, 'Nom', 1, 80);
+    const lat = coord(Number(req.query.lat), 'Latitude', 90), lng = coord(Number(req.query.lng), 'Longitude', 180);
+    const key = `${name.toLowerCase()}|${lat.toFixed(4)}|${lng.toFixed(4)}`;
+    const hit = photoCache.get(key);
+    if (hit && Date.now() - hit.at < 86_400_000) return res.json(hit.data);
+    const G = 'https://places.googleapis.com/v1';
+    const r = await fetchImpl(`${G}/places:searchText`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': placesKey,
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.photos' },
+      body: JSON.stringify({ textQuery: name, maxResultCount: 1, languageCode: 'fr', locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius: 250 } } }),
+    }).catch(() => null);
+    if (!r || !r.ok) { logger.warn?.(`places: ${r ? r.status : 'réseau'}`); fail(502, 'Photos indisponibles pour le moment'); }
+    const p = (await r.json()).places?.[0];
+    let data = { found: false, photos: [] };
+    if (p) {
+      const photos = [];
+      for (const ph of (p.photos || []).slice(0, 4)) {
+        const m = await fetchImpl(`${G}/${ph.name}/media?maxWidthPx=640&skipHttpRedirect=true&key=${encodeURIComponent(placesKey)}`).catch(() => null);
+        const j = m && m.ok ? await m.json() : null;
+        if (j?.photoUri?.startsWith('https://')) photos.push({ url: j.photoUri, by: (ph.authorAttributions || []).map(a => a.displayName).filter(Boolean).join(', ') });
+      }
+      data = { found: true, name: p.displayName?.text || name, rating: p.rating ?? null, reviews: p.userRatingCount ?? null, mapsUrl: p.googleMapsUri || null, photos };
+    }
+    if (photoCache.size > 500) photoCache.clear();
+    photoCache.set(key, { at: Date.now(), data });
+    res.json(data);
+  });
+
   /* ---------- couple goal ---------- */
   app.patch('/api/couple', auth, needCouple, async (req, res) => {
     const title = optText(req.body?.goalTitle, 'Objectif', 60);
     const target = Number(req.body?.goalTarget);
-    if (title && (!Number.isInteger(target) || target < 100 || target > 10_000_000)) fail(400, 'Montant de l\'objectif invalide ($100 à $10 000 000)');
+    if (title && (!Number.isInteger(target) || target < 1 || target > 1000)) fail(400, 'Objectif invalide (1 à 1 000 points)');
     await db.query('UPDATE couples SET goal_title=$1, goal_target=$2 WHERE id=$3', [title || null, title ? target : null, req.user.couple_id]);
     notify(req.user.couple_id, { kind: 'goal', by: req.user.id });
     res.json({ ok: true });
@@ -696,9 +756,50 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return due.length;
   }
   app.locals.runReminders = runReminders;
+
+  /* ---------- weekly recap: Sunday from 20:00 (couple's time zone), who did the most missions for the other ---------- */
+  const zoned = (date, tz) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' })
+      .formatToParts(date).map(x => [x.type, x.value]));
+    return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, min: +p.minute, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
+  };
+  // UTC instant of Monday 00:00 (local) of the week containing `now`
+  function weekStart(now, tz) {
+    const z = zoned(now, tz);
+    const offset = Date.UTC(z.y, z.m - 1, z.d, z.h, z.min) - Math.floor(now.getTime() / 60000) * 60000;
+    const back = (z.wd + 6) % 7;
+    return new Date(Date.UTC(z.y, z.m - 1, z.d - back, 0, 0) - offset);
+  }
+  async function runWeeklyRecap(now = new Date()) {
+    const couples = await db.query(`SELECT c.id, MIN(u.tz) AS tz FROM couples c JOIN users u ON u.couple_id=c.id GROUP BY c.id HAVING COUNT(*)=2`);
+    let sent = 0;
+    for (const c of couples) {
+      const tz = c.tz || 'Europe/Nicosia';
+      const z = zoned(now, tz);
+      if (z.wd !== 0 || z.h < 20) continue;
+      const from = weekStart(now, tz);
+      const key = `recap:${c.id}:${from.toISOString().slice(0, 10)}`;
+      const [done] = await db.query(`INSERT INTO settings(key,value) VALUES($1,'1') ON CONFLICT (key) DO NOTHING RETURNING key`, [key]);
+      if (!done) continue; // already sent this week
+      const people = await db.query(`SELECT u.id, u.name, (SELECT COUNT(*) FROM missions m WHERE m.to_user=u.id AND m.status='validated' AND m.validated_at >= $2) AS n
+        FROM users u WHERE u.couple_id=$1 ORDER BY u.slot`, [c.id, from]);
+      const [a, b] = people.map(p => ({ ...p, n: Number(p.n) }));
+      const score = `${a.name} ${a.n} – ${b.n} ${b.name}`;
+      const body = a.n === b.n ? (a.n ? `${score} · Égalité, bravo à vous deux !` : 'Aucune mission cette semaine… on s\'y remet ?')
+        : `${score} · ${(a.n > b.n ? a : b).name} remporte la semaine 🏆`;
+      notify(c.id, { kind: 'recap' });
+      if (push) for (const p of people) push.sendTo(p.id, { title: 'Récap de la semaine', body, kind: 'recap', id: null }).catch(() => {});
+      sent++;
+    }
+    return sent;
+  }
+  app.locals.runWeeklyRecap = runWeeklyRecap;
+  app.locals.weekStart = weekStart;
+  const recapTimer = setInterval(() => runWeeklyRecap().catch(e => logger.warn?.(`recap: ${e.message}`)), 5 * 60_000);
+  recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);
   remindTimer.unref();
-  app.locals.stop = () => clearInterval(remindTimer);
+  app.locals.stop = () => { clearInterval(remindTimer); clearInterval(recapTimer); };
 
   /* ---------- demo duo: a secret link logs straight into a ready-made couple (never into real accounts) ---------- */
   const demoLimit = limiter({ windowMs: 60_000, max: 10 });
@@ -722,17 +823,17 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (Number(n) === 0) { // sample game around Nicosia's old town
         const soon = new Date(Date.now() + 3 * 3600_000).toISOString();
         const M = [
-          [b, a, 'Lui apporter un café', 'Un americano glacé, s\'il te plaît. Je suis tellement fatiguée.', 'cafe', 250, 35.1728, 33.3622, 'Rue Ledra', soon],
-          [b, a, 'Récupérer son pressing', 'Le ticket est sur le frigo.', 'pressing', 500, 35.1702, 33.3655, 'Rue Onasagorou', null],
-          [b, a, 'Rapporter des fleurs', '', 'romance', 500, 35.1747, 33.3601, 'Place Eleftheria', null],
-          [b, a, 'Footing de 30 minutes', 'Au parc, avant le dîner.', 'sport', 250, 35.1680, 33.3700, 'Parc municipal', null],
-          [a, b, 'Réserver un resto pour samedi', 'Surprends-moi !', 'sortie', 1000, 35.1755, 33.3668, 'Laiki Geitonia', null],
+          [b, a, 'Lui apporter un café', 'Un americano glacé, s\'il te plaît. Je suis tellement fatiguée.', 'cafe', 1, 35.1728, 33.3622, 'Rue Ledra', soon],
+          [b, a, 'Récupérer son pressing', 'Le ticket est sur le frigo.', 'pressing', 1, 35.1702, 33.3655, 'Rue Onasagorou', null],
+          [b, a, 'Rapporter des fleurs', '', 'romance', 1, 35.1747, 33.3601, 'Place Eleftheria', null],
+          [b, a, 'Footing de 30 minutes', 'Au parc, avant le dîner.', 'sport', 1, 35.1680, 33.3700, 'Parc municipal', null],
+          [a, b, 'Réserver un resto pour samedi', 'Surprends-moi !', 'sortie', 1, 35.1755, 33.3668, 'Laiki Geitonia', null],
         ];
         for (const [from, to, title, desc, cat, pts, lat, lng, addr, due] of M) {
           await q(`INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [crypto.randomUUID(), a.couple_id, from.id, to.id, title, desc, cat, pts, lat, lng, addr, due]);
         }
-        for (const [by, title, cost] of [[b, 'Massage de 15 minutes', 1000], [b, 'Tu choisis le film ce soir', 500], [a, 'Petit-déjeuner au lit', 1500]]) {
+        for (const [by, title, cost] of [[b, 'Massage de 15 minutes', 4], [b, 'Tu choisis le film ce soir', 2], [a, 'Petit-déjeuner au lit', 6]]) {
           await q('INSERT INTO rewards(id,couple_id,offered_by,title,cost) VALUES($1,$2,$3,$4,$5)', [crypto.randomUUID(), a.couple_id, by.id, title, cost]);
         }
       }

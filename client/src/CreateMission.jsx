@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { COLORS, CATEGORIES, POINTS, IDEAS, catIcon, searchPlaces, money, duePresets, parseEuros, eur } from './lib.js';
+import { COLORS, CATEGORIES, IDEAS, catIcon, searchPlaces, duePresets, parseEuros, eur } from './lib.js';
 
 const toLocalInput = d => {
   const p = n => String(n).padStart(2, '0');
@@ -55,14 +55,7 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
         </div>
       </fieldset>
 
-      <fieldset className="fs">
-        <legend className="f">Récompense</legend>
-        <div className="opts">
-          {POINTS.map(p => (
-            <label key={p}><input type="radio" name="pts" checked={draft.points === p} onChange={() => set('points', p)} /><span className="cash">{money(p)}</span></label>
-          ))}
-        </div>
-      </fieldset>
+      <p className="muted small">Mission réussie : <b className="cash">+1 point</b> pour {partner.name}.</p>
 
       <fieldset className="fs">
         <legend className="f">Échéance</legend>

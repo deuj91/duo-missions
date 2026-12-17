@@ -22,7 +22,7 @@ import Wallet, { myTodo } from './Wallet.jsx';
 import PlaceCard from './PlaceCard.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar } from './ui.jsx';
-import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros } from './lib.js';
+import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
 const ADDR_WAIT = 'Recherche de l\'adresse…';
@@ -48,9 +48,11 @@ function useGeo() {
   return g;
 }
 
-const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 250, pos: null, address: '', dueKey: 'none', due: null, budget: '' });
+const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '' });
 
-export default function Main({ state, reload, logout, fb }) {
+export default function Main({ state: raw, reload, logout, fb }) {
+  // cancelled missions are gone from the game (they stay in the data so the other phone can say so)
+  const state = useMemo(() => ({ ...raw, missions: raw.missions.filter(m => m.status !== 'cancelled') }), [raw]);
   const { me, partner, missions, rewards, purchases, balances } = state;
   const { toast, banner } = fb;
   const slotOf = useCallback(id => (id === me.id ? me.slot : partner.slot), [me.id, me.slot, partner.slot]);
@@ -109,9 +111,26 @@ export default function Main({ state, reload, logout, fb }) {
   const mapStyle = styleChoice === 'auto' ? (hour >= 19 || hour < 7 ? 'night' : 'day') : styleChoice;
   const cycleStyle = () => { const n = { auto: 'day', day: 'night', night: 'auto' }[styleChoice]; setStyleChoice(n); store.set('dm_mapstyle', n); toast(`Carte : ${{ auto: 'automatique (jour / nuit)', day: 'jour', night: 'nuit' }[n]}`, ''); };
   const partnerPhoto = useImage(partner.avatarId);
+  const myPhoto = useImage(me.avatarId);
   const geo = useGeo();
 
   useEffect(() => { store.set('dm_tab', tab); }, [tab]);
+  // phone's time zone, so the Sunday-evening recap arrives at the right local time
+  useEffect(() => {
+    let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* old phone */ }
+    if (tz && store.get('dm_tz') !== `${me.id}:${tz}`) api('PATCH', '/me', { tz }).then(() => store.set('dm_tz', `${me.id}:${tz}`), () => {});
+  }, [me.id]);
+  // first opening of a new week: last week's recap, once
+  useEffect(() => {
+    const wk = weekStartLocal();
+    const key = `${me.id}:${new Date(wk).toISOString().slice(0, 10)}`;
+    const seenWk = store.get('dm_recap');
+    if (seenWk === key) return;
+    store.set('dm_recap', key);
+    if (!seenWk) return; // first time ever on this phone: nothing to recap yet
+    const last = weekScore(missions, [me.id, partner.id], wk - 7 * 86400_000, wk);
+    if (last[me.id] || last[partner.id]) banner('Récap de la semaine', recapLine(me, partner, last));
+  }, [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
 
   const [initialView] = useState(() => {
@@ -281,7 +300,7 @@ export default function Main({ state, reload, logout, fb }) {
           <Engine
             tiles={{ provider: 'osm' }} onFail={mapFailed}
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
-            partner={partner} partnerPhoto={partnerPhoto} mapStyle={mapStyle}
+            partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={mapStyle}
             follow={follow && !sel && !picking}
             picking={picking} draftPos={(sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
@@ -302,7 +321,7 @@ export default function Main({ state, reload, logout, fb }) {
                   <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
                 ))}
               </div>
-              <div className="hud" aria-label={`Ton argent : ${money(bal(me.id).balance)}`}>{money(bal(me.id).balance)}</div>
+              <div className="hud" aria-label={`Tes points : ${money(bal(me.id).balance)}`}>{money(bal(me.id).balance)}</div>
             </div>
           )}
           {picking && (
@@ -326,7 +345,8 @@ export default function Main({ state, reload, logout, fb }) {
               onWallet={() => window.dispatchEvent(new Event('dm-wallet'))}
               onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), () => { setSelected(null); banner('Mission réussie !', `${partner.name} gagne ${money(sel.points)}`); fanfare(); })}
               onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${partner.name} doit la refaire`))}
-              onDelete={() => setAsk({ text: `Supprimer « ${sel.title} » ?`, yes: 'Supprimer', onYes: () => act(() => api('DELETE', `/missions/${sel.id}`), () => setSelected(null)) })}
+              onCancel={() => setAsk({ text: `Annuler « ${sel.title} » ? ${partner.name} sera prévenu·e.${sel.budget ? ' Le budget encore en attente est annulé.' : ''}`, yes: 'Annuler la mission', no: 'Garder',
+                onYes: () => act(() => api('POST', `/missions/${sel.id}/cancel`), () => { setSelected(null); toast('Mission annulée', sel.title); }) })}
             />
           )}
           {place && !sel && !picking && (

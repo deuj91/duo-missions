@@ -166,6 +166,7 @@ export default function App() {
       else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `+${money(m.points)} · ${m.title}`); fanfare(); }
       else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
       else if (o && o.status === 'done' && m.status === 'open' && m.toUser === me) toast(`${pName} n'a pas validé`, `${m.title} : encore un effort !`);
+      else if (o && o.status !== 'cancelled' && m.status === 'cancelled' && m.cancelledBy !== me) toast(`${pName} a annulé une mission`, m.title, 'bad');
     }
     const oldP = new Set(before.purchases.map(p => p.id));
     for (const p of state.purchases) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);

@@ -13,7 +13,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onDelete, onPhoto, myPot = 0, budgetTx, onWallet }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet }) {
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
@@ -115,12 +115,14 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
             <button className="btn ghost" onClick={() => setStep('nav')}>Itinéraire</button>
             <button className="btn" disabled={busy} onClick={() => setStep('proof')}>C'est fait !</button>
           </>)}
-          {m.status === 'open' && iGave && <button className="btn danger" disabled={busy} onClick={onDelete}>Supprimer</button>}
           {m.status === 'done' && iGave && (<>
             <button className="btn ghost" disabled={busy} onClick={onReject}>Pas encore</button>
             <button className="btn" disabled={busy} onClick={onValidate}>Valider {money(m.points)}</button>
           </>)}
         </div>
+      )}
+      {(m.status === 'open' || m.status === 'done') && !step && (iGave || mineToDo) && (
+        <button className="more cancel" disabled={busy} onClick={onCancel}>Annuler la mission</button>
       )}
     </article>
   );

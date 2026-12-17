@@ -3,7 +3,7 @@ import { fmtDate, money } from './lib.js';
 
 export default function Shop({ me, partner, rewards, purchases, balance, busy, onBuy, onUse, onAdd, onIdeas, onRemove }) {
   const [title, setTitle] = useState('');
-  const [cost, setCost] = useState(1000);
+  const [cost, setCost] = useState(3);
   const avail = rewards.filter(r => r.offeredBy === partner.id);
   const mine = rewards.filter(r => r.offeredBy === me.id);
   const owed = purchases.filter(p => p.seller === me.id && !p.usedAt);
@@ -50,13 +50,13 @@ export default function Shop({ me, partner, rewards, purchases, balance, busy, o
           </div>
         ))}</div>
       ) : (<>
-        <p className="muted">Propose des récompenses que {partner.name} pourra débloquer avec son argent.</p>
+        <p className="muted">Propose des récompenses que {partner.name} pourra débloquer avec ses points.</p>
         <button className="btn ghost" disabled={busy} onClick={onIdeas}>Ajouter 4 idées de récompenses</button>
       </>)}
       <form className="inline" style={{ marginTop: 12 }} onSubmit={e => { e.preventDefault(); if (title.trim().length >= 2) { onAdd(title.trim(), cost); setTitle(''); } }}>
         <input className="in" maxLength={60} placeholder="Nouvelle récompense" value={title} onChange={e => setTitle(e.target.value)} aria-label="Nouvelle récompense" />
         <select className="in narrow" value={cost} onChange={e => setCost(+e.target.value)} aria-label="Prix">
-          {[250, 500, 1000, 1500, 2500, 5000].map(v => <option key={v} value={v}>{money(v)}</option>)}
+          {[1, 2, 3, 5, 8, 10, 15, 20].map(v => <option key={v} value={v}>{money(v)}</option>)}
         </select>
         <button className="btn" type="submit" disabled={busy || title.trim().length < 2}>Ajouter</button>
       </form>

@@ -37,7 +37,7 @@ async def main():
                 if regs: break
                 await asyncio.sleep(0.1)
             reg_id = regs[0]["registrationId"]
-            payload = {"title": "Nouvelle mission de Lucas", "body": "Lui apporter un café · $250", "kind": "mission_new", "id": "m-123"}
+            payload = {"title": "Nouvelle mission de Lucas", "body": "Lui apporter un café · 1 pt", "kind": "mission_new", "id": "m-123"}
             await cdp.send("ServiceWorker.deliverPushMessage", {"origin": URL, "registrationId": reg_id, "data": json.dumps(payload)})
             notes = []
             for _ in range(50):
@@ -47,7 +47,7 @@ async def main():
                 await asyncio.sleep(0.1)
             print("notification affichée :", notes)
             n = notes[0] if notes else {}
-            ok = (n.get("title") == "Nouvelle mission de Lucas" and n.get("body") == "Lui apporter un café · $250"
+            ok = (n.get("title") == "Nouvelle mission de Lucas" and n.get("body") == "Lui apporter un café · 1 pt"
                   and n.get("tag") == "m-m-123" and n.get("data", {}).get("id") == "m-123" and n.get("icon", "").endswith("/icon-192.png"))
             # a malformed push still shows something sensible
             await cdp.send("ServiceWorker.deliverPushMessage", {"origin": URL, "registrationId": reg_id, "data": "pas du json"})

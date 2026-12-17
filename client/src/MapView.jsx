@@ -6,7 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 const { Map: GLMap, Marker, LngLatBounds, setWorkerUrl } = maplibregl;
-import { catIcon, COLORS, distanceKm, fmtKm, initial } from './lib.js';
+import { catIcon, COLORS, distanceKm, fmtKm, initial, meMarkerHtml } from './lib.js';
 import { BASE_STYLE, buildStyle, applyMode } from './mapStyle.js';
 import { PLACE_TYPES, placeIcon, addPlacesLayer, placeFrom } from './places.js';
 
@@ -58,7 +58,7 @@ function useMarker(mapRef, readyRef) {
  * my position, my partner's position and a GPS-style route line.
  */
 export default function MapView({
-  missions, slotOf, myPos, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
+  missions, slotOf, myPos, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
   showPlaces = true, place = null, onPlace, view3d = true,
 }) {
@@ -73,7 +73,7 @@ export default function MapView({
   const draft = useMarker(map, ready);
   const pending = useRef([]);
   const latest = useRef({});
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d };
   const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
@@ -117,11 +117,8 @@ export default function MapView({
     for (const [id, p] of pins.current) if (!keep.has(id)) { p.marker.remove(); pins.current.delete(id); }
   };
   const drawMe = () => {
-    const { myPos: pos, heading: h } = latest.current;
-    const html = h == null
-      ? '<div class="me-dot"></div>'
-      : `<div class="me-arrow" style="transform:rotate(${Math.round(h)}deg)"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 2 26 27 15 21 4 27z" fill="#2f8bff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></div>`;
-    me.set(pos, html, { className: 'me-wrap' });
+    const { myPos: pos, heading: h, meUser: u, myPhoto } = latest.current;
+    me.set(pos, meMarkerHtml({ photo: myPhoto, name: u?.name, color: COLORS[u?.slot] || '#2f8bff', heading: h }), { className: 'me-wrap' });
   };
   const drawMate = () => {
     const { partner: pt, partnerPhoto: photo } = latest.current;
@@ -235,7 +232,7 @@ export default function MapView({
 
   /* ---------- updates: each touches only what changed ---------- */
   useEffect(drawPins, [missions, selected, newIds, slotOf, myPos]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(drawMe, [myPos, heading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawMe, [myPos, heading, myPhoto, meUser?.name, meUser?.slot]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawMate, [partner, partnerPhoto]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawRoute, [myPos, selected]); // eslint-disable-line react-hooks/exhaustive-deps

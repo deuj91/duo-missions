@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { fetchPlaces, placeIconUrl, PLACE_TYPES } from './places.js';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { catIcon, COLORS, distanceKm, fmtKm, initial } from './lib.js';
+import { catIcon, COLORS, distanceKm, fmtKm, initial, meMarkerHtml } from './lib.js';
 
 // Two tile sources. OpenStreetMap needs no key (default). CARTO is prettier (separate labels) and needs a free key.
 const OSM_ATTRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -42,7 +42,7 @@ const ago = iso => {
  * Leaflet is driven imperatively; React only passes data in.
  */
 export default function MapView({
-  missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, picking, draftPos, selected, newIds, focus, fit,
+  missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, tiles, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
   showPlaces = true, place = null, onPlace,
 }) {
@@ -179,13 +179,11 @@ export default function MapView({
     g.clearLayers();
     if (!myPos) return;
     if (accuracy && accuracy < 2000) L.circle([myPos.lat, myPos.lng], { radius: accuracy, color: '#4fb3ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(g);
-    const html = heading == null
-      ? '<div class="me-dot"></div>'
-      : `<div class="me-arrow" style="transform:rotate(${Math.round(heading)}deg)"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 2 26 27 15 21 4 27z" fill="#2f8bff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></div>`;
+    const html = meMarkerHtml({ photo: myPhoto, name: meUser?.name, color: COLORS[meUser?.slot] || '#2f8bff', heading });
     L.marker([myPos.lat, myPos.lng], {
-      icon: L.divIcon({ className: 'me-wrap', html, iconSize: [30, 30], iconAnchor: [15, 15] }), interactive: false, keyboard: false, zIndexOffset: 500,
+      icon: L.divIcon({ className: 'me-wrap', html, iconSize: [54, 54], iconAnchor: [27, 27] }), interactive: false, keyboard: false, zIndexOffset: 500,
     }).addTo(g);
-  }, [myPos, accuracy, heading]);
+  }, [myPos, accuracy, heading, myPhoto, meUser?.name, meUser?.slot]);
 
   /* partner's live position */
   useEffect(() => {

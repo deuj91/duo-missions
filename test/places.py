@@ -30,6 +30,11 @@ async def main():
                                        user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
                                        permissions=["geolocation"], geolocation={"latitude": 35.1722, "longitude": 33.3650})
             await mock_ofm(ctx)
+            # Google photos of a place, as the server answers when a Google key is configured
+            jpg = (Path(__file__).resolve().parent / "fixtures" / "proof.jpg").read_bytes()
+            await ctx.route(re.compile(r"/api/places/photos\?"), lambda r: r.fulfill(json={"found": True, "name": "Bar Le Néon", "rating": 4.6, "reviews": 128,
+                "mapsUrl": "https://maps.google.com/?cid=1", "photos": [{"url": "https://lh3.googleusercontent.com/p/a", "by": "Nikos"}, {"url": "https://lh3.googleusercontent.com/p/b", "by": ""}]}))
+            await ctx.route(re.compile(r"lh3\.googleusercontent\.com"), lambda r: r.fulfill(body=jpg, content_type="image/jpeg"))
             await ctx.route(re.compile(r"nominatim"), lambda r: r.fulfill(json={"display_name": "Rue Ledra, Nicosie", "address": {"road": "Rue Ledra", "city": "Nicosie"}}))
             p = await ctx.new_page()
             p.on("pageerror", lambda e: errs.append(str(e)))
@@ -73,14 +78,31 @@ async def main():
             await expect(card).to_contain_text("Bar")
             await expect(card.locator(".km")).to_have_text(re.compile(r"\d+ m"))
             await expect(card).to_contain_text("Rue Ledra, Nicosie")
-            await card.get_by_role("button", name="Voir sur Google").click()
+            # Google photos strip, rating and credits
+            await expect(card.locator(".gstrip img")).to_have_count(2)
+            await expect(card.locator(".gmeta")).to_contain_text("★ 4,6")
+            await expect(card.locator(".gmeta")).to_contain_text("128 avis")
+            await expect(card.locator(".gmeta")).to_contain_text("Photos : Nikos")
+            ok_imgs = await card.locator(".gstrip img").evaluate_all("imgs => imgs.every(i => i.complete && i.naturalWidth > 0)")
+            for _ in range(30):
+                if ok_imgs: break
+                await p.wait_for_timeout(100)
+                ok_imgs = await card.locator(".gstrip img").evaluate_all("imgs => imgs.every(i => i.complete && i.naturalWidth > 0)")
+            assert ok_imgs, "photos Google non affichées (sécurité de la page ?)"
+            await p.screenshot(path=str(SHOTS / "places-photos.png"))
+            # "Photos" opens Google Images of the place in the chosen browser
+            await card.get_by_role("button", name="Photos", exact=True).click()
+            ph = [await a.get_attribute("href") for a in await card.locator(".webapps a").all()]
+            assert any(h.endswith("www.google.com/search?tbm=isch&q=Bar%20Le%20N%C3%A9on%20Nicosie") for h in ph), ph
+            await card.get_by_role("button", name="Annuler").click()
+            await card.get_by_role("button", name="Google", exact=True).click()
             web = {await a.inner_text(): await a.get_attribute("href") for a in await card.locator(".webapps a").all()}
             q = "www.google.com/search?q=Bar%20Le%20N%C3%A9on%20Nicosie"
             assert web == {"Safari": f"x-safari-https://{q}", "Chrome": f"googlechromes://{q}",
                            "Firefox": "firefox://open-url?url=" + __import__("urllib.parse").parse.quote(f"https://{q}", safe=""), "Par défaut": f"https://{q}"}, web
             await card.locator(".webapps a", has_text="Chrome").evaluate("a => a.addEventListener('click', e => e.preventDefault(), { once: true })")
             await card.locator(".webapps a", has_text="Chrome").click()
-            await card.get_by_role("button", name="Voir sur Google").click()
+            await card.get_by_role("button", name="Google", exact=True).click()
             first = await card.locator(".webapps a").first.inner_text()
             assert first == "Chrome", first  # the browser used last comes first
             await card.get_by_role("button", name="Annuler").click()

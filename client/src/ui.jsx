@@ -62,7 +62,7 @@ export function Confirm({ ask, onClose }) {
       <div className="confirm-box">
         <p>{ask.text}</p>
         <div className="row">
-          <button className="btn ghost" onClick={onClose}>Annuler</button>
+          <button className="btn ghost" onClick={onClose}>{ask.no || 'Annuler'}</button>
           <button className="btn danger" onClick={() => { onClose(); ask.onYes(); }}>{ask.yes}</button>
         </div>
       </div>

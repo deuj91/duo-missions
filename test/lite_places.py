@@ -49,7 +49,7 @@ async def main():
             card = p.locator(".placecard")
             await expect(card).to_contain_text("Bar Le Néon")
             await expect(card).to_contain_text("Rue Ledra, Nicosie")
-            await card.get_by_role("button", name="Voir sur Google").click()
+            await card.get_by_role("button", name="Google", exact=True).click()
             hrefs = [await a.get_attribute("href") for a in await card.locator(".webapps a").all()]
             assert hrefs[0] == "x-safari-https://www.google.com/search?q=Bar%20Le%20N%C3%A9on%20Nicosie", hrefs
             await card.get_by_role("button", name="Annuler").click()

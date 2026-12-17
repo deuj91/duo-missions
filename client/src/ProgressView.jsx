@@ -1,4 +1,4 @@
-import { money, rankOf, statsFor, streaks, ACHIEVEMENTS, COLORS, fmtDate } from './lib.js';
+import { money, rankOf, statsFor, streaks, ACHIEVEMENTS, COLORS, fmtDate, weekStartLocal, weekScore, recapLine } from './lib.js';
 import { Avatar } from './ui.jsx';
 
 function RankCard({ user, earned }) {
@@ -24,7 +24,7 @@ export default function ProgressView({ state, now }) {
   const run = streaks(missions, me.id, now);
   const tiles = [
     ['Missions réussies', s.done],
-    ['Argent gagné', money(bal(me.id).earned)],
+    ['Points gagnés', money(bal(me.id).earned)],
     ['Série en cours', `${run.current} j`],
     ['Meilleure série', `${run.best} j`],
     ['Missions données', s.given],
@@ -32,9 +32,28 @@ export default function ProgressView({ state, now }) {
   ];
   const journal = missions.filter(m => m.status === 'validated').sort((a, b) => (b.validatedAt || '').localeCompare(a.validatedAt || '')).slice(0, 8);
   const nameOf = id => (id === me.id ? me.name : partner.name);
+  const wk = weekStartLocal(now);
+  const week = weekScore(missions, [me.id, partner.id], wk);
+  const last = weekScore(missions, [me.id, partner.id], wk - 7 * 86400_000, wk);
+  const top = Math.max(1, week[me.id], week[partner.id]);
+  const lead = week[me.id] === week[partner.id] ? (week[me.id] ? 'Égalité pour l\'instant' : 'La semaine commence : à vous de jouer !')
+    : `${week[me.id] > week[partner.id] ? 'Tu mènes' : `${partner.name} mène`} · récap dimanche soir`;
   return (
     <div className="view progress-view" tabIndex={0} aria-label="Progression">
       <h2 className="title">Progression</h2>
+      <section className="panel weekly" aria-label="Score de la semaine">
+        <div className="panel-head"><h3>Cette semaine</h3><small className="muted">missions faites pour l'autre</small></div>
+        {[me, partner].map(u => (
+          <div key={u.id} className="wrow" style={{ '--c': COLORS[u.slot] }}>
+            <Avatar user={u} size={34} />
+            <span className="wname">{u.id === me.id ? 'Toi' : u.name}</span>
+            <span className="wbar"><i style={{ width: `${(week[u.id] / top) * 100}%` }} /></span>
+            <b className="wn" data-testid={u.id === me.id ? 'week-me' : 'week-partner'}>{week[u.id]}</b>
+          </div>
+        ))}
+        <p className="muted small">{lead}</p>
+        <p className="small lastweek">Semaine dernière : {recapLine(me, partner, last)}</p>
+      </section>
       <div className="ranks">
         <RankCard user={me} earned={bal(me.id).earned} />
         <RankCard user={partner} earned={bal(partner.id).earned} />
