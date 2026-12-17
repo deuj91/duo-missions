@@ -573,3 +573,7 @@ button.f-mood { cursor: pointer; }
 @keyframes swin-r { from { transform: translate3d(38%, 0, 0); filter: blur(7px); opacity: .4; } }
 @keyframes swin-l { from { transform: translate3d(-38%, 0, 0); filter: blur(7px); opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .view.swipe-in-r, .view.swipe-in-l { animation: none; } }
+
+.moodcard .mood-row { display: flex; align-items: baseline; gap: 12px; margin: 8px 0 0; }
+.mood-who { font-weight: 800; min-width: 70px; }
+.mood-val { font-weight: 600; overflow-wrap: anywhere; }

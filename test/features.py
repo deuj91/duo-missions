@@ -78,6 +78,14 @@ async def main():
             await toast(moi, "Humeur de Léa (test) aujourd'hui")
             await tab(moi, "duo")
             await expect(moi.get_by_test_id("their-mood")).to_contain_text("je suis débordée au boulot")
+            await expect(moi.get_by_test_id("mood-partner")).to_contain_text("je suis débordée au boulot")
+            await expect(moi.get_by_test_id("mood-me")).to_contain_text("Pas encore donné")
+            # the "Mood" card brings the question back
+            await moi.locator(".moodcard").get_by_role("button", name="Donner mon mood").click()
+            await moi.locator(".moodbar").get_by_role("radio", name=re.compile("En forme")).click()
+            await moi.locator(".moodbar").get_by_role("button", name="Juste partager mon humeur").click()
+            await expect(moi.get_by_test_id("mood-me")).to_contain_text("En forme")
+            await expect(moi.locator(".moodcard")).to_contain_text("Changer mon mood")
             await moi.locator(".view.duo").screenshot(path=str(SHOTS / "f0-duo-humeur.png"))
 
             step("Mission dictée à la voix, répétée chaque semaine, réussie dès l'arrivée")
