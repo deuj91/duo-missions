@@ -124,6 +124,25 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         {walletTodo > 0 && <span className="todo-money">{walletTodo} transfert{walletTodo > 1 ? 's' : ''} à traiter ›</span>}
       </button>
 
+      <div className="panel card moodcard" aria-label="Mood">
+        <div className="panel-head">
+          <h3>Mood</h3>
+          <button className="link" onClick={() => { window.dispatchEvent(new Event('dm-mood')); document.querySelector('.moodbar')?.scrollIntoView?.({ block: 'nearest' }); }}>
+            {state.moods?.[me.id]?.day === dayKey() ? 'Changer mon mood' : 'Donner mon mood'}
+          </button>
+        </div>
+        {[me, partner].map(u => {
+          const md = state.moods?.[u.id];
+          const today = md && md.day === dayKey();
+          return (
+            <p key={u.id} className="mood-row" data-testid={u.id === me.id ? 'mood-me' : 'mood-partner'}>
+              <span className="mood-who" style={{ color: COLORS[u.slot] }}>{u.id === me.id ? 'Toi' : u.name}</span>
+              <span className="mood-val">{today ? `${MOODS[md.mood]?.emoji} ${md.mood === 'other' ? `« ${md.note} »` : MOODS[md.mood]?.label}` : 'Pas encore donné aujourd\'hui'}</span>
+            </p>
+          );
+        })}
+      </div>
+
       <div className="panel card goalcard">
         <div className="panel-head">
           <h3>Objectif du duo</h3>
@@ -144,25 +163,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
           <div className="bar big"><i style={{ width: `${pct}%` }} /></div>
           <p className="muted small">{pct >= 100 ? 'Objectif atteint, bravo à vous deux !' : `Encore ${money(couple.goalTarget - together)} à gagner ensemble.`}</p>
         </>) : <p className="muted small">Un rêve à deux (un voyage, un resto…) : chaque mission réussie vous en rapproche.</p>}
-      </div>
-
-      <div className="panel card moodcard" aria-label="Mood">
-        <div className="panel-head">
-          <h3>Mood</h3>
-          <button className="link" onClick={() => { window.dispatchEvent(new Event('dm-mood')); document.querySelector('.moodbar')?.scrollIntoView?.({ block: 'nearest' }); }}>
-            {state.moods?.[me.id]?.day === dayKey() ? 'Changer mon mood' : 'Donner mon mood'}
-          </button>
-        </div>
-        {[me, partner].map(u => {
-          const md = state.moods?.[u.id];
-          const today = md && md.day === dayKey();
-          return (
-            <p key={u.id} className="mood-row" data-testid={u.id === me.id ? 'mood-me' : 'mood-partner'}>
-              <span className="mood-who" style={{ color: COLORS[u.slot] }}>{u.id === me.id ? 'Toi' : u.name}</span>
-              <span className="mood-val">{today ? `${MOODS[md.mood]?.emoji} ${md.mood === 'other' ? `« ${md.note} »` : MOODS[md.mood]?.label}` : 'Pas encore donné aujourd\'hui'}</span>
-            </p>
-          );
-        })}
       </div>
 
       <Fold id="shop" title="Boutique" summary={`${state.rewards.filter(r => r.offeredBy === partner.id).length} récompense${state.rewards.filter(r => r.offeredBy === partner.id).length > 1 ? 's' : ''} · ${money(bal(me.id).balance)}`}>
