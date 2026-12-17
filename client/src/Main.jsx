@@ -22,6 +22,7 @@ import Wallet, { myTodo } from './Wallet.jsx';
 import PlaceCard from './PlaceCard.jsx';
 import MoodBanner from './MoodBanner.jsx';
 import { useSwipeTabs } from './swipe.js';
+import MapSearch from './MapSearch.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
@@ -72,6 +73,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [busy, setBusy] = useState(false);
   const [photo, setPhoto] = useState(null);
   const [place, setPlace] = useState(null); // a good address tapped on the map
+  const [searching, setSearching] = useState(false); // "je cherche une pharmacie"
   const [showPlaces, setShowPlaces] = useState(() => store.get('dm_places') !== 'off');
   const [view3d, setView3d] = useState(() => store.get('dm_view') !== '2d');
   const walletTodo = myTodo(state.wallet, me, partner);
@@ -342,7 +344,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
           />
           </Suspense>
           </MapBoundary>
-          {!picking && (
+          {searching && !picking && (
+            <MapSearch near={geo.pos} picked={place?.id} onClose={() => { setSearching(false); if (place?.gid) setPlace(null); }}
+              onPick={p => { setSelected(null); setFollow(false); setPlace(p); setFocus({ lat: p.lat, lng: p.lng, zoom: 16.5, k: Date.now() }); }} />
+          )}
+          {!picking && !searching && (
             <div className="mapbar">
               <div className="seg">
                 {[['all', 'Tout'], ['me', 'Pour moi'], ['gave', 'Envoyées']].map(([k, l]) => (
@@ -396,6 +402,9 @@ export default function Main({ state: raw, reload, logout, fb }) {
           )}
           {geo.err && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
           <div className="mapctl">
+            <button className={`ctl find${searching ? ' on' : ''}`} aria-pressed={searching} aria-label="Rechercher un lieu autour de moi" onClick={() => { setSearching(v => !v); setSelected(null); }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+            </button>
             {engine === 'gl' && (
               <button className={`ctl v3d${view3d ? ' on' : ''}`} aria-pressed={view3d} aria-label={view3d ? 'Vue 3D (passer en 2D)' : 'Vue 2D (passer en 3D)'}
                 onClick={() => { const v = !view3d; setView3d(v); store.set('dm_view', v ? '3d' : '2d'); }}>{view3d ? '3D' : '2D'}</button>

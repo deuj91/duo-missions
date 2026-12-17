@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { distanceKm, fmtKm, navApps, store, reverseStreetTown, browserApps, api } from './lib.js';
 import { PLACE_TYPES, googleUrl, nearbyPhotos } from './places.js';
+import { openState, weekLines } from '../../shared/hours.js';
 
 // Google photos of the place, through our server (only if the server has a Google key; otherwise not asked again)
 let photosOff = false;
@@ -12,15 +13,15 @@ function usePlacePhotos(place) {
     let live = true;
     const ac = new AbortController();
     // no Google photos: free photos taken right around the place (Wikimedia Commons), clearly labelled as such
-    const fallback = () => nearbyPhotos(place, ac.signal)
-      .then(ph => { if (live) setData({ source: 'commons', photos: ph }); })
-      .catch(() => { if (live) setData({ source: 'none', photos: [] }); });
+    const fallback = (hours = null) => nearbyPhotos(place, ac.signal)
+      .then(ph => { if (live) setData({ source: 'commons', photos: ph, hours }); })
+      .catch(() => { if (live) setData({ source: 'none', photos: [], hours }); });
     const k = `${place.name}|${place.lat.toFixed(4)}|${place.lng.toFixed(4)}`;
     if (photosOff || !place.name) fallback();
-    else if (photoCache.has(k)) { const d = photoCache.get(k); if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(); }
+    else if (photoCache.has(k)) { const d = photoCache.get(k); if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(d.hours); }
     else {
       api('GET', `/places/photos?name=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}`)
-        .then(d => { photoCache.set(k, d); if (!live) return; if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(); })
+        .then(d => { photoCache.set(k, d); if (!live) return; if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(d.hours); })
         .catch(e => { if (e.status === 404) photosOff = true; if (live) fallback(); });
     }
     return () => { live = false; ac.abort(); };
@@ -63,7 +64,13 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
   const web = googleUrl(place, where.town);
   const [noPhoto, setNoPhoto] = useState(false);
   useEffect(() => setNoPhoto(false), [place.id]);
-  const line = [where.street, where.town].filter(Boolean).join(', ');
+  const line = [where.street, where.town].filter(Boolean).join(', ') || place.address || '';
+  const hours = place.hours || gp?.hours || null;
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(i); }, []);
+  const open = openState(hours, now);
+  const [week, setWeek] = useState(false);
+  useEffect(() => setWeek(false), [place.id]);
   return (
     <article className="mcard placecard" aria-label={`Adresse : ${title}`} style={{ '--pc': t.color }}>
       <button className="x" onClick={onClose} aria-label="Fermer">×</button>
@@ -74,6 +81,15 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
         <h3>{title}</h3>
       </div>
       <p className="addr"><span className="ptype">{t.label}</span><span>{line || ' '}</span>{km != null && <b className="km">{fmtKm(km)}</b>}</p>
+      {open ? (
+        <div className="hours">
+          <button className={`hnow ${open.open ? (open.soon ? 'soon' : 'open') : 'closed'}`} aria-expanded={week} onClick={() => setWeek(w => !w)} data-testid="hours">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            <span>{open.label}</span><small aria-hidden="true">{week ? '▴' : '▾'}</small>
+          </button>
+          {week && <ul className="hweek">{weekLines(hours, now).map(l => <li key={l.text} className={l.today ? 'today' : ''}>{l.text.replace(/^./, c => c.toUpperCase())}</li>)}</ul>}
+        </div>
+      ) : gp != null && gp.source === 'google' && <p className="hours small muted">Horaires non indiqués sur Google</p>}
       {gp == null ? <div className="gphotos"><div className="gstrip loading" aria-label="Chargement des photos"><span /><span /></div></div>
         : gp.photos.length > 0 && (
         <div className="gphotos" data-source={gp.source}>

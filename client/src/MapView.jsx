@@ -136,7 +136,7 @@ export default function MapView({
   };
   const drawPlace = () => {
     const pl = latest.current.place;
-    map.current?.getSource('place-sel')?.setData({ type: 'FeatureCollection', features: pl ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [pl.lng, pl.lat] }, properties: {} }] : [] });
+    map.current?.getSource('place-sel')?.setData({ type: 'FeatureCollection', features: pl ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [pl.lng, pl.lat] }, properties: { ico: pl.gid && PLACE_TYPES[pl.type] ? `place-${pl.type}` : '' } }] : [] });
   };
   const drawRoute = () => {
     const m = map.current;
@@ -193,6 +193,8 @@ export default function MapView({
           for (const t of Object.keys(PLACE_TYPES)) if (!m.hasImage(`place-${t}`)) m.addImage(`place-${t}`, placeIcon(t), { pixelRatio: 2 });
           m.addSource('place-sel', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
           m.addLayer({ id: 'place-sel', type: 'circle', source: 'place-sel', paint: { 'circle-radius': 21, 'circle-color': 'rgba(255,61,139,.18)', 'circle-stroke-color': '#ff3d8b', 'circle-stroke-width': 3 } });
+          // a place found by the search may have no icon on the map yet: draw its own
+          m.addLayer({ id: 'place-sel-ico', type: 'symbol', source: 'place-sel', filter: ['!=', ['get', 'ico'], ''], layout: { 'icon-image': ['get', 'ico'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
           addPlacesLayer(m, { visible: latest.current.showPlaces });
           el.current.dataset.places = '0';
         } catch (e) { console.warn('adresses indisponibles :', e.message); }

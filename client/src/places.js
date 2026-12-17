@@ -13,6 +13,7 @@ export const PLACE_TYPES = {
   grocery: { label: 'Supermarché', color: '#22a55b', mission: 'courses', title: n => `Faire les courses à ${n}`, path: 'M2.5 4h2.5l2.2 11h11l2-8H6M9 19.5h.01M17 19.5h.01', mode: STROKE },
   pharmacy: { label: 'Pharmacie', color: '#16a34a', mission: 'courses', title: n => `Passer à la ${n}`, path: 'M9.5 3.5h5v6h6v5h-6v6h-5v-6h-6v-5h6z', mode: 'fill' },
   florist: { label: 'Fleuriste', color: '#e11d74', mission: 'romance', title: n => `M'offrir des fleurs de ${n}`, path: 'M12 13v8M12 21c-3 0-5-2-5-4 2.5 0 5 1.5 5 4zM12 3a2.5 2.5 0 0 1 2.4 3.2 2.5 2.5 0 1 1-1.3 4.6 2.5 2.5 0 1 1-2.2 0 2.5 2.5 0 1 1-1.3-4.6A2.5 2.5 0 0 1 12 3z', mode: STROKE },
+  other: { label: 'Lieu', color: '#475569', mission: 'courses', title: n => `Passer à ${n}`, path: 'M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', mode: STROKE },
   cinema: { label: 'Cinéma', color: '#6366f1', mission: 'sortie', title: n => `Une séance au ${n}`, path: 'M3.5 9h17v11h-17zM3.5 9l15.5-4.5.9 3M8 9l2.5-4M13.5 7.5l2.5-3.5', mode: STROKE },
 };
 

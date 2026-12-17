@@ -139,7 +139,7 @@ function payHandle(v, host) {
 /* ======================================================================= */
 export function createApp({ db, secret, staticDir, push = null, demoKey = process.env.DEMO_KEY || '', logger = console,
   placesKey = process.env.GOOGLE_PLACES_KEY || '', fetchImpl = globalThis.fetch,
-  dwellMs = 5 * 60_000, overpassUrl = 'https://overpass-api.de/api/interpreter' }) {
+  dwellMs = 5 * 60_000, overpassUrl = 'https://overpass-api.de/api/interpreter', placesBase = 'https://places.googleapis.com/v1' }) {
   if (!secret) throw new Error('JWT secret required');
   const app = express();
   app.set('trust proxy', 1);
@@ -191,6 +191,22 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   };
   const money = n => `${Number(n)} pt${Math.abs(Number(n)) > 1 ? 's' : ''}`;
   const userRoom = new Map(); // userId -> Set<res> (for pairing before a couple exists)
+
+  /* ---------- presence: "en ligne" while the app is open and in front, else "vu il y a x min" ---------- */
+  const presence = new Map(); // userId -> Map<connId, { active }>
+  const isOnline = uid => [...(presence.get(uid)?.values() || [])].some(c => c.active);
+  const seen = new Map(); // userId -> last time seen (ms), mirrors users.seen_at
+  const setPresence = async (user, connId, active) => {
+    const was = isOnline(user.id);
+    const conns = presence.get(user.id) || new Map();
+    if (active === null) conns.delete(connId); else conns.set(connId, { active });
+    if (conns.size) presence.set(user.id, conns); else presence.delete(user.id);
+    const now = isOnline(user.id);
+    if (now === was) return;
+    seen.set(user.id, Date.now());
+    await db.query('UPDATE users SET seen_at=now() WHERE id=$1', [user.id]).catch(() => {});
+    if (user.couple_id) notify(user.couple_id, { kind: 'presence', by: user.id, online: now, seenAt: new Date().toISOString() });
+  };
 
   /* ---------- auth ---------- */
   const sign = u => jwt.sign({ sub: u.id }, secret, { expiresIn: '90d' });
@@ -249,7 +265,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
-      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal, seen_at FROM users WHERE couple_id=$1', [cid]),
       db.query('SELECT * FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 500', [cid]),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
@@ -266,6 +282,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, sharing: !!m.share_loc,
       location: m.share_loc && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
       pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
+      online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
     } : null);
     const partner = pub(members.find(m => m.id !== user.id));
     const meRow = members.find(m => m.id === user.id);
@@ -849,6 +866,47 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   // The key never leaves the server. Answers are kept 24 h so the same café isn't paid for twice.
   const photoCache = new Map();
   const photoLimit = limiter({ windowMs: 60_000, max: 30 });
+  // Google's opening hours, kept small: the periods (to tell "open now" on the phone, at any time) and the week as text
+  const hoursOf = p => {
+    const h = p?.regularOpeningHours;
+    if (!h?.periods?.length) return null;
+    const pt = x => (x ? { day: x.day, hour: x.hour || 0, minute: x.minute || 0 } : null);
+    return { periods: h.periods.slice(0, 28).map(x => ({ open: pt(x.open), close: pt(x.close) })), week: (h.weekdayDescriptions || []).slice(0, 7), utcOffset: p.utcOffsetMinutes ?? null };
+  };
+  // Google type → the app's icon
+  const TYPE_OF = { bar: 'bar', pub: 'bar', night_club: 'bar', wine_bar: 'bar', cafe: 'cafe', coffee_shop: 'cafe', bakery: 'cafe', restaurant: 'restaurant',
+    fast_food_restaurant: 'fastfood', pizza_restaurant: 'restaurant', ice_cream_shop: 'icecream', clothing_store: 'clothes', shoe_store: 'clothes',
+    supermarket: 'grocery', grocery_store: 'grocery', convenience_store: 'grocery', pharmacy: 'pharmacy', drugstore: 'pharmacy', florist: 'florist', movie_theater: 'cinema' };
+  const typeOf = p => TYPE_OF[p.primaryType] || (p.types || []).map(t => TYPE_OF[t]).find(Boolean) || null;
+
+  /* ---------- "je cherche une pharmacie": nearest places on Google, closest first ---------- */
+  const searchCache = new Map();
+  app.get('/api/places/search', auth, photoLimit, async (req, res) => {
+    if (!placesKey) return res.status(404).json({ error: 'Recherche Google non configurée' });
+    const q = text(req.query.q, 'Recherche', 2, 60);
+    const lat = coord(Number(req.query.lat), 'Latitude', 90), lng = coord(Number(req.query.lng), 'Longitude', 180);
+    const key = `${q.toLowerCase()}|${lat.toFixed(3)}|${lng.toFixed(3)}`;
+    const hit = searchCache.get(key);
+    if (hit && Date.now() - hit.at < 600_000) return res.json(hit.data);
+    const r = await fetchImpl(`${placesBase}/places:searchText`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': placesKey,
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.location,places.shortFormattedAddress,places.primaryType,places.types,places.rating,places.regularOpeningHours,places.utcOffsetMinutes' },
+      body: JSON.stringify({ textQuery: q, maxResultCount: 10, languageCode: 'fr', rankPreference: 'DISTANCE',
+        locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius: 5000 } } }),
+    }).catch(() => null);
+    if (!r || !r.ok) { logger.warn?.(`places search: ${r ? r.status : 'réseau'}`); fail(502, 'Recherche indisponible pour le moment'); }
+    const places = ((await r.json()).places || [])
+      .filter(p => p.location && Number.isFinite(p.location.latitude))
+      .map(p => ({ gid: p.id, name: p.displayName?.text || q, lat: p.location.latitude, lng: p.location.longitude, address: p.shortFormattedAddress || '',
+        type: typeOf(p), rating: p.rating ?? null, hours: hoursOf(p), dist: Math.round(metres(lat, lng, p.location.latitude, p.location.longitude)) }))
+      .sort((a, b) => a.dist - b.dist).slice(0, 8);
+    const data = { places };
+    if (searchCache.size > 300) searchCache.clear();
+    searchCache.set(key, { at: Date.now(), data });
+    res.json(data);
+  });
+
   app.get('/api/places/photos', auth, photoLimit, async (req, res) => {
     if (!placesKey) return res.status(404).json({ error: 'Photos Google non configurées' });
     const name = text(req.query.name, 'Nom', 1, 80);
@@ -856,11 +914,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const key = `${name.toLowerCase()}|${lat.toFixed(4)}|${lng.toFixed(4)}`;
     const hit = photoCache.get(key);
     if (hit && Date.now() - hit.at < 86_400_000) return res.json(hit.data);
-    const G = 'https://places.googleapis.com/v1';
+    const G = placesBase;
     const r = await fetchImpl(`${G}/places:searchText`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': placesKey,
-        'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.photos' },
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.photos,places.regularOpeningHours,places.utcOffsetMinutes' },
       body: JSON.stringify({ textQuery: name, maxResultCount: 1, languageCode: 'fr', locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius: 250 } } }),
     }).catch(() => null);
     if (!r || !r.ok) { logger.warn?.(`places: ${r ? r.status : 'réseau'}`); fail(502, 'Photos indisponibles pour le moment'); }
@@ -873,7 +931,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         const j = m && m.ok ? await m.json() : null;
         if (j?.photoUri?.startsWith('https://')) photos.push({ url: j.photoUri, by: (ph.authorAttributions || []).map(a => a.displayName).filter(Boolean).join(', ') });
       }
-      data = { found: true, name: p.displayName?.text || name, rating: p.rating ?? null, reviews: p.userRatingCount ?? null, mapsUrl: p.googleMapsUri || null, photos };
+      data = { found: true, name: p.displayName?.text || name, rating: p.rating ?? null, reviews: p.userRatingCount ?? null, mapsUrl: p.googleMapsUri || null, photos, hours: hoursOf(p) };
     }
     if (photoCache.size > 500) photoCache.clear();
     photoCache.set(key, { at: Date.now(), data });
@@ -1129,6 +1187,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- live stream ---------- */
+  // the app tells when it goes to the background or comes back (same id as its live connection)
+  app.post('/api/presence', auth, async (req, res) => {
+    const c = String(req.body?.c || '').slice(0, 40);
+    if (!c || typeof req.body?.active !== 'boolean') return res.status(400).json({ error: 'Requête invalide' });
+    if (presence.get(req.user.id)?.has(c)) await setPresence(req.user, c, req.body.active);
+    res.json({ online: isOnline(req.user.id) });
+  });
+
   app.get('/api/stream', auth, (req, res) => {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -1141,8 +1207,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const map = req.user.couple_id ? rooms : userRoom;
     if (!map.has(key)) map.set(key, new Set());
     map.get(key).add(res);
+    const connId = String(req.query.c || '').slice(0, 40) || crypto.randomUUID();
+    setPresence(req.user, connId, req.query.hidden !== '1').catch(() => {});
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
     req.on('close', () => {
+      setPresence(req.user, connId, null).catch(() => {});
       clearInterval(ping);
       const set = map.get(key);
       if (set) { set.delete(res); if (!set.size) map.delete(key); }

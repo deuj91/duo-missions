@@ -464,3 +464,16 @@ export function seasons(missions, ids, now = Date.now(), n = 6) {
   }
   return out;
 }
+
+/* presence: "En ligne" / "Vu il y a 3 min" */
+export function seenLabel(p, now = Date.now()) {
+  if (!p) return '';
+  if (p.online) return 'En ligne';
+  if (!p.seenAt) return '';
+  const s = Math.max(0, (now - new Date(p.seenAt).getTime()) / 1000);
+  if (s < 60) return 'Vu à l\'instant';
+  if (s < 3600) return `Vu il y a ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `Vu il y a ${Math.floor(s / 3600)} h`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? 'Vu hier' : d < 30 ? `Vu il y a ${d} j` : 'Vu il y a longtemps';
+}

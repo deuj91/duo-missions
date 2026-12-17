@@ -191,6 +191,8 @@ CREATE TABLE IF NOT EXISTS place_alerts (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS place_alerts_user ON place_alerts(user_id, created_at);
+-- V10: last time each person had the app open ("vu il y a 3 min")
+ALTER TABLE users ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
     UPDATE missions  SET points = 1;

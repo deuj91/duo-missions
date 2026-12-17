@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store } from './lib.js';
+import { useEffect, useRef, useState } from 'react';
+import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store, seenLabel } from './lib.js';
 import { useAvatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
 import { dayKey } from '../../shared/challenges.js';
@@ -12,6 +12,9 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
   const url = useAvatar(user.avatarId);
   const rank = rankOf(earned);
   const input = useRef(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (mine) return; const t = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(t); }, [mine]);
+  const seen = mine ? '' : seenLabel(user, now);
   return (
     <div className={`portrait fighter ${side}${mine ? ' mine' : ''}`} style={{ '--c': COLORS[user.slot] }}>
       <div className="f-art">
@@ -26,6 +29,7 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
       </div>
       <div className="f-info">
         <div className="pname">{user.name}</div>
+        {(mine || seen) && <div className={`f-seen${mine || user.online ? ' on' : ''}`} data-testid={mine ? 'my-presence' : 'their-presence'}>{mine ? 'En ligne' : seen}</div>}
         <div className="prank"><span>Niv. {rank.level}</span>{rank.title}</div>
         <div className="f-pts">{money(balance)}</div>
         {mood && mood.day === dayKey()

@@ -22,7 +22,7 @@ const db = await openDb();
 const push = await setupPush(db);
 // DWELL_MS / OVERPASS_URL only exist for the browser tests (fake place lookup, short stay)
 const app = createApp({ db, secret, push, staticDir: path.join(root, 'dist'),
-  dwellMs: Number(process.env.DWELL_MS) || undefined, overpassUrl: process.env.OVERPASS_URL || undefined });
+  dwellMs: Number(process.env.DWELL_MS) || undefined, overpassUrl: process.env.OVERPASS_URL || undefined, placesBase: process.env.PLACES_BASE || undefined });
 const server = app.listen(port, () => console.log(`Loove sur http://localhost:${port} (base : ${db.kind})`));
 
 const stop = async () => {

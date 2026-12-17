@@ -8,6 +8,9 @@ import { useFeedback } from './ui.jsx';
 
 const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
 
+// identifies this app's live connection, so going to the background is told apart from another open tab
+const CONN = Math.random().toString(36).slice(2, 12);
+
 export default function App() {
   const [token, setTok] = useState(getToken());
   // the last state seen on this phone is shown at once; fresh data replaces it as soon as the server answers
@@ -112,7 +115,7 @@ export default function App() {
     if (!token || !room) return;
     let es, retry, closed = false;
     const open = () => {
-      es = new EventSource(`/api/stream?token=${encodeURIComponent(token)}`);
+      es = new EventSource(`/api/stream?token=${encodeURIComponent(token)}&c=${CONN}&hidden=${document.visibilityState === 'visible' ? 0 : 1}`);
       es.addEventListener('open', () => reload());
       es.addEventListener('sync', e => {
         let ev = {};
@@ -120,6 +123,10 @@ export default function App() {
         if (ev.kind === 'location') { // live position: patched in place, no full reload
           liveLoc.current = { by: ev.by, location: ev.location };
           setState(st => (st?.partner && ev.by === st.partner.id && ev.location ? { ...st, partner: { ...st.partner, sharing: true, location: ev.location } } : st));
+          return;
+        }
+        if (ev.kind === 'presence') { // "en ligne" / "vu il y a…": patched in place
+          setState(st => (st?.partner && ev.by === st.partner.id ? { ...st, partner: { ...st.partner, online: !!ev.online, seenAt: ev.seenAt || st.partner.seenAt } } : st));
           return;
         }
         if (ev.kind === 'place_alert') { // someone stayed 5 min somewhere: tell the partner, reassure the one who is there
@@ -141,7 +148,12 @@ export default function App() {
       };
     };
     open();
-    const vis = () => { if (document.visibilityState === 'visible') reload(); };
+    const vis = () => {
+      const active = document.visibilityState === 'visible';
+      // tell the partner at once that the app went to the background or came back
+      fetch('/api/presence', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ c: CONN, active }) }).catch(() => {});
+      if (active) reload();
+    };
     document.addEventListener('visibilitychange', vis);
     window.addEventListener('online', reload);
     return () => {

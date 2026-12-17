@@ -244,7 +244,7 @@ async def main():
             await lucas.locator(".opts label", has_text="Choisir…").click()
             await expect(lucas.locator("input[type=datetime-local]")).to_be_visible()
             await lucas.fill("input[type=search]", "pressing hudson")
-            await lucas.get_by_role("button", name="Chercher").click()
+            await lucas.get_by_role("button", name="Chercher", exact=True).click()
             await lucas.locator(".result", has_text="Pressing Hudson").click()
             await expect(lucas.locator(".place.set")).to_contain_text("Rue Hudson")
             await lucas.get_by_role("button", name=re.compile("Envoyer la mission")).click()

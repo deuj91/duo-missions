@@ -399,7 +399,15 @@ test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la cl�
     if (url.endsWith('/places:searchText')) {
       const q = JSON.parse(opts.body);
       if (q.textQuery === 'Inconnu') return json({});
+      if (q.textQuery === 'pharmacie') {
+        assert.equal(q.rankPreference, 'DISTANCE');
+        const P = (id, name, lat, lng, extra = {}) => ({ id, displayName: { text: name }, location: { latitude: lat, longitude: lng }, primaryType: 'pharmacy', shortFormattedAddress: `${name}, Nicosie`, ...extra });
+        return json({ places: [P('far', 'Pharmacie Loin', 35.19, 33.38), P('near', 'Pharmacie du Centre', 35.1737, 33.3656, { utcOffsetMinutes: 120,
+          regularOpeningHours: { periods: [{ open: { day: 1, hour: 8, minute: 0 }, close: { day: 1, hour: 20, minute: 0 } }], weekdayDescriptions: ['lundi: 08:00–20:00', 'mardi: Fermé', 'mercredi: Fermé', 'jeudi: Fermé', 'vendredi: Fermé', 'samedi: Fermé', 'dimanche: Fermé'] } }),
+        { id: 'nopos', displayName: { text: 'Sans position' } }] });
+      }
       return json({ places: [{ id: 'p1', displayName: { text: 'Bar Le Néon' }, rating: 4.6, userRatingCount: 128, googleMapsUri: 'https://maps.google.com/?cid=1',
+        utcOffsetMinutes: 120, regularOpeningHours: { periods: [{ open: { day: 5, hour: 18 }, close: { day: 6, hour: 2 } }], weekdayDescriptions: ['vendredi: 18:00–02:00'] },
         photos: [{ name: 'places/p1/photos/a', authorAttributions: [{ displayName: 'Nikos' }] }, { name: 'places/p1/photos/b', authorAttributions: [] }] }] });
     }
     if (url.includes('/media?')) return json({ photoUri: `https://lh3.googleusercontent.com/${url.includes('/a/') ? 'a' : 'b'}` });
@@ -412,7 +420,9 @@ test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la cl�
     let x = await get('/api/places/photos?name=Bar%20Le%20N%C3%A9on&lat=35.1735&lng=33.3655');
     assert.equal(x.status, 200);
     assert.deepEqual(x.body, { found: true, name: 'Bar Le Néon', rating: 4.6, reviews: 128, mapsUrl: 'https://maps.google.com/?cid=1',
-      photos: [{ url: 'https://lh3.googleusercontent.com/a', by: 'Nikos' }, { url: 'https://lh3.googleusercontent.com/b', by: '' }] });
+      photos: [{ url: 'https://lh3.googleusercontent.com/a', by: 'Nikos' }, { url: 'https://lh3.googleusercontent.com/b', by: '' }],
+      hours: { periods: [{ open: { day: 5, hour: 18, minute: 0 }, close: { day: 6, hour: 2, minute: 0 } }], week: ['vendredi: 18:00–02:00'], utcOffset: 120 } });
+    assert.match(calls[0].opts.headers['X-Goog-FieldMask'], /regularOpeningHours/);
     assert.ok(!JSON.stringify(x.body).includes('CLE-SECRETE'));
     assert.equal(calls[0].opts.headers['X-Goog-Api-Key'], 'CLE-SECRETE');
     const n = calls.length;
@@ -422,6 +432,19 @@ test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la cl�
     assert.deepEqual(x.body, { found: false, photos: [] });
     assert.equal((await get('/api/places/photos?name=&lat=35&lng=33')).status, 400);
     assert.equal((await get('/api/places/photos?name=Bar&lat=999&lng=33')).status, 400);
+    // search: the nearest first, with distance, icon and hours; places without a position are dropped
+    x = await get('/api/places/search?q=pharmacie&lat=35.1735&lng=33.3655');
+    assert.equal(x.status, 200);
+    assert.deepEqual(x.body.places.map(p => p.gid), ['near', 'far']);
+    const near = x.body.places[0];
+    assert.equal(near.type, 'pharmacy'); assert.ok(near.dist > 0 && near.dist < 60, String(near.dist)); assert.equal(near.address, 'Pharmacie du Centre, Nicosie');
+    assert.equal(near.hours.week.length, 7); assert.equal(near.hours.utcOffset, 120);
+    assert.equal(x.body.places[1].hours, null);
+    const m = calls.length;
+    await get('/api/places/search?q=Pharmacie&lat=35.1735&lng=33.3655');
+    assert.equal(calls.length, m, 'même recherche au même endroit : servie depuis le cache');
+    assert.equal((await get('/api/places/search?q=p&lat=35&lng=33')).status, 400);
+    assert.equal((await get('/api/places/search?q=pharmacie&lat=35')).status, 400);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });
 
@@ -710,6 +733,36 @@ test('position en direct : seulement si on la partage, et seulement au partenair
   assert.equal(after.location, null);
   assert.equal(after.sharing, false);
   assert.equal((await call('PATCH', '/api/me', { name: 'Léa' }, lea)).status, 200, 'le prénom seul se modifie toujours');
+});
+
+test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  assert.equal((await state(lucas)).partner.online, false);
+  // Lucas listens; Léa opens the app
+  const cl = new AbortController();
+  const rl = await fetch(`${base}/api/stream?token=${lucas}&c=lucas1`, { signal: cl.signal });
+  const reader = rl.body.getReader(); let buf = '';
+  const until = async re => { const t0 = Date.now(); while (!re.test(buf) && Date.now() - t0 < 3000) { const r = await Promise.race([reader.read(), wait(3000).then(() => ({ done: true }))]); if (r.done) break; buf += new TextDecoder().decode(r.value); } return re.test(buf); };
+  const ca = new AbortController();
+  const ra = await fetch(`${base}/api/stream?token=${lea}&c=lea1`, { signal: ca.signal });
+  const keep = ra.body.getReader(); keep.read().catch(() => {}); // held open, like a phone
+  assert.ok(await until(/"kind":"presence"[^\n]*"online":true/), buf);
+  assert.equal((await state(lucas)).partner.online, true);
+  // background → offline, with the time; a stranger's id changes nothing
+  assert.equal((await call('POST', '/api/presence', { c: 'lea1', active: 'non' }, lea)).status, 400);
+  assert.equal((await call('POST', '/api/presence', { c: 'autre', active: false }, lea)).body.online, true);
+  buf = '';
+  assert.equal((await call('POST', '/api/presence', { c: 'lea1', active: false }, lea)).body.online, false);
+  assert.ok(await until(/"online":false/), buf);
+  let p = (await state(lucas)).partner;
+  assert.equal(p.online, false); assert.ok(Date.now() - Date.parse(p.seenAt) < 5000);
+  // back in front, then the app is closed
+  await call('POST', '/api/presence', { c: 'lea1', active: true }, lea);
+  assert.equal((await state(lucas)).partner.online, true);
+  ca.abort(); await wait(200);
+  p = (await state(lucas)).partner;
+  assert.equal(p.online, false); assert.ok(p.seenAt);
+  cl.abort();
 });
 
 test('synchronisation en direct (SSE)', async () => {

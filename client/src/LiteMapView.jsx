@@ -131,7 +131,13 @@ export default function MapView({
     const m = map.current;
     if (!m) return;
     layers.current.sel?.remove(); layers.current.sel = null;
-    if (place) layers.current.sel = L.circleMarker([place.lat, place.lng], { radius: 20, color: '#ff3d8b', weight: 3, fillColor: '#ff3d8b', fillOpacity: 0.15, pane: 'places', interactive: false }).addTo(m);
+    if (place) {
+      const g = L.layerGroup().addTo(m);
+      L.circleMarker([place.lat, place.lng], { radius: 20, color: '#ff3d8b', weight: 3, fillColor: '#ff3d8b', fillOpacity: 0.15, pane: 'places', interactive: false }).addTo(g);
+      // a place found by the search may have no icon on the map yet
+      if (place.gid && PLACE_TYPES[place.type]) L.marker([place.lat, place.lng], { icon: L.icon({ iconUrl: placeIconUrl(place.type), iconSize: [30, 30], iconAnchor: [15, 15], className: 'lplace' }), pane: 'places', interactive: false }).addTo(g);
+      layers.current.sel = g;
+    }
   }, [place]);
 
   /* day / night style, on the tile source the server chose */
