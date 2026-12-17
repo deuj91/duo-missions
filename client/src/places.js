@@ -158,3 +158,29 @@ export async function fetchPlaces([s, w, n, e], signal) {
   seen.set(key, out);
   return out;
 }
+
+/* ---------- free photos around a place (Wikimedia Commons, no key): used when Google photos aren't set up ---------- */
+const commonsCache = new Map();
+const stripTags = h => String(h || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+/** Up to 6 photos taken within ~120 m of the place: { url, by, license, page }. */
+export async function nearbyPhotos({ lat, lng }, signal) {
+  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  if (commonsCache.has(key)) return commonsCache.get(key);
+  const u = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch'
+    + `&ggscoord=${lat}%7C${lng}&ggsradius=120&ggslimit=20&ggsnamespace=6&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=640`;
+  const r = await fetch(u, { signal });
+  if (!r.ok) throw new Error(`Commons ${r.status}`);
+  const pages = Object.values((await r.json()).query?.pages || {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const out = [];
+  for (const p of pages) {
+    const ii = p.imageinfo?.[0];
+    if (!ii || !/^image\/(jpeg|png|webp)$/.test(ii.mime) || !ii.thumburl?.startsWith('https://upload.wikimedia.org/')) continue;
+    if (/\b(map|carte|plan|logo|diagram|flag|coat of arms)\b/i.test(p.title)) continue;
+    const md = ii.extmetadata || {};
+    out.push({ url: ii.thumburl, by: stripTags(md.Artist?.value).slice(0, 60), license: stripTags(md.LicenseShortName?.value), page: ii.descriptionurl });
+    if (out.length >= 6) break;
+  }
+  if (commonsCache.size > 200) commonsCache.clear();
+  commonsCache.set(key, out);
+  return out;
+}

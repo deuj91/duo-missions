@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { distanceKm, fmtKm, navApps, store, reverseStreetTown, browserApps, api } from './lib.js';
-import { PLACE_TYPES, googleUrl, googleImagesUrl } from './places.js';
+import { PLACE_TYPES, googleUrl, googleImagesUrl, nearbyPhotos } from './places.js';
 
 // Google photos of the place, through our server (only if the server has a Google key; otherwise not asked again)
 let photosOff = false;
@@ -9,14 +9,21 @@ function usePlacePhotos(place) {
   const [data, setData] = useState(null);
   useEffect(() => {
     setData(null);
-    if (photosOff || !place.name) return;
-    const k = `${place.name}|${place.lat.toFixed(4)}|${place.lng.toFixed(4)}`;
-    if (photoCache.has(k)) { setData(photoCache.get(k)); return; }
     let live = true;
-    api('GET', `/places/photos?name=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}`)
-      .then(d => { photoCache.set(k, d); if (live) setData(d); })
-      .catch(e => { if (e.status === 404) photosOff = true; });
-    return () => { live = false; };
+    const ac = new AbortController();
+    // no Google photos: free photos taken right around the place (Wikimedia Commons), clearly labelled as such
+    const fallback = () => nearbyPhotos(place, ac.signal)
+      .then(ph => { if (live) setData({ source: 'commons', photos: ph }); })
+      .catch(() => { if (live) setData({ source: 'none', photos: [] }); });
+    const k = `${place.name}|${place.lat.toFixed(4)}|${place.lng.toFixed(4)}`;
+    if (photosOff || !place.name) fallback();
+    else if (photoCache.has(k)) { const d = photoCache.get(k); if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(); }
+    else {
+      api('GET', `/places/photos?name=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}`)
+        .then(d => { photoCache.set(k, d); if (!live) return; if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(); })
+        .catch(e => { if (e.status === 404) photosOff = true; if (live) fallback(); });
+    }
+    return () => { live = false; ac.abort(); };
   }, [place.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return data;
 }
@@ -26,6 +33,8 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission })
   const t = PLACE_TYPES[place.type] || PLACE_TYPES.restaurant;
   const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos'
   const gp = usePlacePhotos(place);
+  const [zoom, setZoom] = useState(null);
+  useEffect(() => setZoom(null), [place.id]);
   const [where, setWhere] = useState({ street: '', town: '' });
   useEffect(() => {
     setStep(null); setWhere({ street: '', town: '' });
@@ -47,17 +56,34 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission })
         <h3>{title}</h3>
       </div>
       <p className="addr"><span className="ptype">{t.label}</span><span>{line || ' '}</span>{km != null && <b className="km">{fmtKm(km)}</b>}</p>
-      {gp?.found && (gp.photos.length > 0 || gp.rating != null) && (
-        <div className="gphotos">
-          {gp.photos.length > 0 && (
-            <div className="gstrip" aria-label={`Photos de ${title}`}>
-              {gp.photos.map((ph, i) => <img key={ph.url} src={ph.url} alt={`${title}, photo ${i + 1}`} loading="lazy" referrerPolicy="no-referrer" />)}
-            </div>
-          )}
+      {gp == null ? <div className="gphotos"><div className="gstrip loading" aria-label="Chargement des photos"><span /><span /></div></div>
+        : gp.photos.length > 0 && (
+        <div className="gphotos" data-source={gp.source}>
+          <div className="gstrip" aria-label={gp.source === 'google' ? `Photos de ${title}` : `Photos prises autour de ${title}`}>
+            {gp.photos.map((ph, i) => (
+              <button key={ph.url} className="gph" onClick={() => setZoom(i)} aria-label={`Agrandir la photo ${i + 1}`}>
+                <img src={ph.url} alt={`${title}, photo ${i + 1}`} loading="lazy" referrerPolicy="no-referrer" onError={e => { e.currentTarget.parentElement.hidden = true; }} />
+              </button>
+            ))}
+          </div>
           <p className="gmeta">
-            {gp.rating != null && <span className="grate">★ {String(gp.rating).replace('.', ',')}{gp.reviews ? <small> ({gp.reviews} avis)</small> : null}</span>}
-            <small className="muted">Google{gp.photos.some(p => p.by) ? ` · Photos : ${[...new Set(gp.photos.map(p => p.by).filter(Boolean))].join(', ')}` : ''}</small>
+            {gp.source === 'google' && gp.rating != null && <span className="grate">★ {String(gp.rating).replace('.', ',')}{gp.reviews ? <small> ({gp.reviews} avis)</small> : null}</span>}
+            <small className="muted">{gp.source === 'google'
+              ? `Google${gp.photos.some(p => p.by) ? ` · Photos : ${[...new Set(gp.photos.map(p => p.by).filter(Boolean))].join(', ')}` : ''}`
+              : 'Photos prises autour du lieu · Wikimedia Commons'}</small>
           </p>
+        </div>
+      )}
+      {zoom != null && gp?.photos[zoom] && (
+        <div className="gzoom" role="dialog" aria-modal="true" aria-label="Photo" onClick={() => setZoom(null)}>
+          <img src={gp.photos[zoom].url.replace(/\/(\d+)px-/, '/1280px-')} alt={`${title}, photo ${zoom + 1}`} referrerPolicy="no-referrer"
+            onError={e => { if (!e.currentTarget.dataset.small) { e.currentTarget.dataset.small = '1'; e.currentTarget.src = gp.photos[zoom].url; } }} />
+          <p>{[gp.photos[zoom].by, gp.photos[zoom].license].filter(Boolean).join(' · ')}{gp.source === 'commons' ? ' · Wikimedia Commons' : ' · Google'}</p>
+          <div className="gzoom-nav">
+            <button className="btn ghost sm" disabled={zoom === 0} onClick={e => { e.stopPropagation(); setZoom(zoom - 1); }} aria-label="Photo précédente">‹</button>
+            <button className="btn sm" onClick={() => setZoom(null)}>Fermer</button>
+            <button className="btn ghost sm" disabled={zoom >= gp.photos.length - 1} onClick={e => { e.stopPropagation(); setZoom(zoom + 1); }} aria-label="Photo suivante">›</button>
+          </div>
         </div>
       )}
       {step === 'nav' ? (

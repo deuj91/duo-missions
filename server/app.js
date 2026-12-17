@@ -144,9 +144,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com", // the simple fallback map
+      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org", // the simple fallback map
       "media-src 'self' blob:",
-      "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de",
+      "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org",
       "manifest-src 'self'",
       "worker-src 'self' blob:",
       "child-src 'self' blob:",

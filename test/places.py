@@ -32,8 +32,19 @@ async def main():
             await mock_ofm(ctx)
             # Google photos of a place, as the server answers when a Google key is configured
             jpg = (Path(__file__).resolve().parent / "fixtures" / "proof.jpg").read_bytes()
-            await ctx.route(re.compile(r"/api/places/photos\?"), lambda r: r.fulfill(json={"found": True, "name": "Bar Le Néon", "rating": 4.6, "reviews": 128,
-                "mapsUrl": "https://maps.google.com/?cid=1", "photos": [{"url": "https://lh3.googleusercontent.com/p/a", "by": "Nikos"}, {"url": "https://lh3.googleusercontent.com/p/b", "by": ""}]}))
+            async def gphotos(r):
+                if "Zara" in r.request.url:  # no Google result for this one → free photos around it
+                    return await r.fulfill(json={"found": False, "photos": []})
+                await r.fulfill(json={"found": True, "name": "Bar Le Néon", "rating": 4.6, "reviews": 128,
+                    "mapsUrl": "https://maps.google.com/?cid=1", "photos": [{"url": "https://lh3.googleusercontent.com/p/a", "by": "Nikos"}, {"url": "https://lh3.googleusercontent.com/p/b", "by": ""}]})
+            await ctx.route(re.compile(r"/api/places/photos\?"), gphotos)
+            commons = {"query": {"pages": {
+                "1": {"index": 2, "title": "File:Ledra street shop.jpg", "imageinfo": [{"mime": "image/jpeg", "thumburl": "https://upload.wikimedia.org/w/thumb/a/640px-Ledra.jpg", "descriptionurl": "https://commons.wikimedia.org/wiki/File:Ledra.jpg", "extmetadata": {"Artist": {"value": "<a href='x'>Eleni</a>"}, "LicenseShortName": {"value": "CC BY-SA 4.0"}}}]},
+                "2": {"index": 1, "title": "File:Nicosia old town.jpg", "imageinfo": [{"mime": "image/jpeg", "thumburl": "https://upload.wikimedia.org/w/thumb/b/640px-Old.jpg", "descriptionurl": "https://commons.wikimedia.org/wiki/File:Old.jpg", "extmetadata": {}}]},
+                "3": {"index": 3, "title": "File:Nicosia map.png", "imageinfo": [{"mime": "image/png", "thumburl": "https://upload.wikimedia.org/w/thumb/c/640px-Map.png", "extmetadata": {}}]},
+                "4": {"index": 4, "title": "File:Plan.svg", "imageinfo": [{"mime": "image/svg+xml", "thumburl": "https://upload.wikimedia.org/w/thumb/d/640px-Plan.svg.png", "extmetadata": {}}]}}}}
+            await ctx.route(re.compile(r"commons\.wikimedia\.org/w/api\.php"), lambda r: r.fulfill(json=commons, headers={"access-control-allow-origin": "*"}))
+            await ctx.route(re.compile(r"upload\.wikimedia\.org"), lambda r: r.fulfill(body=jpg, content_type="image/jpeg"))
             await ctx.route(re.compile(r"lh3\.googleusercontent\.com"), lambda r: r.fulfill(body=jpg, content_type="image/jpeg"))
             await ctx.route(re.compile(r"nominatim"), lambda r: r.fulfill(json={"display_name": "Rue Ledra, Nicosie", "address": {"road": "Rue Ledra", "city": "Nicosie"}}))
             p = await ctx.new_page()
@@ -91,6 +102,15 @@ async def main():
             assert ok_imgs, "photos Google non affichées (sécurité de la page ?)"
             await p.screenshot(path=str(SHOTS / "places-photos.png"))
             # "Photos" opens Google Images of the place in the chosen browser
+            # tap a photo: full screen, next / previous, close
+            await card.locator(".gph").first.click()
+            z = p.locator(".gzoom")
+            await expect(z).to_be_visible()
+            await expect(z).to_contain_text("Google")
+            await z.get_by_role("button", name="Photo suivante").click()
+            await expect(z.get_by_role("button", name="Photo suivante")).to_be_disabled()
+            await z.get_by_role("button", name="Fermer").click()
+            await expect(z).to_have_count(0)
             await card.get_by_role("button", name="Photos", exact=True).click()
             ph = [await a.get_attribute("href") for a in await card.locator(".webapps a").all()]
             assert any(h.endswith("www.google.com/search?tbm=isch&q=Bar%20Le%20N%C3%A9on%20Nicosie") for h in ph), ph
@@ -124,6 +144,24 @@ async def main():
             await expect(card).to_have_count(0)
             await p.mouse.click(pt["x"], pt["y"])
             await expect(card).to_be_visible()
+
+            # a place with no Google photos: free photos taken around it, labelled as such (maps, plans and SVG left out)
+            zpt = await p.evaluate("(() => { const m = document.querySelector('.mapview .map')._map; const r = m.getContainer().getBoundingClientRect(); const q = m.project([33.3640,35.1695]); return {x: r.left + q.x, y: r.top + q.y}; })()")
+            await p.mouse.click(zpt["x"], zpt["y"])
+            await expect(card).to_contain_text("Zara Ledra")
+            await expect(card.locator(".gphotos")).to_have_attribute("data-source", "commons")
+            await expect(card.locator(".gstrip img")).to_have_count(2)
+            assert (await card.locator(".gstrip img").first.get_attribute("src")).endswith("640px-Old.jpg")
+            await expect(card.locator(".gmeta")).to_contain_text("Photos prises autour du lieu")
+            await card.locator(".gph").first.click()
+            await expect(p.locator(".gzoom img")).to_have_attribute("src", re.compile(r"1280px-Old\.jpg$"))
+            await p.locator(".gzoom").get_by_role("button", name="Photo suivante").click()
+            await expect(p.locator(".gzoom")).to_contain_text("Eleni · CC BY-SA 4.0 · Wikimedia Commons")
+            await p.locator(".gzoom").get_by_role("button", name="Fermer").click()
+            print("photos dans l'app : Google si configuré, sinon photos prises autour du lieu ; plein écran")
+            await card.locator(".x").click()
+            await p.mouse.click(pt["x"], pt["y"])
+            await expect(card).to_contain_text("Bar Le Néon")
 
             # make it a mission
             await card.get_by_role("button", name=re.compile("Mission ici")).click()
