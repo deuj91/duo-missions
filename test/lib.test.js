@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { money, rankOf, complicity, streaks, statsFor, dueLabel, duePresets, distanceKm, fmtKm, weekStartLocal, weekScore, recapLine, meMarkerHtml, periodsWon, seasons } from '../client/src/lib.js';
 import { challengeFor, CHALLENGES } from '../shared/challenges.js';
-import { stylizePixels } from '../client/src/gtaStyle.js';
 
 const H = 3600_000, D = 24 * H;
 const at = (y, mo, d, h = 12) => new Date(y, mo, d, h).toISOString();
@@ -134,18 +133,4 @@ test('défi du jour : stable par couple et par jour, varié', () => {
   const days = Array.from({ length: 30 }, (_, i) => challengeFor('c1', `2026-12-${String(i + 1).padStart(2, '0')}`).title);
   assert.ok(new Set(days).size >= 12, 'au moins 12 défis différents sur un mois');
   for (const [t, c] of CHALLENGES) { assert.ok(t.length <= 60, t); assert.ok(['cafe', 'courses', 'maison', 'pressing', 'romance', 'sport', 'sortie', 'surprise'].includes(c), c); }
-});
-
-test('portrait style jeu : même taille, opaque, déterministe, vraiment transformé, rapide', () => {
-  const w = 120, h = 160, px = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; px[i] = x * 2; px[i + 1] = y; px[i + 2] = (x * y) % 255; px[i + 3] = 255; }
-  const t = performance.now();
-  const a = stylizePixels(px, w, h), b = stylizePixels(px, w, h);
-  assert.ok(performance.now() - t < 1500);
-  assert.equal(a.length, px.length);
-  assert.deepEqual(a, b);
-  let diff = 0, opaque = true;
-  for (let i = 0; i < a.length; i += 4) { diff += Math.abs(a[i] - px[i]); if (a[i + 3] !== 255) opaque = false; }
-  assert.ok(opaque);
-  assert.ok(diff / (w * h) > 8, 'image transformée');
 });

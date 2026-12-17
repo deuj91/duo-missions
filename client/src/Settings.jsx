@@ -4,7 +4,6 @@ import { Avatar } from './ui.jsx';
 
 export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, showPlaces = true, onPlaces }) {
   const [name, setName] = useState(me.name);
-  const [gta, setGta] = useState(() => store.get('dm_gta') === 'on');
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
   const payChanged = rev.trim() !== (me.pay?.revolut || '') || pp.trim() !== (me.pay?.paypal || '');
@@ -67,10 +66,6 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
       </div>
       <div className="setting">
         <span><b>Position de {partner.name}</b><small>{partner.sharing ? (partner.location ? 'Visible sur ta carte' : 'Partagée, en attente de son téléphone') : `${partner.name} ne la partage pas`}</small></span>
-      </div>
-      <div className="setting">
-        <span><b>Portraits style jeu vidéo</b><small>Vos photos de profil transformées en illustration, façon personnage de jeu. La photo d'origine n'est pas modifiée.</small></span>
-        <button className={`btn sm${gta ? ' ghost' : ''}`} aria-pressed={gta} onClick={() => { const v = !gta; store.set('dm_gta', v ? 'on' : 'off'); setGta(v); window.dispatchEvent(new Event('dm-gta')); }}>{gta ? 'Désactiver' : 'Activer'}</button>
       </div>
       <div className="setting">
         <span><b>Bonnes adresses sur la carte</b><small>Bars, cafés, restos, boutiques autour de toi. Touche une icône pour y créer une mission.</small></span>

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { loadImage, initial, COLORS, store } from './lib.js';
-import { gtaPortrait } from './gtaStyle.js';
+import { loadImage, initial, COLORS } from './lib.js';
 
 export function Sheet({ open, onClose, title, children, label }) {
   const ref = useRef(null);
@@ -90,22 +89,8 @@ export function useImage(id) {
   return url;
 }
 
-/** A profile photo, in "game art" style unless that is switched off in the settings (original shown while it's drawn). */
-export const gtaOn = () => store.get('dm_gta') === 'on'; // off by default: the photo filter isn't up to real game art
-export function useAvatar(id) {
-  const raw = useImage(id);
-  const [art, setArt] = useState(null);
-  const [on, setOn] = useState(gtaOn);
-  useEffect(() => { const f = () => setOn(gtaOn()); window.addEventListener('dm-gta', f); return () => window.removeEventListener('dm-gta', f); }, []);
-  useEffect(() => {
-    setArt(null);
-    if (!raw || !on) return;
-    let live = true;
-    gtaPortrait(raw).then(u => { if (live) setArt(u); }, () => {});
-    return () => { live = false; };
-  }, [raw, on]);
-  return on && art ? art : raw;
-}
+/** A profile photo, exactly as posted. */
+export const useAvatar = useImage;
 
 /** Round avatar: the person's photo, or their initial on their colour. */
 export function Avatar({ user, size = 36 }) {
