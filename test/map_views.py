@@ -66,7 +66,45 @@ async def run(port, key):
     finally:
         srv.terminate()
 
+async def denied(port):
+    URL = f"http://localhost:{port}"
+    env = {**os.environ, "PORT": str(port), "PGLITE_DIR": tempfile.mkdtemp(), "JWT_SECRET": "x", "DATABASE_URL": "", "DEMO_KEY": "k"}
+    srv = subprocess.Popen(["node", "server/index.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    for _ in range(150):
+        try: urllib.request.urlopen(URL + "/api/health", timeout=1); break
+        except Exception: time.sleep(0.2)
+    try:
+        async with async_playwright() as pw:
+            kw = {"args": ["--no-sandbox", "--ignore-gpu-blocklist", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]}
+            if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
+            br = await pw.chromium.launch(**kw)
+            ctx = await br.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="fr-FR", geolocation={"latitude": 35.176, "longitude": 33.36},
+                                       user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1")
+            await mock_ofm(ctx)
+            await ctx.route(re.compile(r"nominatim|commons\.wikimedia|overpass"), lambda r: r.fulfill(json={}))
+            p = await ctx.new_page()
+            p.on("pageerror", lambda e: errors.append(str(e)))
+            await p.goto(f"{URL}/demo?key=k")
+            step("Position refusée : bandeau court, bouton Activer, chemin pour l'iPhone, puis tout se remet quand c'est autorisé")
+            lw = p.locator(".locwarn")
+            await expect(lw).to_contain_text("Localisation désactivée", timeout=15000)
+            await expect(p.locator(".geoerr")).to_have_count(0)  # no second message on the map
+            await lw.get_by_role("button", name="Activer").click()
+            await expect(lw).to_contain_text("Réglages du site web")
+            await p.screenshot(path=str(SHOTS / "mv3-localisation.png"))
+            await ctx.grant_permissions(["geolocation"])
+            # allowed: picked up by itself (or with the "réessayer" button if the phone does not say so)
+            for _ in range(30):
+                if not await lw.count(): break
+                try: await lw.get_by_role("button", name="C'est fait, réessayer").click(timeout=1500)
+                except Exception: pass  # already gone: the phone told the app by itself
+                await p.wait_for_timeout(300)
+            await expect(lw).to_have_count(0, timeout=10000)
+    finally:
+        srv.terminate()
+
 async def main():
+    await denied(3995)
     await run(3996, "")
     await run(3997, "CLE-PUBLIQUE")
     assert not errors, errors

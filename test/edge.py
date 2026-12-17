@@ -41,7 +41,7 @@ async def run(srv,dev,a,b,errs):
         await ctx.add_init_script(f"localStorage.setItem('dm_token','{b}')")
         p=await ctx.new_page(); p.on('pageerror',lambda e:errs.append('prod '+str(e)))
         await p.goto('http://localhost:3998'); await expect(p.locator('.tabs')).to_be_visible()
-        await expect(p.locator('.geoerr')).to_contain_text('Localisation refusée',timeout=8000)
+        await expect(p.locator('.locwarn')).to_contain_text('Localisation désactivée',timeout=8000); await expect(p.locator('.geoerr')).to_have_count(0)
         await expect(p.locator('.ctl.locate')).to_be_disabled()
         for name in ['Brief','Progr','Carte']:
             await p.locator('.tabs [role=tab]',has_text=name).click()

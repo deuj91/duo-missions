@@ -43,3 +43,9 @@ export async function backgroundLocation(on) {
   });
   return true;
 }
+
+/** iPhone app only: open Loove's page in the phone's Settings (location, notifications…). */
+export async function openAppSettings() {
+  if (!isNative()) return false;
+  try { await BackgroundGeolocation.openSettings(); return true; } catch { return false; }
+}

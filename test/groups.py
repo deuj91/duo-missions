@@ -132,6 +132,7 @@ async def main():
             href = await om.get_by_role("link", name="Inviter par WhatsApp").get_attribute("href")
             assert href.startswith("https://wa.me/?text=") and "%2Fi%2F" in href, href
             await expect(om.get_by_text("Retrouver tes contacts du téléphone")).to_be_visible()
+            await ouj.screenshot(path=str(SHOTS / "gr3-partage.png"))
 
             assert not errors, errors
             ok = True

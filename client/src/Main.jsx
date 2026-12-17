@@ -25,6 +25,7 @@ import { useSwipeTabs } from './swipe.js';
 import MapSearch from './MapSearch.jsx';
 import StreetView from './StreetView.jsx';
 import { backgroundLocation } from './native.js';
+import LocationFix from './LocationFix.jsx';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
@@ -36,6 +37,8 @@ const ADDR_WAIT = 'Recherche de l\'adresse…';
 
 function useGeo() {
   const [g, setG] = useState({ pos: null, acc: null, heading: null, err: '' });
+  const [try_, setTry] = useState(0); // asking again restarts the watch (after allowing it in the settings)
+  const retry = useCallback(() => setTry(n => n + 1), []);
   useEffect(() => {
     if (!('geolocation' in navigator)) { setG(x => ({ ...x, err: 'La géolocalisation n\'est pas disponible sur cet appareil.' })); return; }
     const id = navigator.geolocation.watchPosition(
@@ -51,8 +54,8 @@ function useGeo() {
       { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
     );
     return () => navigator.geolocation.clearWatch(id);
-  }, []);
-  return g;
+  }, [try_]);
+  return { ...g, retry };
 }
 
 const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false });
@@ -224,7 +227,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
   // the location must stay on: asked again at every opening until it is
   const [askShare, setAskShare] = useState(true);
   const closeAskShare = () => setAskShare(false);
-  const [locHelp, setLocHelp] = useState(false);
   // iPhone app only: keep sending the position when Loove is closed (nothing happens in a browser)
   useEffect(() => { backgroundLocation(!!me.shareLocation).catch(() => {}); }, [me.shareLocation]);
 
@@ -352,18 +354,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
         onSend={b => act(() => api('POST', '/mood', { ...b, ...(b.send && geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }),
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />
       <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />
-      {geo.denied && (
-        <div className="locwarn" role="alert">
-          <button className="lw-h" aria-expanded={locHelp} onClick={() => setLocHelp(v => !v)}>📍 <b>Localisation désactivée</b> · Loove en a besoin <span aria-hidden="true">{locHelp ? '▴' : '▾'}</span></button>
-          {locHelp && (
-            <ol>
-              <li>Ouvre <b>Réglages</b> sur ton iPhone → <b>Confidentialité et sécurité</b> → <b>Service de localisation</b> : activé.</li>
-              <li>Plus bas, <b>Sites web Safari</b> (ou l'appli Loove) → <b>Lorsque l'app est active</b>, et <b>Position exacte</b> activée.</li>
-              <li>Reviens ici et touche <button className="link" onClick={() => location.reload()}>Recharger</button>.</li>
-            </ol>
-          )}
-        </div>
-      )}
+      {geo.denied && <LocationFix onRetry={geo.retry} />}
       <main className="views" ref={viewsRef}>
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
           <MapBoundary key={engine} onError={mapFailed}>
@@ -444,7 +435,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               <p>Donne ta première mission à {partner.name} avec le bouton rose.</p>
             </div>
           )}
-          {geo.err && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
+          {geo.err && !geo.denied && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
           <div className="mapctl">
             <button className={`ctl sat${satellite ? ' on' : ''}`} aria-pressed={satellite} aria-label={satellite ? 'Vue satellite (revenir au plan)' : 'Vue satellite'}
               onClick={() => { const v = !satellite; setSatellite(v); store.set('dm_sat', v ? '1' : null); toast(v ? 'Vue satellite 🛰️' : 'Vue plan', ''); }}>
@@ -479,7 +470,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               <svg width="22" height="22" viewBox="0 0 24 24" fill={follow ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z" /></svg>
             </button>
           </div>
-          {askShare && !me.shareLocation && !picking && !sel && !place && (
+          {askShare && !me.shareLocation && !geo.denied && !picking && !sel && !place && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
               <b>📍 Active ta position</b>
               <p>Loove a besoin de ta localisation : {partner.name} te voit en direct sur sa carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
