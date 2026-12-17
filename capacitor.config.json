@@ -1,0 +1,13 @@
+{
+  "appId": "com.loove.app",
+  "appName": "Loove",
+  "webDir": "dist",
+  "server": {
+    "url": "https://duo-missions.onrender.com",
+    "cleartext": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#151a33"
+  }
+}

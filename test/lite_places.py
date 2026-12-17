@@ -24,6 +24,7 @@ async def main():
             ctx = await br.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="fr-FR",
                                        user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Mobile/15E148 Safari/604.1",
                                        permissions=["geolocation"], geolocation={"latitude": 35.1722, "longitude": 33.3650})
+            await ctx.add_init_script("localStorage.setItem('loove_test_nowelcome', '1')")
             tile = (HERE / "osm-tile.png").read_bytes()
             await ctx.route(re.compile(r"tile\.openstreetmap\.org"), lambda r: r.fulfill(body=tile, content_type="image/png"))
             await ctx.route(re.compile(r"openfreemap"), lambda r: r.abort())

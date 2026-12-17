@@ -16,6 +16,7 @@ REQUESTS = []
 async def mock_ofm(ctx, mood_banner=False, match=False):
     if not mood_banner:  # other screens' tests: no daily mood card in the way
         await ctx.add_init_script("localStorage.setItem('loove_test_nomood', '1')")
+    await ctx.add_init_script("localStorage.setItem('loove_test_nowelcome', '1')")
     if not match:
         await ctx.add_init_script("localStorage.setItem('loove_test_nomatch', '1')")
     async def handle(route):

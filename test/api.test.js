@@ -916,6 +916,88 @@ test('amis et cercles : lien d\'invitation, discussions séparées, humeur par p
   await db.query('DELETE FROM feelings'); await db.query('DELETE FROM mood_matches');
 });
 
+test('mot de passe oublié, photos/vocaux/réactions, souvenirs, classement, blocage et signalement, suppression de compte', async () => {
+  const reg = async (email, name) => (await call('POST', '/api/auth/register', { email, password: 'motdepasse1', name })).body.token;
+  const jpg = n => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(n)]).toString('base64');
+  const m4a = 'data:audio/mp4;base64,' + Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypM4A '), crypto.randomBytes(600)]).toString('base64');
+  const nina = await reg('nina@test.fr', 'Nina');
+  // forgotten password: same answer for unknown e-mails, one-time link, other phones signed out
+  assert.equal((await call('POST', '/api/auth/forgot', { email: 'personne@test.fr' })).status, 200);
+  assert.equal((await call('POST', '/api/auth/forgot', { email: 'nina@test.fr' })).status, 200);
+  const t = new URL(app.locals.lastResetLink).searchParams.get('t');
+  assert.equal((await call('POST', '/api/auth/reset', { token: t, password: 'court' })).status, 400);
+  let r = await call('POST', '/api/auth/reset', { token: t, password: 'nouveaumdp1' });
+  assert.equal(r.status, 200); const nina2 = r.body.token;
+  assert.equal((await call('POST', '/api/auth/reset', { token: t, password: 'encoreun1' })).status, 400, 'lien à usage unique');
+  assert.equal((await call('GET', '/api/state', null, nina)).status, 401, 'ancienne session coupée');
+  assert.equal((await call('GET', '/api/state', null, nina2)).status, 200);
+  const N = await state(nina2), L = await state(lucas), E = await state(lea);
+  // friends with Lucas; a circle with the couple
+  await call('POST', '/api/friends', { code: (await call('GET', '/api/invite', null, lucas)).body.code }, nina2);
+  const conv = (await call('POST', '/api/circles', { name: 'Brunch', members: [N.me.id, E.me.id] }, lucas)).body.conv;
+  // a photo and a voice message in the circle; members can open them, others cannot
+  r = await call('POST', '/api/messages', { conv, media: { kind: 'photo', data: jpg(800) } }, nina2);
+  assert.equal(r.status, 201); assert.equal(r.body.media.kind, 'photo'); assert.equal(r.body.body, '');
+  const photo = r.body;
+  r = await call('POST', '/api/messages', { conv, body: 'écoute ça', media: { kind: 'voice', data: m4a, secs: 7 } }, lucas);
+  assert.equal(r.body.media.secs, 7);
+  assert.equal((await call('POST', '/api/messages', { conv, media: { kind: 'voice', data: jpg(300) } }, lucas)).status, 400, 'pas un son');
+  assert.equal((await call('POST', '/api/messages', { conv, media: { kind: 'photo', data: 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_650_000)]).toString('base64') } }, lucas)).status, 413);
+  const get = async (u, tok) => fetch(base + u, { headers: { authorization: `Bearer ${tok}` } });
+  assert.equal((await get(`/api/images/${photo.media.id}`, lea)).status, 200);
+  assert.equal((await get(`/api/images/${r.body ? photo.media.id : ''}`, intrus)).status, 404);
+  // reactions: one per person, toggled
+  assert.equal((await call('POST', `/api/messages/${photo.id}/react`, { emoji: '💩' }, lea)).status, 400);
+  r = await call('POST', `/api/messages/${photo.id}/react`, { emoji: '❤️' }, lea);
+  assert.deepEqual(r.body.reactions, { [E.me.id]: '❤️' });
+  await call('POST', `/api/messages/${photo.id}/react`, { emoji: '😂' }, lucas);
+  let msgs = (await call('GET', `/api/messages?conv=${conv}`, null, nina2)).body.messages;
+  assert.deepEqual(msgs[0].reactions, { [E.me.id]: '❤️', [L.me.id]: '😂' });
+  await call('POST', `/api/messages/${photo.id}/react`, { emoji: null }, lea);
+  assert.equal((await call('POST', `/api/messages/${photo.id}/react`, { emoji: '❤️' }, intrus)).status, 404);
+  // memories: in the couple's album (with a mission) and in the circle's
+  const mi = (await call('POST', '/api/missions', { title: 'Pique-nique', category: 'sortie', lat: 35.17, lng: 33.36 }, lucas)).body;
+  r = await call('POST', '/api/memories', { scope: `couple:${L.couple.id}`, data: jpg(500), caption: 'Au soleil ☀️', missionId: mi.id }, lea);
+  assert.equal(r.status, 201);
+  let al = (await call('GET', `/api/memories?scope=couple:${L.couple.id}`, null, lucas)).body.memories;
+  assert.equal(al[0].about, 'Pique-nique'); assert.equal(al[0].caption, 'Au soleil ☀️');
+  assert.equal((await get(`/api/images/${al[0].imageId}`, lucas)).status, 200);
+  assert.equal((await call('GET', `/api/memories?scope=couple:${L.couple.id}`, null, nina2)).status, 404);
+  assert.equal((await call('DELETE', `/api/memories/${al[0].id}`, null, lucas)).status, 404, 'seul l\'auteur supprime');
+  // the circle's weekly ranking
+  const a = (await call('POST', '/api/activities', { to: { kind: 'circle', id: conv.slice(7) }, title: 'Brunch dimanche' }, nina2)).body.id;
+  await call('POST', `/api/activities/${a}/rsvp`, { answer: 'yes' }, lucas);
+  await call('POST', '/api/memories', { scope: conv, data: jpg(400) }, lucas);
+  const board = (await state(lucas)).circle.board[conv.slice(7)];
+  assert.deepEqual(board.slice(0, 2).map(b => [b.id, b.pts]).sort(), [[L.me.id, 2], [N.me.id, 2]].sort());
+  // block: no more friendship, cannot re-add, her messages hidden for him, cannot block the partner
+  assert.equal((await call('POST', '/api/blocks', { userId: E.me.id }, lucas)).status, 409);
+  assert.equal((await call('POST', '/api/blocks', { userId: N.me.id }, lucas)).status, 200);
+  let st = await state(lucas);
+  assert.ok(!st.circle.friends.some(f => f.id === N.me.id)); assert.equal(st.circle.blocked[0].name, 'Nina');
+  assert.ok(!st.circle.activities.some(x => x.id === a), 'ses activités masquées');
+  msgs = (await call('GET', `/api/messages?conv=${conv}`, null, lucas)).body.messages;
+  assert.ok(!msgs.some(m => m.from === N.me.id));
+  assert.equal((await call('POST', '/api/friends', { code: (await call('GET', '/api/invite', null, lucas)).body.code }, nina2)).status, 403);
+  await call('DELETE', `/api/blocks/${N.me.id}`, null, lucas);
+  assert.equal((await state(lucas)).circle.blocked.length, 0);
+  // report (and block at the same time)
+  assert.equal((await call('POST', '/api/reports', { userId: N.me.id, reason: 'bof' }, lea)).status, 400);
+  assert.equal((await call('POST', '/api/reports', { userId: N.me.id, reason: 'harcèlement', messageId: photo.id, block: true }, lea)).status, 201);
+  assert.equal((await state(lea)).circle.blocked[0].id, N.me.id);
+  await call('DELETE', `/api/blocks/${N.me.id}`, null, lea);
+  // delete the account: wrong password refused; then everything of hers is gone, the others keep going
+  assert.equal((await call('DELETE', '/api/me', { password: 'faux' }, nina2)).status, 403);
+  assert.equal((await call('DELETE', '/api/me', { password: 'nouveaumdp1' }, nina2)).status, 200);
+  assert.equal((await call('GET', '/api/state', null, nina2)).status, 401);
+  msgs = (await call('GET', `/api/messages?conv=${conv}`, null, lucas)).body.messages;
+  assert.ok(!msgs.some(m => m.from === N.me.id) && msgs.length === 1);
+  st = await state(lucas);
+  assert.equal(st.circle.circles.find(c => c.id === conv.slice(7)).members.length, 2);
+  // tidy up
+  await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, lucas); await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, lea);
+});
+
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   assert.equal((await state(lucas)).partner.online, false);

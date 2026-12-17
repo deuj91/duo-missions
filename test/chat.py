@@ -85,7 +85,7 @@ async def main():
             step("Moi écrit ; Léa a un toast et un badge 1, sans recharger")
             box = dlg.get_by_role("textbox", name="Message à Léa (test)")
             await box.fill("Tu rentres à quelle heure ? 😘")
-            await dlg.get_by_role("button", name="Envoyer").click()
+            await dlg.get_by_role("button", name="Envoyer", exact=True).click()
             await expect(dlg.get_by_test_id("msg-me")).to_have_count(1)
             await expect(dlg.get_by_test_id("msg-me")).not_to_have_class(re.compile("pending"))
             await toast(lea, "Moi 💬", "Tu rentres à quelle heure")
@@ -110,7 +110,7 @@ async def main():
             await dl.get_by_role("textbox").press("Enter")
             await expect(dl.get_by_test_id("msg-me")).to_have_count(0)
             await dl.get_by_role("textbox").press("Backspace")
-            await dl.get_by_role("button", name="Envoyer").click()
+            await dl.get_by_role("button", name="Envoyer", exact=True).click()
             await expect(dlg.get_by_test_id("msg-them")).to_contain_text("Vers 19 h", timeout=8000)
             await moi.wait_for_timeout(400)
             assert not any("💬" in t for t in (await moi.evaluate("window.__toasts"))[n:]), "pas de toast quand le chat est ouvert"

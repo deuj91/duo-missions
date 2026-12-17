@@ -16,6 +16,8 @@
     "test:e2e": "python3 test/e2e.py && python3 test/edge.py"
   },
   "dependencies": {
+    "@capacitor-community/background-geolocation": "^2.0.0",
+    "@capacitor/core": "^9.2.0",
     "@electric-sql/pglite": "0.3.15",
     "@fontsource/inter": "5.3.0",
     "@fontsource/oswald": "5.3.0",
@@ -32,6 +34,8 @@
     "web-push": "4.0.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "axe-core": "4.11.0",
     "geojson-vt": "4.0.2",
     "vt-pbf": "3.1.3"

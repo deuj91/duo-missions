@@ -29,6 +29,7 @@ async def main():
                                            permissions=["geolocation"], geolocation={"latitude": 35.1725, "longitude": 33.3640})
                 await ctx.route(re.compile(r"tile\.openstreetmap\.org"), lambda r: r.fulfill(body=tile, content_type="image/png"))
                 await ctx.route(re.compile(r"fonts\.(googleapis|gstatic)\.com|openfreemap"), lambda r: r.abort())
+                await ctx.add_init_script("localStorage.setItem('loove_test_nowelcome', '1')")
                 if script: await ctx.add_init_script(script)
                 else: await ctx.route(re.compile(r"/assets/MapView-.*\.js"), lambda r: r.abort())
                 p = await ctx.new_page()

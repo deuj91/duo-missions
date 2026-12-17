@@ -3,6 +3,9 @@ import { api, store, seenLabel, fanfare } from './lib.js';
 import { Avatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
 import Chat from './Chat.jsx';
+import Album from './Album.jsx';
+import { Danger } from './Settings.jsx';
+import { ReportForm } from './Report.jsx';
 
 /* ---------- who is around me: partner, friends, people met in circles ---------- */
 export function useCircle(state) {
@@ -29,7 +32,7 @@ const ago = iso => {
 };
 
 /* ---------- discussions: the list, then one conversation ---------- */
-export function ChatHub({ state, reload }) {
+export function ChatHub({ state, reload, toast }) {
   const c = useCircle(state);
   const [open, setOpen] = useState(false);
   const [convId, setConvId] = useState(null);
@@ -46,7 +49,7 @@ export function ChatHub({ state, reload }) {
   }, [open, convId]);
   if (!open) return null;
   const conv = convId && c.convs.find(v => v.id === convId);
-  if (conv) return <Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} />;
+  if (conv) return <Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} />;
   const list = [...c.convs].sort((a, b) => (a.kind === 'couple' ? -1 : b.kind === 'couple' ? 1 : (b.last?.at || '').localeCompare(a.last?.at || '')));
   return (
     <div className="chat hub" role="dialog" aria-modal="true" aria-label="Discussions">
@@ -131,7 +134,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
         <span aria-hidden="true" />
       </div>
       <header className="pp-h">
-        <h2>{pane ? { mood: 'Mon humeur', activity: 'Proposer une activité', circle: 'Nouveau cercle', invite: 'Inviter des proches' }[pane.kind] : 'Mes proches'}</h2>
+        <h2>{pane ? { mood: 'Mon humeur', activity: 'Proposer une activité', circle: 'Nouveau cercle', invite: 'Inviter des proches', person: pane.target?.name, board: 'Classement', album: 'Souvenirs' }[pane.kind] : 'Mes proches'}</h2>
         {pane && <button className="link" onClick={() => setPane(null)}>‹ Retour</button>}
         <button className="xbtn" onClick={close} aria-label="Fermer le menu">×</button>
       </header>
@@ -141,6 +144,9 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
           {pane?.kind === 'activity' && <ActivityForm c={c} target={pane.target} preset={pane.preset} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'circle' && <NewCircle c={c} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'invite' && <Invite me={state.me} busyAct={act} />}
+          {pane?.kind === 'person' && <PersonActions p={pane.target} busyAct={act} onDone={() => setPane(null)} />}
+          {pane?.kind === 'board' && <Board g={pane.target} c={c} me={state.me} />}
+          {pane?.kind === 'album' && <Album scope={pane.target.scope} title={pane.target.title} me={state.me} names={c.names} toast={toast} />}
           {!pane && <PeopleList state={state} c={c} setPane={setPane} act={act} onCouple={onCouple} onChat={conv => { close(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })); }} />}
         </div>
       )}
@@ -161,6 +167,7 @@ function Row({ p, rel, conv, onChat, setPane, myMood }) {
         <button className="ic" onClick={() => setPane({ kind: 'mood', target: p })} aria-label={`Mon humeur pour ${p.name}`} title="Mon humeur pour lui ou elle">{myMood ? MOODS[myMood.mood]?.emoji || '✏️' : '🙂'}</button>
         <button className="ic" onClick={() => setPane({ kind: 'activity', target: { kind: 'user', id: p.id, name: p.name } })} aria-label={`Proposer une activité à ${p.name}`}>🎉</button>
         {conv && <button className="ic" onClick={() => onChat(conv.id)} aria-label={`Écrire à ${p.name}`}>💬{conv.unread > 0 && <i className="dot" />}</button>}
+        {rel !== 'couple' && <button className="ic" onClick={() => setPane({ kind: 'person', target: p })} aria-label={`Plus d'options pour ${p.name}`}>⋯</button>}
       </span>
     </li>
   );
@@ -205,6 +212,8 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple }) {
                 <span className="stack">{g.members.filter(id => id !== state.me.id).slice(0, 5).map(id => <Avatar key={id} user={c.byId[id] || { name: c.names[id] }} size={20} />)}<small>{g.members.length} membres</small></span>
               </span>
               <span className="pp-acts">
+                <button className="ic" onClick={() => setPane({ kind: 'board', target: g })} aria-label={`Classement du cercle ${g.name}`}>🏆</button>
+                <button className="ic" onClick={() => setPane({ kind: 'album', target: { scope: `circle:${g.id}`, title: g.name } })} aria-label={`Souvenirs du cercle ${g.name}`}>📸</button>
                 <button className="ic" onClick={() => setPane({ kind: 'activity', target: { kind: 'circle', id: g.id, name: g.name } })} aria-label={`Proposer une activité au cercle ${g.name}`}>🎉</button>
                 {v && <button className="ic" onClick={() => onChat(v.id)} aria-label={`Discussion du cercle ${g.name}`}>💬{v.unread > 0 && <i className="dot" />}</button>}
               </span>
@@ -450,6 +459,7 @@ export function InviteAccept({ state, reload, toast }) {
 /* ---------- without a couple: the circle is the home ---------- */
 export function SoloHome({ state, reload, logout, toast, onCouple }) {
   const c = useCircle(state);
+  const [set, setSet] = useState(false);
   return (
     <main className="solo">
       <header className="solo-h">
@@ -458,8 +468,14 @@ export function SoloHome({ state, reload, logout, toast, onCouple }) {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
           {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
         </button>
-        <button className="link" onClick={logout}>Déconnexion</button>
+        <button className="link" onClick={() => setSet(v => !v)} aria-expanded={set}>Réglages</button>
       </header>
+      {set && (
+        <section className="solo-set">
+          <button className="btn ghost" onClick={logout}>Se déconnecter</button>
+          <Danger blocked={c.blocked || []} onUnblock={b => api('DELETE', `/blocks/${b.id}`).then(reload).then(() => toast(`${b.name} débloqué·e`, ''))} onDeleted={logout} toast={toast} />
+        </section>
+      )}
       <section className="solo-hero">
         <h1>Salut {state.me.name} 👋</h1>
         <p>Ton cercle : {c.friends.length} ami{c.friends.length > 1 ? 's' : ''}, {c.circles.length} cercle{c.circles.length > 1 ? 's' : ''}.</p>
@@ -471,5 +487,51 @@ export function SoloHome({ state, reload, logout, toast, onCouple }) {
       </section>
       <PeopleDrawer state={state} reload={reload} toast={toast} onCouple={onCouple} />
     </main>
+  );
+}
+
+/* a friend: remove, block, report */
+function PersonActions({ p, busyAct, onDone }) {
+  const [step, setStep] = useState(null);
+  if (step === 'report') return <ReportForm p={p} busyAct={busyAct} onDone={onDone} />;
+  return (
+    <div className="pp-form person-acts">
+      <div className="pa-head"><Avatar user={p} size={56} rel={p.relation === 'circle' ? 'circle' : 'friend'} /><b>{p.name}</b></div>
+      {step === 'block' ? (<>
+        <p className="state">Bloquer {p.name} ? Vous ne serez plus amis, ses messages dans vos cercles seront masqués pour toi et il ou elle ne pourra plus t'ajouter.</p>
+        <div className="row">
+          <button className="btn ghost" onClick={() => setStep(null)}>Annuler</button>
+          <button className="btn bad" onClick={async () => { if (await busyAct(() => api('POST', '/blocks', { userId: p.id }), [`${p.name} est bloqué·e`, 'Tu peux le ou la débloquer dans les réglages'])) onDone(); }}>Bloquer</button>
+        </div>
+      </>) : (
+        <ul className="menu-list">
+          {p.relation === 'friend' && <li><button onClick={async () => { if (await busyAct(() => api('DELETE', `/friends/${p.id}`), [`${p.name} retiré·e de tes amis`, ''])) onDone(); }}>👋 Retirer de mes amis</button></li>}
+          <li><button onClick={() => setStep('block')}>🚫 Bloquer</button></li>
+          <li><button onClick={() => setStep('report')}>⚠️ Signaler</button></li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* the circle's weekly ranking */
+function Board({ g, c, me }) {
+  const rows = c.board?.[g.id] || [];
+  const medal = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
+  return (
+    <div className="pp-form board">
+      <p className="state">{g.emoji || '👥'} <b>{g.name}</b> · 7 derniers jours</p>
+      <ol className="board-list">
+        {rows.map((r, i) => (
+          <li key={r.id} className={r.id === me.id ? 'me' : ''}>
+            <span className="bd-rank">{medal(i)}</span>
+            <Avatar user={r.id === me.id ? me : c.byId[r.id] || { name: c.names[r.id] }} size={34} />
+            <span className="pp-tx"><b>{r.id === me.id ? 'Toi' : c.names[r.id] || '?'}</b></span>
+            <span className="bd-pts">{r.pts} pt{r.pts > 1 ? 's' : ''}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="muted small">+2 quand ton activité réunit du monde, +1 par « J'en suis », +1 par souvenir partagé.</p>
+    </div>
   );
 }

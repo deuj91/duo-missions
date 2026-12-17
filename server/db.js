@@ -297,6 +297,51 @@ CREATE TABLE IF NOT EXISTS activity_rsvps (
   at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (activity_id, user_id)
 );
+-- V15: password reset, sessions, blocks & reports, photos and voice in chat, reactions, memories
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_v INT NOT NULL DEFAULT 0; -- +1 at each password change: older sessions end
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (blocker, blocked)
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  reporter TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reported TEXT,
+  message_id TEXT,
+  reason TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE images ADD COLUMN IF NOT EXISTS conv TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_id TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_kind TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_secs INT;
+CREATE TABLE IF NOT EXISTS message_reactions (
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  emoji TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (message_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL,
+  by_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  image_id TEXT NOT NULL,
+  caption TEXT NOT NULL DEFAULT '',
+  mission_id TEXT,
+  activity_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS memories_scope ON memories(scope, created_at);
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

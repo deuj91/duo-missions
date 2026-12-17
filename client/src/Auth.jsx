@@ -10,9 +10,42 @@ export default function Auth({ onToken }) {
   const [inviter, setInviter] = useState('');
   useEffect(() => { const c = store.get('loove_invite'); if (c) api('GET', `/invite/${c}`).then(d => setInviter(d.name)).catch(() => store.set('loove_invite', null)); }, []);
 
+  const [sent, setSent] = useState(false);
+  // a link from the "mot de passe oublié" e-mail: /reset?t=…
+  const [resetToken] = useState(() => (location.pathname === '/reset' ? new URLSearchParams(location.search).get('t') : null));
+  useEffect(() => { if (resetToken) history.replaceState(null, '', '/'); }, [resetToken]);
+  const [pw2, setPw2] = useState({ a: '', b: '' });
+
+  if (resetToken) {
+    return (
+      <main className="gate">
+        <form className="card" onSubmit={async e => {
+          e.preventDefault(); setErr('');
+          if (pw2.a !== pw2.b) { setErr('Les deux mots de passe ne sont pas identiques'); return; }
+          setBusy(true);
+          try { const { token } = await api('POST', '/auth/reset', { token: resetToken, password: pw2.a }); onToken(token); } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+        }}>
+          <div className="brand big">LOOVE</div>
+          <h1 className="h-reset">Nouveau mot de passe</h1>
+          <label className="f" htmlFor="np1">Nouveau mot de passe</label>
+          <input className="in" id="np1" type="password" autoComplete="new-password" minLength={8} required value={pw2.a} onChange={e => setPw2({ ...pw2, a: e.target.value })} />
+          <label className="f" htmlFor="np2">Encore une fois</label>
+          <input className="in" id="np2" type="password" autoComplete="new-password" minLength={8} required value={pw2.b} onChange={e => setPw2({ ...pw2, b: e.target.value })} />
+          <small className="muted">8 caractères minimum. Tes autres téléphones seront déconnectés.</small>
+          {err && <p className="err" role="alert">{err}</p>}
+          <div className="row"><button className="btn" type="submit" disabled={busy}>{busy ? 'Un instant…' : 'Enregistrer et me connecter'}</button></div>
+        </form>
+      </main>
+    );
+  }
+
   async function submit(e) {
     e.preventDefault();
     setErr(''); setBusy(true);
+    if (mode === 'forgot') {
+      try { await api('POST', '/auth/forgot', { email: f.email }); setSent(true); } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+      return;
+    }
     try {
       const body = mode === 'register' ? f : { email: f.email, password: f.password };
       const { token } = await api('POST', `/auth/${mode === 'register' ? 'register' : 'login'}`, body);
@@ -36,11 +69,18 @@ export default function Auth({ onToken }) {
         </>)}
         <label className="f" htmlFor="email">Email</label>
         <input className="in" id="email" type="email" autoComplete="email" inputMode="email" required value={f.email} onChange={set('email')} />
-        <label className="f" htmlFor="pw">Mot de passe</label>
-        <input className="in" id="pw" type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} minLength={mode === 'register' ? 8 : 1} required value={f.password} onChange={set('password')} />
+        {mode !== 'forgot' && (<>
+          <label className="f" htmlFor="pw">Mot de passe</label>
+          <input className="in" id="pw" type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} minLength={mode === 'register' ? 8 : 1} required value={f.password} onChange={set('password')} />
+        </>)}
         {mode === 'register' && <small className="muted">8 caractères minimum</small>}
+        {mode === 'login' && <button type="button" className="link forgot" onClick={() => { setMode('forgot'); setErr(''); setSent(false); }}>Mot de passe oublié ?</button>}
+        {mode === 'forgot' && <p className="muted small">{sent ? '📬 Si un compte existe avec cet e-mail, tu vas recevoir un lien pour choisir un nouveau mot de passe (pense à regarder les spams).' : 'Entre ton e-mail : on t\'envoie un lien pour choisir un nouveau mot de passe.'}</p>}
         {err && <p className="err" role="alert">{err}</p>}
-        <div className="row"><button className="btn" type="submit" disabled={busy}>{busy ? 'Un instant…' : mode === 'register' ? 'Créer mon compte' : 'Me connecter'}</button></div>
+        <div className="row">
+          {mode === 'forgot' && <button type="button" className="btn ghost" onClick={() => { setMode('login'); setErr(''); }}>Retour</button>}
+          {!(mode === 'forgot' && sent) && <button className="btn" type="submit" disabled={busy}>{busy ? 'Un instant…' : mode === 'register' ? 'Créer mon compte' : mode === 'forgot' ? 'Envoyer le lien' : 'Me connecter'}</button>}
+        </div>
       </form>
     </main>
   );

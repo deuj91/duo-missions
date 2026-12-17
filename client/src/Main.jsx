@@ -24,6 +24,7 @@ import MoodBanner from './MoodBanner.jsx';
 import { useSwipeTabs } from './swipe.js';
 import MapSearch from './MapSearch.jsx';
 import StreetView from './StreetView.jsx';
+import { backgroundLocation } from './native.js';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
@@ -224,6 +225,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [askShare, setAskShare] = useState(true);
   const closeAskShare = () => setAskShare(false);
   const [locHelp, setLocHelp] = useState(false);
+  // iPhone app only: keep sending the position when Loove is closed (nothing happens in a browser)
+  useEffect(() => { backgroundLocation(!!me.shareLocation).catch(() => {}); }, [me.shareLocation]);
 
   /* arriving at one of my missions */
   const arrived = useRef(new Set());
@@ -490,7 +493,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && (
-          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab}
+          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
             onGoal={(goalTitle, goalTarget) => act(() => api('PATCH', '/couple', { goalTitle, goalTarget }), () => toast(goalTitle ? 'Objectif enregistré' : 'Objectif retiré', goalTitle))}>
             <Shop
               me={me} partner={partner} rewards={rewards} purchases={purchases} balance={bal(me.id).balance} busy={busy}
@@ -546,6 +549,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
 
       <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
         <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
+          blocked={state.circle?.blocked || []} onUnblock={b => act(() => api('DELETE', `/blocks/${b.id}`), () => toast(`${b.name} débloqué·e`, ''))}
           showPlaces={showPlaces} onPlaces={v => { setShowPlaces(v); store.set('dm_places', v ? 'on' : 'off'); if (!v) setPlace(null); }}
           onShare={setSharing} onMe={p => act(() => api('PATCH', '/me', p), () => {})} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
+import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces }) {
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock }) {
   const [name, setName] = useState(me.name);
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
@@ -114,6 +114,42 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         </div>
       )}
       <div className="row"><button className="btn ghost" onClick={onLogout}>Se déconnecter</button></div>
+      <Danger blocked={blocked} onUnblock={onUnblock} onDeleted={onLogout} toast={toast} />
     </>
   );
+}
+
+/* people I blocked, and deleting my account */
+export function Danger({ blocked, onUnblock, onDeleted, toast }) {
+  const [del, setDel] = useState(false);
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  return (<>
+    {blocked.length > 0 && (
+      <section className="setsec">
+        <h3 className="f">Personnes bloquées</h3>
+        <ul className="blocked">{blocked.map(b => (
+          <li key={b.id}><span>{b.name}</span><button className="btn sm ghost" onClick={() => onUnblock(b)}>Débloquer</button></li>
+        ))}</ul>
+      </section>
+    )}
+    <section className="setsec danger">
+      {!del ? <button className="link bad" onClick={() => setDel(true)}>Supprimer mon compte</button> : (
+        <form onSubmit={async e => {
+          e.preventDefault(); setErr(''); setBusy(true);
+          try { await api('DELETE', '/me', { password: pw }); toast('Compte supprimé', 'À bientôt peut-être 👋'); onDeleted(); } catch (e2) { setErr(e2.message); setBusy(false); }
+        }}>
+          <p className="state"><b>Supprimer ton compte ?</b> Tes messages, photos, souvenirs, missions et points sont effacés pour de bon. Ton couple et tes amis gardent leur compte.</p>
+          <label className="f" htmlFor="delpw">Ton mot de passe pour confirmer</label>
+          <input className="in" id="delpw" type="password" autoComplete="current-password" required value={pw} onChange={e => setPw(e.target.value)} />
+          {err && <p className="err" role="alert">{err}</p>}
+          <div className="row">
+            <button type="button" className="btn ghost" onClick={() => { setDel(false); setPw(''); setErr(''); }}>Annuler</button>
+            <button className="btn bad" type="submit" disabled={busy || !pw}>Supprimer définitivement</button>
+          </div>
+        </form>
+      )}
+    </section>
+  </>);
 }

@@ -124,7 +124,7 @@ async def main():
             browser = await pw.chromium.launch(**kw)
             lc = await browser.new_context(**PHONE, geolocation=NICOSIA)
             ec = await browser.new_context(**PHONE, geolocation=LEA_POS)
-            for c in (lc, ec): await fake_network(c)
+            for c in (lc, ec): await fake_network(c); await c.add_init_script("localStorage.setItem('loove_test_nowelcome', '1')")
             lucas, lea = await lc.new_page(), await ec.new_page()
             PAGES.update(lucas=lucas, lea=lea)
             watch(lucas, "Lucas"); watch(lea, "Léa")
@@ -616,7 +616,8 @@ async def main():
             await shot(lea, "10-lea-carte-finale")
 
             step("Un code faux et un troisième compte sont refusés")
-            third = await (await browser.new_context(**PHONE, geolocation=NICOSIA)).new_page()
+            tc = await browser.new_context(**PHONE, geolocation=NICOSIA); await tc.add_init_script("localStorage.setItem('loove_test_nowelcome', '1')")
+            third = await tc.new_page()
             watch(third, "Intrus")
             await register(third, "Intrus", "intrus@duo.test")
             await third.fill("#code", "ZZZZZZ")

@@ -4,6 +4,7 @@ import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
 import { ChatHub, MatchOverlay, InviteAccept, SoloHome } from './Circle.jsx';
+import Welcome from './Welcome.jsx';
 import Main from './Main.jsx';
 import { useFeedback } from './ui.jsx';
 
@@ -13,6 +14,8 @@ const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, 
 if (typeof location !== 'undefined') {
   const m = /^\/i\/([A-Za-z0-9]{6,12})\/?$/.exec(location.pathname);
   if (m) { store.set('loove_invite', m[1].toUpperCase()); history.replaceState(null, '', '/'); }
+  // a password reset link: start signed out, the reset screen takes over
+  if (location.pathname === '/reset' && /[?&]t=/.test(location.search)) { store.set('dm_token', null); store.set('dm_state', null); }
 }
 
 // identifies this app's live connection, so going to the background is told apart from another open tab
@@ -157,6 +160,11 @@ export default function App() {
           if (ev.by !== stateRef.current?.me.id) window.dispatchEvent(new CustomEvent('dm-msg-read', { detail: { at: ev.at, conv: ev.conv } }));
           return;
         }
+        if (ev.kind === 'message_react') {
+          window.dispatchEvent(new CustomEvent('dm-msg-react', { detail: ev }));
+          return;
+        }
+        if (ev.kind === 'memory') window.dispatchEvent(new CustomEvent('dm-memory', { detail: { conv: ev.conv } }));
         if (ev.kind === 'presence') { // "en ligne" / "vu il y a…": patched in place
           setState(st => {
             if (!st) return st;
@@ -333,7 +341,8 @@ export default function App() {
   return (
     <>
       {screen}
-      {state && <ChatHub state={state} reload={reload} />}
+      {state && <ChatHub state={state} reload={reload} toast={toast} />}
+      {state && <Welcome key={state.me.id} me={state.me} />}
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && waking && !fresh && <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>}
