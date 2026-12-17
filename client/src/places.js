@@ -167,7 +167,7 @@ export async function nearbyPhotos({ lat, lng }, signal) {
   const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
   if (commonsCache.has(key)) return commonsCache.get(key);
   const u = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch'
-    + `&ggscoord=${lat}%7C${lng}&ggsradius=120&ggslimit=20&ggsnamespace=6&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=640`;
+    + `&ggscoord=${lat}%7C${lng}&ggsradius=250&ggslimit=20&ggsnamespace=6&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=640`;
   const r = await fetch(u, { signal });
   if (!r.ok) throw new Error(`Commons ${r.status}`);
   const pages = Object.values((await r.json()).query?.pages || {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));

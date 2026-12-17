@@ -111,10 +111,11 @@ async def main():
             await expect(z.get_by_role("button", name="Photo suivante")).to_be_disabled()
             await z.get_by_role("button", name="Fermer").click()
             await expect(z).to_have_count(0)
-            await card.get_by_role("button", name="Photos", exact=True).click()
-            ph = [await a.get_attribute("href") for a in await card.locator(".webapps a").all()]
-            assert any(h.endswith("www.google.com/search?tbm=isch&q=Bar%20Le%20N%C3%A9on%20Nicosie") for h in ph), ph
-            await card.get_by_role("button", name="Annuler").click()
+            # the "Photos" button opens the gallery inside the app (no redirection)
+            await card.get_by_role("button", name="Photos (2)").click()
+            await expect(z).to_be_visible()
+            assert await card.locator(".webapps a").count() == 0
+            await z.get_by_role("button", name="Fermer").click()
             await card.get_by_role("button", name="Google", exact=True).click()
             web = {await a.inner_text(): await a.get_attribute("href") for a in await card.locator(".webapps a").all()}
             q = "www.google.com/search?q=Bar%20Le%20N%C3%A9on%20Nicosie"

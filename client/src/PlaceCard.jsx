@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { distanceKm, fmtKm, navApps, store, reverseStreetTown, browserApps, api } from './lib.js';
-import { PLACE_TYPES, googleUrl, googleImagesUrl, nearbyPhotos } from './places.js';
+import { PLACE_TYPES, googleUrl, nearbyPhotos } from './places.js';
 
 // Google photos of the place, through our server (only if the server has a Google key; otherwise not asked again)
 let photosOff = false;
@@ -60,7 +60,9 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
   }, [place.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const km = distanceKm(myPos, place);
   const title = place.name || t.label;
-  const web = step === 'photos' ? googleImagesUrl(place, where.town) : googleUrl(place, where.town);
+  const web = googleUrl(place, where.town);
+  const [noPhoto, setNoPhoto] = useState(false);
+  useEffect(() => setNoPhoto(false), [place.id]);
   const line = [where.street, where.town].filter(Boolean).join(', ');
   return (
     <article className="mcard placecard" aria-label={`Adresse : ${title}`} style={{ '--pc': t.color }}>
@@ -90,6 +92,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
           </p>
         </div>
       )}
+      {noPhoto && <p className="small muted nophoto" role="status">Pas encore de photo de ce lieu dans Loove.</p>}
       {zoom != null && gp?.photos[zoom] && (
         <div className="gzoom" role="dialog" aria-modal="true" aria-label="Photo" onClick={() => setZoom(null)}>
           <img src={gp.photos[zoom].url.replace(/\/(\d+)px-/, '/1280px-')} alt={`${title}, photo ${zoom + 1}`} referrerPolicy="no-referrer"
@@ -125,9 +128,9 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
             <button className="btn" type="submit" disabled={busy || !when || Date.parse(when) < Date.now()}>Envoyer la proposition</button>
           </div>
         </form>
-      ) : step === 'web' || step === 'photos' ? (
+      ) : step === 'web' ? (
         <div className="navpick" role="group" aria-label="Ouvrir la page Google avec">
-          <p className="state">{step === 'photos' ? 'Photos du lieu sur Google, ouvrir avec :' : 'Avis, horaires et photos sur Google, ouvrir avec :'}</p>
+          <p className="state">Avis, horaires et photos sur Google, ouvrir avec :</p>
           <div className="navapps webapps">
             {browserApps(web).map((a, i) => (
               <a key={a.id} className={`btn${i ? ' ghost' : ''}`} href={a.url} target="_blank" rel="noreferrer"
@@ -139,7 +142,8 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
       ) : (<>
         <div className="row three">
           <button className="btn ghost" onClick={() => setStep('nav')}>Itinéraire</button>
-          <button className="btn ghost" onClick={() => setStep('photos')}>Photos</button>
+          {/* photos open inside the app (never a redirection) */}
+          <button className="btn ghost" disabled={gp == null} onClick={() => (gp?.photos.length ? setZoom(0) : setNoPhoto(true))}>{gp == null ? 'Photos…' : `Photos${gp.photos.length ? ` (${gp.photos.length})` : ''}`}</button>
           <button className="btn ghost gbtn" onClick={() => setStep('web')}>
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.5z" /><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3A11.5 11.5 0 0 0 12 23.5z" /><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4z" /><path fill="#EA4335" d="M12 5.1c1.7 0 3.2.6 4.4 1.7l3.3-3.3A11.5 11.5 0 0 0 1.8 6.8l3.8 3C6.5 7.1 9 5.1 12 5.1z" /></svg>
             Google
