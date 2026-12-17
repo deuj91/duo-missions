@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { setAccent } from './theme.js';
 import { MOODS } from '../../shared/moods.js';
 import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from './lib.js';
 import Auth from './Auth.jsx';
@@ -24,7 +25,7 @@ const CONN = Math.random().toString(36).slice(2, 12);
 export default function App() {
   const [token, setTok] = useState(getToken());
   // the last state seen on this phone is shown at once; fresh data replaces it as soon as the server answers
-  const [state, setState] = useState(() => (getToken() ? store.json('dm_state', null) : null));
+  const [state, setState] = useState(() => { const s = getToken() ? store.json('dm_state', null) : null; return s?.me?.id ? s : null; });
   const [fresh, setFresh] = useState(false);
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
@@ -95,7 +96,10 @@ export default function App() {
       try {
         do {
           again.current = false;
-          const s = await api('GET', '/state');
+          let s = await api('GET', '/state');
+          // a cut-off answer must never replace the state: ask again, twice at most
+          for (let k = 0; k < 2 && !s?.me?.id; k++) { await new Promise(r => setTimeout(r, 800)); s = await api('GET', '/state'); }
+          if (!s?.me?.id) throw new Error('Réponse incomplète du serveur, réessaie dans un instant');
           // a live position received while this request was in flight must not be replaced by an older one
           const live = liveLoc.current;
           if (live && s.partner && live.by === s.partner.id && s.partner.sharing
@@ -103,6 +107,7 @@ export default function App() {
             s.partner = { ...s.partner, location: live.location };
           }
           setState(s);
+          setAccent(s.couple?.accent || 'rose');
           setFresh(true);
           setError('');
           try { const j = JSON.stringify(s); if (j.length < 1_500_000) store.set('dm_state', j); } catch { /* storage full */ }
@@ -160,8 +165,19 @@ export default function App() {
           if (ev.by !== stateRef.current?.me.id) window.dispatchEvent(new CustomEvent('dm-msg-read', { detail: { at: ev.at, conv: ev.conv } }));
           return;
         }
+        if (ev.kind === 'list') { window.dispatchEvent(new CustomEvent('dm-list', { detail: { scope: ev.scope } })); return; }
+        if (ev.kind === 'trip_live' && ev.trip) {
+          setState(s => (s?.circle ? { ...s, circle: { ...s.circle, trips: (s.circle.trips || []).map(t => (t.id === ev.trip.id ? { ...t, ...ev.trip, watchers: t.watchers } : t)) } } : s));
+          return;
+        }
         if (ev.kind === 'message_react') {
           window.dispatchEvent(new CustomEvent('dm-msg-react', { detail: ev }));
+          return;
+        }
+        if (ev.kind === 'arrived' && ev.by !== stateRef.current?.me.id) {
+          const st = stateRef.current;
+          const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || st?.circle?.people?.[ev.by]?.name || 'Quelqu\'un';
+          toast(`${who} est bien arrivé·e ✅`, ev.where ? `À ${ev.where}` : 'Tout va bien 💕');
           return;
         }
         if (ev.kind === 'nickname' && ev.name && ev.by !== stateRef.current?.me.id) {
@@ -250,6 +266,21 @@ export default function App() {
     for (const g of o.circles) if (!nowG.has(g.id) && !window.__looveLeaving?.has(g.id)) toast(`Tu n'es plus dans le cercle ${g.emoji || '👥'} ${g.name}`, 'Un·e admin t\'a retiré·e', 'bad');
     const oldG = new Set(o.circles.map(g => g.id));
     for (const g of c.circles) if (!oldG.has(g.id)) toast(`Nouveau cercle ${g.emoji || '👥'} ${g.name}`, `${g.members.length} membres`, '', openPeople);
+    const oldP = new Map((o.polls || []).map(p => [p.id, p]));
+    for (const p of c.polls || []) {
+      const g = c.circles.find(x => x.id === p.circleId);
+      const pp = oldP.get(p.id);
+      if (!pp && p.by !== me) toast(`${g?.emoji || '👥'} ${g?.name || 'Cercle'} · nouveau sondage 📊`, p.question, '', openPeople);
+      else if (pp && pp.status === 'open' && p.status === 'closed') toast(`Sondage terminé 🎉`, `« ${p.options[p.winner]} » l'emporte : activité créée`, '', openPeople);
+    }
+    const oldT = new Map((o.trips || []).map(t => [t.id, t]));
+    for (const t of c.trips || []) {
+      if (t.by === me) continue;
+      const pt = oldT.get(t.id);
+      const home = t.dest.name === 'Maison';
+      if (!pt && t.status === 'active') toast(`${name(t.by)} ${home ? 'rentre 🏠' : `part vers ${t.dest.name}`}`, t.etaAt ? `Arrivée vers ${new Date(t.etaAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'Suis son trajet en direct');
+      else if (pt && pt.status === 'active' && t.status === 'arrived') toast(`${name(t.by)} est bien arrivé·e ${home ? '🏠' : '📍'}`, home ? 'À la maison' : `À ${t.dest.name}`);
+    }
     const oldA = new Map((o.activities || []).map(a => [a.id, a]));
     for (const a of c.activities || []) {
       const p = oldA.get(a.id);

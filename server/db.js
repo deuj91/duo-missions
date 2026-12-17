@@ -365,6 +365,59 @@ CREATE TABLE IF NOT EXISTS friend_requests (
   PRIMARY KEY (from_user, to_user)
 );
 CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_user);
+-- V18: trips ("je rentre"), shared lists, polls, the couple's colour
+ALTER TABLE users ADD COLUMN IF NOT EXISTS home_lat DOUBLE PRECISION;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS home_lng DOUBLE PRECISION;
+ALTER TABLE couples ADD COLUMN IF NOT EXISTS accent TEXT;
+CREATE TABLE IF NOT EXISTS trips (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  dest_name TEXT NOT NULL,
+  dest_lat DOUBLE PRECISION NOT NULL,
+  dest_lng DOUBLE PRECISION NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'car',
+  watchers TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','arrived','cancelled')),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  eta_at TIMESTAMPTZ,
+  dist_m INT,
+  speed DOUBLE PRECISION,
+  last_lat DOUBLE PRECISION,
+  last_lng DOUBLE PRECISION,
+  last_at TIMESTAMPTZ,
+  ended_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS trips_user ON trips(user_id, started_at);
+CREATE TABLE IF NOT EXISTS list_items (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL,
+  text TEXT NOT NULL,
+  by_user TEXT REFERENCES users(id) ON DELETE SET NULL,
+  done_by TEXT,
+  done_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS list_items_scope ON list_items(scope, created_at);
+CREATE TABLE IF NOT EXISTS polls (
+  id TEXT PRIMARY KEY,
+  circle_id TEXT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  by_user TEXT REFERENCES users(id) ON DELETE SET NULL,
+  question TEXT NOT NULL,
+  options TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+  winner INT,
+  activity_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  closed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS polls_circle ON polls(circle_id, created_at);
+CREATE TABLE IF NOT EXISTS poll_votes (
+  poll_id TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  choice INT NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (poll_id, user_id)
+);
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

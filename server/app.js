@@ -375,7 +375,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
-      db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
+      db.query('SELECT id, code, goal_title, goal_target, accent FROM couples WHERE id=$1', [cid]),
       db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal, seen_at FROM users WHERE couple_id=$1', [cid]),
       db.query('SELECT * FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 500', [cid]),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
@@ -412,7 +412,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     return {
       me, partner,
-      couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0 },
+      couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0, accent: couple.accent || 'rose' },
       missions: missions.map(m => ({ ...mapMission(m), reactions: byMission[m.id] || [] })),
       dates: dates.map(mapDate),
       offers: offers.map(mapOffer),
@@ -455,6 +455,110 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ ok: true });
   });
 
+  /* ---------- "je rentre": a trip shared with chosen people, live arrival time, "bien arrivé·e" ---------- */
+  const SPEED = { walk: 1.35, bike: 4.2, car: 8.5, transit: 6 }; // m/s in town
+  const ROUTE = 1.3; // roads are longer than a straight line
+  const ARRIVE_M = 120;
+  const etaFor = (dist, mode, speed) => new Date(Date.now() + (dist * ROUTE) / Math.max(speed || 0, SPEED[mode] * 0.5) * 1000);
+  const hhmmIn = (d, tz) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz || 'Europe/Nicosia' });
+  const kmTxt = m => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
+  const arrivedWord = u => (u.gender === 'f' ? 'arrivée' : u.gender === 'm' ? 'arrivé' : 'arrivé·e');
+  const mapTrip = (t, me) => ({ id: t.id, by: t.user_id, dest: { name: t.dest_name, lat: t.dest_lat, lng: t.dest_lng }, mode: t.mode, status: t.status,
+    etaAt: iso(t.eta_at), dist: t.dist_m, startedAt: iso(t.started_at), endedAt: iso(t.ended_at), at: iso(t.last_at),
+    pos: t.status === 'active' && t.last_lat != null ? { lat: t.last_lat, lng: t.last_lng } : null,
+    ...(t.user_id === me ? { watchers: JSON.parse(t.watchers || '[]') } : {}) });
+  // who may be told: my partner, my friends, the people of my circles
+  async function audience(user, people = [], circles = []) {
+    const partner = user.couple_id ? await partnerOf(db.query, user) : null;
+    const ok = new Set([...(await relatedIds(user.id)), ...(partner ? [partner.id] : [])]);
+    const ids = new Set();
+    for (const id of (Array.isArray(people) ? people : []).map(String)) { if (!ok.has(id)) fail(403, 'Tu ne peux prévenir que tes proches'); ids.add(id); }
+    for (const cid of (Array.isArray(circles) ? circles : []).map(String)) {
+      const m = await circleIds(cid);
+      if (!m.includes(user.id)) fail(404, 'Cercle introuvable');
+      m.forEach(id => id !== user.id && ids.add(id));
+    }
+    return [...ids].slice(0, 60);
+  }
+  app.put('/api/me/home', auth, async (req, res) => {
+    if (req.body?.clear) { await db.query('UPDATE users SET home_lat=NULL, home_lng=NULL WHERE id=$1', [req.user.id]); return res.json({ home: null }); }
+    const lat = coord(req.body?.lat, 'Latitude', 90), lng = coord(req.body?.lng, 'Longitude', 180);
+    await db.query('UPDATE users SET home_lat=$2, home_lng=$3 WHERE id=$1', [req.user.id, lat, lng]);
+    res.json({ home: { lat, lng } });
+  });
+  app.post('/api/trips', auth, async (req, res) => {
+    const b = req.body || {};
+    const mode = SPEED[b.mode] ? b.mode : 'car';
+    let dest;
+    if (b.dest === 'home') {
+      const [u] = await db.query('SELECT home_lat, home_lng FROM users WHERE id=$1', [req.user.id]);
+      if (u.home_lat == null) fail(400, 'Définis d\'abord ta maison');
+      dest = { name: 'Maison', lat: u.home_lat, lng: u.home_lng };
+    } else dest = { name: text(b.dest?.name, 'Destination', 1, 80), lat: coord(b.dest?.lat, 'Latitude', 90), lng: coord(b.dest?.lng, 'Longitude', 180) };
+    const watchers = await audience(req.user, b.people, b.circles);
+    if (!watchers.length) fail(400, 'Choisis qui prévenir');
+    let from = null;
+    if (b.from) from = { lat: coord(b.from.lat, 'Latitude', 90), lng: coord(b.from.lng, 'Longitude', 180) };
+    else { const [u] = await db.query('SELECT loc_lat, loc_lng FROM users WHERE id=$1', [req.user.id]); if (u.loc_lat != null) from = { lat: u.loc_lat, lng: u.loc_lng }; }
+    const dist = from ? Math.round(metres(from.lat, from.lng, dest.lat, dest.lng)) : null;
+    if (dist != null && dist <= ARRIVE_M) fail(400, 'Tu y es déjà 😉');
+    const old = await db.query(`UPDATE trips SET status='cancelled', ended_at=now() WHERE user_id=$1 AND status='active' RETURNING watchers`, [req.user.id]);
+    const eta = dist != null ? etaFor(dist, mode) : null;
+    const [t] = await db.query(`INSERT INTO trips(id,user_id,dest_name,dest_lat,dest_lng,mode,watchers,eta_at,dist_m,last_lat,last_lng,last_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [crypto.randomUUID(), req.user.id, dest.name, dest.lat, dest.lng, mode, JSON.stringify(watchers), eta, dist, from?.lat ?? null, from?.lng ?? null, from ? new Date() : null]);
+    const ev = { kind: 'trip', id: t.id, by: req.user.id };
+    notifyUsers([...new Set([...watchers, req.user.id, ...old.flatMap(o => JSON.parse(o.watchers))])], ev, null);
+    notifyUsers(watchers, ev, { title: `${req.user.name} ${dest.name === 'Maison' ? 'rentre 🏠' : `part vers ${dest.name} 🚗`}`, body: eta ? `Arrivée vers ${hhmmIn(eta, req.user.tz)} · ${kmTxt(dist)}` : 'Suis le trajet en direct dans Loove' });
+    res.status(201).json(mapTrip(t, req.user.id));
+  });
+  async function endTrip(user, t, how) {
+    const [x] = await db.query(`UPDATE trips SET status=$2, ended_at=now(), dist_m=CASE WHEN $2='arrived' THEN 0 ELSE dist_m END WHERE id=$1 AND status='active' RETURNING *`, [t.id, how]);
+    if (!x) return null;
+    const w = JSON.parse(x.watchers || '[]');
+    notifyUsers([...w, user.id], { kind: 'trip', id: x.id, by: user.id }, null);
+    if (how === 'arrived') notifyUsers(w, { kind: 'trip', id: x.id, by: user.id }, { title: `${user.name} est bien ${arrivedWord(user)} ${x.dest_name === 'Maison' ? '🏠' : '📍'}`, body: x.dest_name === 'Maison' ? 'À la maison' : `À ${x.dest_name}` });
+    return x;
+  }
+  async function trackTrip(user, lat, lng) {
+    const [t] = await db.query(`SELECT * FROM trips WHERE user_id=$1 AND status='active' ORDER BY started_at DESC LIMIT 1`, [user.id]);
+    if (!t) return;
+    const dist = Math.round(metres(lat, lng, t.dest_lat, t.dest_lng));
+    if (dist <= ARRIVE_M) { await endTrip(user, t, 'arrived'); return; }
+    const dt = t.last_at ? (Date.now() - new Date(t.last_at).getTime()) / 1000 : 0;
+    let speed = t.speed;
+    if (dt >= 3 && t.dist_m != null) {
+      const v = Math.max(0, Math.min(45, (t.dist_m - dist) / dt)); // getting closer, in m/s
+      speed = speed == null ? v : speed * 0.6 + v * 0.4;
+    }
+    const eta = etaFor(dist, t.mode, speed);
+    await db.query('UPDATE trips SET dist_m=$2, speed=$3, eta_at=$4, last_lat=$5, last_lng=$6, last_at=now() WHERE id=$1', [t.id, dist, speed, eta, lat, lng]);
+    // live update for the people who follow (no lock-screen notification: only at departure and arrival)
+    const w = JSON.parse(t.watchers || '[]');
+    notifyUsers([...w, user.id], { kind: 'trip_live', id: t.id, by: user.id, trip: mapTrip({ ...t, dist_m: dist, eta_at: eta, last_lat: lat, last_lng: lng, last_at: new Date() }, null) }, null);
+  }
+  app.post('/api/trips/:id/:act', auth, async (req, res) => {
+    const act = req.params.act;
+    if (act !== 'arrived' && act !== 'cancel') fail(404, 'Route inconnue');
+    const [t] = await db.query(`SELECT * FROM trips WHERE id=$1 AND user_id=$2`, [req.params.id, req.user.id]);
+    if (!t) fail(404, 'Trajet introuvable');
+    const x = await endTrip(req.user, t, act === 'arrived' ? 'arrived' : 'cancelled');
+    if (!x) fail(409, 'Ce trajet est déjà terminé');
+    res.json(mapTrip(x, req.user.id));
+  });
+  // "bien arrivé·e" in one tap, to friends or a circle (no trip needed)
+  app.post('/api/arrived', auth, limiter({ windowMs: 600_000, max: 10 }), async (req, res) => {
+    const ids = await audience(req.user, req.body?.people, req.body?.circles);
+    if (!ids.length) fail(400, 'Choisis qui prévenir');
+    const where = optText(req.body?.where, 'Lieu', 60);
+    notifyUsers(ids, { kind: 'arrived', by: req.user.id, where }, { title: `${req.user.name} est bien ${arrivedWord(req.user)} ✅`, body: where ? `À ${where}` : 'Tout va bien 💕' });
+    res.json({ told: ids.length });
+  });
+  async function tripsFor(user) {
+    const rows = await db.query(`SELECT * FROM trips WHERE (user_id=$1 OR watchers LIKE $2) AND (status='active' OR ended_at > now() - interval '30 minutes')
+      AND started_at > now() - interval '1 day' ORDER BY started_at DESC LIMIT 20`, [user.id, `%"${user.id}"%`]);
+    return rows.map(t => mapTrip(t, user.id));
+  }
+
   /* live position (only stored while the person shares it) */
   const lastLoc = new Map(); // userId -> ms, to ignore bursts
   app.put('/api/location', auth, async (req, res) => {
@@ -462,9 +566,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
     const acc = b.acc == null ? null : Math.min(100000, Math.max(0, Number(b.acc) || 0));
     const heading = b.heading == null || !Number.isFinite(Number(b.heading)) ? null : ((Number(b.heading) % 360) + 360) % 360;
-    if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
     const now = Date.now();
     if (now - (lastLoc.get(req.user.id) || 0) < 4000) return res.json({ stored: false, reason: 'too_soon' });
+    // a trip in progress ("je rentre") follows the person even when the map sharing is off: it was shared on purpose
+    app.locals.tripJob = trackTrip(req.user, lat, lng).catch(e => logger.warn?.(`trajet: ${e.message}`));
+    if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
     lastLoc.set(req.user.id, now);
     const [row] = await db.query('UPDATE users SET loc_lat=$1, loc_lng=$2, loc_acc=$3, loc_heading=$4, loc_at=now() WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at',
       [lat, lng, acc, heading, req.user.id]);
@@ -974,6 +1080,112 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.status(201).json({ ok: true });
   });
 
+  /* ---------- shared lists (shopping…), for the couple, a circle or two friends ---------- */
+  const mapItem = i => ({ id: i.id, text: i.text, by: i.by_user, done: !!i.done_at, doneBy: i.done_by || null, at: iso(i.created_at) });
+  const listEvent = async (c, user) => {
+    const ev = { kind: 'list', scope: c.conv, by: user.id };
+    if (c.kind === 'couple') notify(c.coupleId, ev); else notifyUsers(c.ids, ev);
+  };
+  app.get('/api/lists', auth, async (req, res) => {
+    const c = await convOf(req.user, req.query.scope);
+    const rows = await db.query('SELECT * FROM list_items WHERE scope=$1 ORDER BY (done_at IS NOT NULL), created_at', [c.conv]);
+    res.json({ items: rows.map(mapItem) });
+  });
+  app.post('/api/lists', auth, chatLimit, async (req, res) => {
+    const c = await convOf(req.user, req.body?.scope);
+    const t = text(req.body?.text, 'Article', 1, 80);
+    const [{ n }] = await db.query('SELECT COUNT(*) AS n FROM list_items WHERE scope=$1', [c.conv]);
+    if (Number(n) >= 200) fail(409, 'Liste pleine : enlève ce qui est déjà pris');
+    const [i] = await db.query('INSERT INTO list_items(id,scope,text,by_user) VALUES($1,$2,$3,$4) RETURNING *', [crypto.randomUUID(), c.conv, t, req.user.id]);
+    await listEvent(c, req.user);
+    res.status(201).json(mapItem(i));
+  });
+  app.patch('/api/lists/:id', auth, async (req, res) => {
+    const [i0] = await db.query('SELECT * FROM list_items WHERE id=$1', [req.params.id]);
+    if (!i0) fail(404, 'Article introuvable');
+    const c = await convOf(req.user, i0.scope);
+    if (typeof req.body?.done !== 'boolean') fail(400, 'Requête invalide');
+    const [i] = await db.query(`UPDATE list_items SET done_at=${req.body.done ? 'now()' : 'NULL'}, done_by=$2 WHERE id=$1 RETURNING *`, [i0.id, req.body.done ? req.user.id : null]);
+    await listEvent(c, req.user);
+    res.json(mapItem(i));
+  });
+  app.delete('/api/lists/:id', auth, async (req, res) => {
+    const [i0] = await db.query('SELECT * FROM list_items WHERE id=$1', [req.params.id]);
+    if (!i0) fail(404, 'Article introuvable');
+    const c = await convOf(req.user, i0.scope);
+    await db.query('DELETE FROM list_items WHERE id=$1', [i0.id]);
+    await listEvent(c, req.user);
+    res.json({ ok: true });
+  });
+  app.post('/api/lists/clear', auth, async (req, res) => {
+    const c = await convOf(req.user, req.body?.scope);
+    const n = (await db.query('DELETE FROM list_items WHERE scope=$1 AND done_at IS NOT NULL RETURNING 1', [c.conv])).length;
+    await listEvent(c, req.user);
+    res.json({ removed: n });
+  });
+
+  /* ---------- polls in a circle: everyone votes, the winner becomes an activity ---------- */
+  async function closePoll(p, by) {
+    const votes = await db.query('SELECT choice, COUNT(*) AS n FROM poll_votes WHERE poll_id=$1 GROUP BY choice', [p.id]);
+    const opts = JSON.parse(p.options);
+    let win = 0, best = -1;
+    opts.forEach((_, k) => { const n = Number(votes.find(v => Number(v.choice) === k)?.n || 0); if (n > best) { best = n; win = k; } });
+    const [x] = await db.query(`UPDATE polls SET status='closed', winner=$2, closed_at=now() WHERE id=$1 AND status='open' RETURNING *`, [p.id, win]);
+    if (!x) return null;
+    const [a] = await db.query(`INSERT INTO activities(id,by_user,target_kind,target_id,title,emoji,note) VALUES($1,$2,'circle',$3,$4,'📊','Choisi par sondage') RETURNING id`,
+      [crypto.randomUUID(), p.by_user || by.id, p.circle_id, `${p.question} : ${opts[win]}`.slice(0, 80)]);
+    await db.query('UPDATE polls SET activity_id=$2 WHERE id=$1', [p.id, a.id]);
+    if (p.by_user) await db.query(`INSERT INTO activity_rsvps(activity_id,user_id,answer) VALUES($1,$2,'yes') ON CONFLICT DO NOTHING`, [a.id, p.by_user]);
+    const [c] = await db.query('SELECT name, emoji FROM circles WHERE id=$1', [p.circle_id]);
+    notifyUsers(await circleIds(p.circle_id), { kind: 'poll', id: p.id, by: by.id }, { title: `${c.emoji || '👥'} ${c.name} · sondage terminé`, body: `« ${opts[win]} » l'emporte 🎉 : l'activité est créée` });
+    return x;
+  }
+  app.post('/api/polls', auth, async (req, res) => {
+    const cid = String(req.body?.circleId || '');
+    const members = await circleIds(cid);
+    if (!members.includes(req.user.id)) fail(404, 'Cercle introuvable');
+    const question = text(req.body?.question, 'Question', 1, 80);
+    const options = Array.isArray(req.body?.options) ? req.body.options.map(o => String(o ?? '').trim()).filter(Boolean) : [];
+    if (options.length < 2 || options.length > 6) fail(400, 'Entre 2 et 6 choix');
+    if (options.some(o => o.length > 40)) fail(400, 'Choix trop long (40 caractères)');
+    if (new Set(options.map(o => o.toLowerCase())).size !== options.length) fail(400, 'Deux choix identiques');
+    const [p] = await db.query('INSERT INTO polls(id,circle_id,by_user,question,options) VALUES($1,$2,$3,$4,$5) RETURNING *', [crypto.randomUUID(), cid, req.user.id, question, JSON.stringify(options)]);
+    const [c] = await db.query('SELECT name, emoji FROM circles WHERE id=$1', [cid]);
+    notifyUsers(members, { kind: 'poll', id: p.id, by: req.user.id }, { title: `${c.emoji || '👥'} ${c.name} · ${req.user.name} lance un sondage 📊`, body: question });
+    res.status(201).json({ id: p.id });
+  });
+  app.post('/api/polls/:id/vote', auth, async (req, res) => {
+    const [p] = await db.query('SELECT * FROM polls WHERE id=$1', [req.params.id]);
+    const members = p ? await circleIds(p.circle_id) : [];
+    if (!p || !members.includes(req.user.id)) fail(404, 'Sondage introuvable');
+    if (p.status !== 'open') fail(409, 'Ce sondage est terminé');
+    const choice = Number(req.body?.choice);
+    if (!Number.isInteger(choice) || choice < 0 || choice >= JSON.parse(p.options).length) fail(400, 'Choix invalide');
+    await db.query(`INSERT INTO poll_votes(poll_id,user_id,choice) VALUES($1,$2,$3) ON CONFLICT (poll_id,user_id) DO UPDATE SET choice=EXCLUDED.choice, at=now()`, [p.id, req.user.id, choice]);
+    const voted = (await db.query('SELECT user_id FROM poll_votes WHERE poll_id=$1', [p.id])).map(r => r.user_id);
+    if (members.every(m => voted.includes(m))) await closePoll(p, req.user); // everyone answered
+    else notifyUsers(members, { kind: 'poll', id: p.id, by: req.user.id }, null);
+    res.json({ ok: true });
+  });
+  app.post('/api/polls/:id/close', auth, async (req, res) => {
+    const [p] = await db.query('SELECT * FROM polls WHERE id=$1', [req.params.id]);
+    const members = p ? await circleIds(p.circle_id) : [];
+    if (!p || !members.includes(req.user.id)) fail(404, 'Sondage introuvable');
+    if (p.by_user !== req.user.id && (await adminOf(p.circle_id)) !== req.user.id) fail(403, 'Seul·e qui l\'a lancé (ou l\'admin) peut le clôturer');
+    if (!(await closePoll(p, req.user))) fail(409, 'Ce sondage est terminé');
+    res.json({ ok: true });
+  });
+
+  /* ---------- the couple's colour ---------- */
+  const ACCENTS = new Set(['rose', 'violet', 'bleu', 'menthe', 'corail', 'or']);
+  app.put('/api/couple/accent', auth, needCouple, async (req, res) => {
+    const a = String(req.body?.accent || '');
+    if (!ACCENTS.has(a)) fail(400, 'Couleur inconnue');
+    await db.query('UPDATE couples SET accent=$2 WHERE id=$1', [req.user.couple_id, a]);
+    notify(req.user.couple_id, { kind: 'goal', by: req.user.id });
+    res.json({ accent: a });
+  });
+
   /* ---------- people you may know, contacts found, friend requests ---------- */
   // friends of my friends and people of my circles who are not my friends yet (never someone blocked, never my partner)
   async function suggestionsFor(user) {
@@ -1214,8 +1426,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const outgoing = (await db.query('SELECT to_user FROM friend_requests WHERE from_user=$1', [user.id])).map(r => r.to_user);
     const suggest = (await suggestionsFor(user)).filter(x => !incoming.some(i => i.id === x.id));
     const hide = new Set(blocked.map(b => b.id));
+    const pollRows = circles.length ? await db.query(`SELECT * FROM polls WHERE circle_id = ANY($1) AND (status='open' OR closed_at > now() - interval '7 days') ORDER BY created_at DESC LIMIT 30`, [circles.map(c => c.id)]) : [];
+    const pv = pollRows.length ? await db.query('SELECT * FROM poll_votes WHERE poll_id = ANY($1)', [pollRows.map(p => p.id)]) : [];
+    const polls = pollRows.map(p => ({ id: p.id, circleId: p.circle_id, by: p.by_user, question: p.question, options: JSON.parse(p.options), status: p.status, winner: p.winner,
+      activityId: p.activity_id, at: iso(p.created_at), votes: Object.fromEntries(pv.filter(v => v.poll_id === p.id).map(v => [v.user_id, v.choice])) }));
+    const [hm] = await db.query('SELECT home_lat, home_lng FROM users WHERE id=$1', [user.id]);
     return {
-      day, mine, matches, board, blocked: blocked.map(b => ({ id: b.id, name: b.name })),
+      day, mine, matches, board, polls, trips: await tripsFor(user), home: hm?.home_lat != null ? { lat: hm.home_lat, lng: hm.home_lng } : null,
+      blocked: blocked.map(b => ({ id: b.id, name: b.name })),
       requests: incoming.map(u => ({ id: u.id, name: u.name, avatarId: null })), asked: outgoing, // photos stay private until friends
       suggestions: suggest.map(u => ({ id: u.id, name: nicks.get(u.id) || u.name, avatarId: u.mate ? u.avatar_id || null : null, mutual: u.mutual, mate: u.mate })),
       activities: (await activitiesFor(user)).filter(a => !hide.has(a.by)), partnerMood: partner ? toward(partner.id) : null,

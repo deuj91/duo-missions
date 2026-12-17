@@ -1087,6 +1087,99 @@ test('cercles (admin, bannir, renommer), surnoms avec notification, suggestions,
   } finally { app2.locals.stop?.(); srv2.closeAllConnections(); srv2.close(); }
 });
 
+test('je rentre (heure d\'arrivée en direct, bien arrivé·e), liste partagée, sondages, couleur du couple', async () => {
+  const sent = [];
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (to, p) => { sent.push({ ...p, id: to }); } } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  const st2 = async t => (await c2('GET', '/api/state', null, t)).body;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    const [L, E] = await Promise.all([lucas, lea].map(st2));
+    await c2('PATCH', '/api/me', { gender: 'f' }, lea);
+    // home and a trip home, followed by Lucas
+    assert.equal((await c2('POST', '/api/trips', { dest: 'home', people: [L.me.id] }, lea)).status, 400, 'pas de maison');
+    await c2('PUT', '/api/me/home', { lat: 35.1600, lng: 33.3600 }, lea);
+    assert.deepEqual((await st2(lea)).circle.home, { lat: 35.16, lng: 33.36 });
+    assert.equal((await c2('POST', '/api/trips', { dest: 'home', people: [] }, lea)).status, 400, 'personne à prévenir');
+    assert.equal((await c2('POST', '/api/trips', { dest: 'home', people: [(await st2(intrus)).me.id] }, lea)).status, 403);
+    sent.length = 0;
+    let r = await c2('POST', '/api/trips', { dest: 'home', mode: 'walk', people: [L.me.id], from: { lat: 35.1700, lng: 33.3600 } }, lea);
+    assert.equal(r.status, 201);
+    const trip = r.body;
+    assert.equal(trip.dist, 1112); assert.ok(Date.parse(trip.etaAt) > Date.now() + 15 * 60_000, 'à pied : plus d\'un quart d\'heure');
+    await wait(50);
+    assert.match(sent.find(x => x.id === L.me.id).title, /Léa rentre 🏠/); assert.match(sent.find(x => x.id === L.me.id).body, /Arrivée vers \d\d:\d\d · 1,1 km/);
+    let tl = (await st2(lucas)).circle.trips.find(t => t.id === trip.id);
+    assert.equal(tl.status, 'active'); assert.equal(tl.watchers, undefined, 'la liste des personnes : pour elle seule');
+    // she moves (even without sharing her position on the map): live ETA, then arrival → "bien arrivée"
+    await c2('PATCH', '/api/me', { shareLocation: false }, lea);
+    await c2('PUT', '/api/location', { lat: 35.1650, lng: 33.3600, acc: 10 }, lea); await app2.locals.tripJob;
+    tl = (await st2(lucas)).circle.trips.find(t => t.id === trip.id);
+    assert.ok(tl.dist > 500 && tl.dist < 600, String(tl.dist));
+    sent.length = 0;
+    await wait(4100);
+    await c2('PUT', '/api/location', { lat: 35.16005, lng: 33.36005, acc: 10 }, lea); await app2.locals.tripJob;
+    await wait(50);
+    assert.equal((await st2(lucas)).circle.trips.find(t => t.id === trip.id).status, 'arrived');
+    assert.equal(sent.find(x => x.id === L.me.id).title, 'Léa est bien arrivée 🏠');
+    // a trip to a place, cancelled; "bien arrivée" in one tap
+    r = await c2('POST', '/api/trips', { dest: { name: 'Plage', lat: 34.9, lng: 33.6 }, people: [L.me.id], from: { lat: 35.17, lng: 33.36 } }, lea);
+    assert.equal((await c2('POST', `/api/trips/${r.body.id}/cancel`, null, lucas)).status, 404);
+    assert.equal((await c2('POST', `/api/trips/${r.body.id}/cancel`, null, lea)).body.status, 'cancelled');
+    assert.equal((await c2('POST', `/api/trips/${r.body.id}/arrived`, null, lea)).status, 409);
+    sent.length = 0;
+    assert.equal((await c2('POST', '/api/arrived', { people: [L.me.id], where: 'chez Sam' }, lea)).body.told, 1);
+    await wait(50);
+    assert.deepEqual([sent[0].title, sent[0].body], ['Léa est bien arrivée ✅', 'À chez Sam'.replace('À chez', 'À chez')]);
+    // shared list: add, tick, live for the other, clear what is taken
+    const scope = `couple:${L.couple.id}`;
+    const i1 = (await c2('POST', '/api/lists', { scope, text: 'Lait' }, lucas)).body;
+    await c2('POST', '/api/lists', { scope, text: 'Pain' }, lea);
+    assert.equal((await c2('POST', '/api/lists', { scope, text: '' }, lea)).status, 400);
+    assert.equal((await c2('GET', `/api/lists?scope=${scope}`, null, intrus)).status, 404);
+    assert.equal((await c2('PATCH', `/api/lists/${i1.id}`, { done: true }, lea)).body.doneBy, E.me.id);
+    let items = (await c2('GET', `/api/lists?scope=${scope}`, null, lucas)).body.items;
+    assert.deepEqual(items.map(i => [i.text, i.done]), [['Pain', false], ['Lait', true]]);
+    assert.equal((await c2('POST', '/api/lists/clear', { scope }, lucas)).body.removed, 1);
+    assert.equal((await c2('DELETE', `/api/lists/${items[0].id}`, null, intrus)).status, 404);
+    await c2('DELETE', `/api/lists/${items[0].id}`, null, lea);
+    // a poll in a circle: everyone votes → closed, the winner becomes an activity
+    const sam = (await c2('POST', '/api/auth/register', { email: 'sam2@test.fr', password: 'motdepasse1', name: 'Sam' })).body.token;
+    const S = await st2(sam);
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, lucas)).body.code }, sam);
+    const cid = (await c2('POST', '/api/circles', { name: 'Soirée', members: [E.me.id, S.me.id] }, lucas)).body.id;
+    assert.equal((await c2('POST', '/api/polls', { circleId: cid, question: 'Quel soir ?', options: ['Vendredi'] }, lucas)).status, 400);
+    assert.equal((await c2('POST', '/api/polls', { circleId: cid, question: 'Quel soir ?', options: ['Ven', 'ven'] }, lucas)).status, 400);
+    const pid = (await c2('POST', '/api/polls', { circleId: cid, question: 'Quel soir ?', options: ['Vendredi', 'Samedi'] }, lucas)).body.id;
+    assert.equal((await c2('POST', `/api/polls/${pid}/vote`, { choice: 5 }, lea)).status, 400);
+    await c2('POST', `/api/polls/${pid}/vote`, { choice: 1 }, lea);
+    await c2('POST', `/api/polls/${pid}/vote`, { choice: 1 }, sam);
+    assert.equal((await st2(lucas)).circle.polls.find(p => p.id === pid).status, 'open');
+    assert.equal((await c2('POST', `/api/polls/${pid}/close`, null, sam)).status, 403, 'ni auteur ni admin');
+    sent.length = 0;
+    await c2('POST', `/api/polls/${pid}/vote`, { choice: 0 }, lucas); // the last vote closes it
+    await wait(50);
+    let st = await st2(lea);
+    const poll = st.circle.polls.find(p => p.id === pid);
+    assert.equal(poll.status, 'closed'); assert.equal(poll.winner, 1);
+    const act = st.circle.activities.find(a => a.id === poll.activityId);
+    assert.equal(act.title, 'Quel soir ? : Samedi'); assert.equal(act.to.id, cid);
+    assert.match(sent.find(x => x.id === S.me.id).body, /« Samedi » l'emporte/);
+    assert.equal((await c2('POST', `/api/polls/${pid}/vote`, { choice: 0 }, sam)).status, 409);
+    // the couple's colour
+    assert.equal((await c2('PUT', '/api/couple/accent', { accent: 'fluo' }, lea)).status, 400);
+    assert.equal((await c2('PUT', '/api/couple/accent', { accent: 'menthe' }, lea)).status, 200);
+    assert.equal((await st2(lucas)).couple.accent, 'menthe');
+    // tidy up
+    await c2('PUT', '/api/couple/accent', { accent: 'rose' }, lea);
+    for (const t of [lucas, lea, sam]) await c2('POST', `/api/circles/${cid}/leave`, null, t);
+    await c2('DELETE', `/api/friends/${S.me.id}`, null, lucas);
+    await c2('PATCH', '/api/me', { gender: null }, lea);
+  } finally { app2.locals.stop?.(); srv2.closeAllConnections(); srv2.close(); }
+});
+
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   assert.equal((await state(lucas)).partner.online, false);

@@ -3,6 +3,7 @@ import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLoca
 import { useAvatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
 import Album from './Album.jsx';
+import ShopList from './ShopList.jsx';
 import { dayKey } from '../../shared/challenges.js';
 
 const HEART = 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z';
@@ -172,6 +173,9 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         </>) : <p className="muted small">Un rêve à deux (un voyage, un resto…) : chaque mission réussie vous en rapproche.</p>}
       </div>
 
+      <Fold id="list" title="Liste de courses 🛒" summary="Partagée en direct">
+        <ShopList scope={`couple:${state.couple.id}`} title="du couple" me={me} names={{ [partner.id]: partner.name }} toast={toast || (() => {})} />
+      </Fold>
       <Fold id="album" title="Souvenirs 📸" summary="Vos photos, mission après mission" defaultOpen>
         <Album scope={`couple:${state.couple.id}`} title="Votre album" me={me} names={{ [partner.id]: partner.name }} toast={toast || (() => {})} compact
           missions={state.missions.filter(m => m.status === 'validated').slice(-20).reverse()} />

@@ -6,6 +6,9 @@ import Chat from './Chat.jsx';
 import Album from './Album.jsx';
 import { Danger } from './Settings.jsx';
 import { ReportForm } from './Report.jsx';
+import { TripForm, ArrivedForm, TripBar, useTripSender } from './Trip.jsx';
+import ShopList from './ShopList.jsx';
+import Polls from './Polls.jsx';
 
 /* ---------- who is around me: partner, friends, people met in circles ---------- */
 export function useCircle(state) {
@@ -134,7 +137,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
         <span aria-hidden="true" />
       </div>
       <header className="pp-h">
-        <h2>{pane ? { mood: 'Mon humeur', activity: 'Proposer une activité', circle: 'Nouveau cercle', invite: 'Inviter des proches', person: pane.target?.name, board: 'Classement', album: 'Souvenirs', cset: 'Réglages du cercle' }[pane.kind] : 'Mes proches'}</h2>
+        <h2>{pane ? { mood: 'Mon humeur', activity: 'Proposer une activité', circle: 'Nouveau cercle', invite: 'Inviter des proches', person: pane.target?.name, board: 'Classement', album: 'Souvenirs', cset: 'Réglages du cercle', trip: 'Je rentre', arrived: 'Bien arrivé·e', polls: 'Sondages', list: 'Liste partagée' }[pane.kind] : 'Mes proches'}</h2>
         {pane && <button className="link" onClick={() => setPane(null)}>‹ Retour</button>}
         <button className="xbtn" onClick={close} aria-label="Fermer le menu">×</button>
       </header>
@@ -145,6 +148,10 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
           {pane?.kind === 'circle' && <NewCircle c={c} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'invite' && <Invite me={state.me} busyAct={act} />}
           {pane?.kind === 'person' && <PersonActions p={pane.target} busyAct={act} onDone={() => setPane(null)} />}
+          {pane?.kind === 'trip' && <TripForm c={c} busyAct={act} onDone={close} />}
+          {pane?.kind === 'arrived' && <ArrivedForm c={c} busyAct={act} onDone={close} />}
+          {pane?.kind === 'polls' && <Polls g={c.circles.find(x => x.id === pane.target.id) || pane.target} c={c} me={state.me} busyAct={act} />}
+          {pane?.kind === 'list' && <ShopList scope={pane.target.scope} title={pane.target.title} me={state.me} names={c.names} toast={toast} />}
           {pane?.kind === 'board' && <Board g={pane.target} c={c} me={state.me} />}
           {pane?.kind === 'cset' && <CircleSettings g={c.circles.find(x => x.id === pane.target.id) || pane.target} c={c} me={state.me} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'album' && <Album scope={pane.target.scope} title={pane.target.title} me={state.me} names={c.names} toast={toast} />}
@@ -175,9 +182,14 @@ function Row({ p, rel, conv, onChat, setPane, myMood }) {
 }
 
 function PeopleList({ state, c, setPane, act, onChat, onCouple }) {
+  const openPolls = id => (c.polls || []).filter(p => p.circleId === id && p.status === 'open' && !(state.me.id in p.votes)).length;
   const conv = id => c.convs.find(v => v.kind !== 'circle' && v.with[0] === id);
   const acts = (c.activities || []).filter(a => a.status === 'open');
   return (<>
+    <div className="pp-quick">
+      <button className="btn" onClick={() => setPane({ kind: 'trip' })}>🏠 Je rentre</button>
+      <button className="btn ghost" onClick={() => setPane({ kind: 'arrived' })}>✅ Bien arrivé·e</button>
+    </div>
     <div className="pp-me">
       <span>Mon humeur du jour : <b>{c.mine?.['*'] ? moodLabel(c.mine['*']) : 'pas encore dite'}</b></span>
       <button className="btn sm ghost" onClick={() => setPane({ kind: 'mood', target: null })}>Changer</button>
@@ -228,11 +240,15 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple }) {
                 <span className="stack">{g.members.filter(id => id !== state.me.id).slice(0, 5).map(id => <Avatar key={id} user={c.byId[id] || { name: c.names[id] }} size={20} />)}<small>{g.members.length} membres</small></span>
               </span>
               <span className="pp-acts">
-                <button className="ic" onClick={() => setPane({ kind: 'cset', target: g })} aria-label={`Réglages du cercle ${g.name}`}>⚙️</button>
-                <button className="ic" onClick={() => setPane({ kind: 'board', target: g })} aria-label={`Classement du cercle ${g.name}`}>🏆</button>
-                <button className="ic" onClick={() => setPane({ kind: 'album', target: { scope: `circle:${g.id}`, title: g.name } })} aria-label={`Souvenirs du cercle ${g.name}`}>📸</button>
                 <button className="ic" onClick={() => setPane({ kind: 'activity', target: { kind: 'circle', id: g.id, name: g.name } })} aria-label={`Proposer une activité au cercle ${g.name}`}>🎉</button>
                 {v && <button className="ic" onClick={() => onChat(v.id)} aria-label={`Discussion du cercle ${g.name}`}>💬{v.unread > 0 && <i className="dot" />}</button>}
+              </span>
+              <span className="g-tools">
+                <button onClick={() => setPane({ kind: 'polls', target: g })} aria-label={`Sondages du cercle ${g.name}`}>📊 Sondages{openPolls(g.id) > 0 && <i className="cnt">{openPolls(g.id)}</i>}</button>
+                <button onClick={() => setPane({ kind: 'list', target: { scope: `circle:${g.id}`, title: g.name } })} aria-label={`Liste partagée du cercle ${g.name}`}>🛒 Liste</button>
+                <button onClick={() => setPane({ kind: 'album', target: { scope: `circle:${g.id}`, title: g.name } })} aria-label={`Souvenirs du cercle ${g.name}`}>📸 Souvenirs</button>
+                <button onClick={() => setPane({ kind: 'board', target: g })} aria-label={`Classement du cercle ${g.name}`}>🏆 Classement</button>
+                <button onClick={() => setPane({ kind: 'cset', target: g })} aria-label={`Réglages du cercle ${g.name}`}>⚙️ Réglages</button>
               </span>
             </li>
           );
@@ -507,6 +523,7 @@ export function InviteAccept({ state, reload, toast }) {
 export function SoloHome({ state, reload, logout, toast, onCouple }) {
   const c = useCircle(state);
   const [set, setSet] = useState(false);
+  useTripSender(state);
   return (
     <main className="solo">
       <header className="solo-h">
@@ -523,6 +540,7 @@ export function SoloHome({ state, reload, logout, toast, onCouple }) {
           <Danger blocked={c.blocked || []} onUnblock={b => api('DELETE', `/blocks/${b.id}`).then(reload).then(() => toast(`${b.name} débloqué·e`, ''))} onDeleted={logout} toast={toast} />
         </section>
       )}
+      <TripBar state={state} reload={reload} toast={toast} />
       <section className="solo-hero">
         <h1>Salut {state.me.name} 👋</h1>
         <p>Ton cercle : {c.friends.length} ami{c.friends.length > 1 ? 's' : ''}, {c.circles.length} cercle{c.circles.length > 1 ? 's' : ''}.</p>

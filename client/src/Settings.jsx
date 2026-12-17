@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { ACCENTS, setTheme, themeChoice } from './theme.js';
 import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock }) {
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock, accent, onAccent }) {
   const [name, setName] = useState(me.name);
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
@@ -113,9 +114,33 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <p>Dans Safari, touche Partager puis « Sur l'écran d'accueil ». Loove s'ouvrira en plein écran et pourra t'envoyer des notifications.</p>
         </div>
       )}
+      <Appearance accent={accent} onAccent={onAccent} />
       <div className="row"><button className="btn ghost" onClick={onLogout}>Se déconnecter</button></div>
       <Danger blocked={blocked} onUnblock={onUnblock} onDeleted={onLogout} toast={toast} />
     </>
+  );
+}
+
+/* dark / light / auto for me, and the colour of the couple (both of us see it) */
+export function Appearance({ accent, onAccent }) {
+  const [t, setT] = useState(themeChoice());
+  return (
+    <section className="appearance" aria-label="Apparence">
+      <h3 className="f">Apparence</h3>
+      <div className="seg" role="group" aria-label="Thème">
+        {[['dark', '🌙 Sombre'], ['light', '☀️ Clair'], ['auto', '🌗 Auto']].map(([k, l]) => (
+          <button key={k} type="button" aria-pressed={t === k} onClick={() => { setTheme(k); setT(k); }}>{l}</button>
+        ))}
+      </div>
+      {onAccent && <>
+        <p className="f">Couleur du couple <small className="muted">(vous la voyez tous les deux)</small></p>
+        <div className="swatches" role="radiogroup" aria-label="Couleur du couple">
+          {ACCENTS.map(([k, l, hex]) => (
+            <button key={k} type="button" role="radio" aria-checked={(accent || 'rose') === k} aria-label={l} title={l} style={{ '--sw': hex }} onClick={() => onAccent(k)} />
+          ))}
+        </div>
+      </>}
+    </section>
   );
 }
 

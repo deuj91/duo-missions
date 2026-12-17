@@ -26,6 +26,8 @@ import MapSearch from './MapSearch.jsx';
 import StreetView from './StreetView.jsx';
 import { backgroundLocation } from './native.js';
 import LocationFix from './LocationFix.jsx';
+import { TripBar } from './Trip.jsx';
+import { setAccent } from './theme.js';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
@@ -200,18 +202,21 @@ export default function Main({ state: raw, reload, logout, fb }) {
   // a refused or failed send is retried a few seconds later; a heartbeat every minute keeps "il y a x min" honest
   const sent = useRef({ at: 0, pos: null });
   const [beat, setBeat] = useState(0);
+  // a trip in progress ("je rentre") also sends the position, even when the map sharing is off
+  const onTrip = (state.circle?.trips || []).some(t => t.by === me.id && t.status === 'active');
+  const sending = me.shareLocation || onTrip;
   useEffect(() => {
-    if (!me.shareLocation) return;
-    const t = setInterval(() => { if (document.visibilityState === 'visible') setBeat(b => b + 1); }, 60_000);
+    if (!sending) return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') setBeat(b => b + 1); }, onTrip ? 20_000 : 60_000);
     // back in the app: send the position at once (it pauses while the app is in the background)
     const back = () => { if (document.visibilityState === 'visible') { sent.current = { at: 0, pos: null }; setBeat(b => b + 1); } };
     document.addEventListener('visibilitychange', back);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', back); };
-  }, [me.shareLocation]);
+  }, [sending, onTrip]);
   useEffect(() => {
-    if (!me.shareLocation || !geo.pos) return;
+    if (!sending || !geo.pos) return;
     const t = Date.now(), last = sent.current;
-    if (last.pos && t - last.at < 20_000 && distanceKm(last.pos, geo.pos) < 0.03) return;
+    if (last.pos && t - last.at < (onTrip ? 8000 : 20_000) && distanceKm(last.pos, geo.pos) < 0.03) return;
     sent.current = { at: t, pos: geo.pos };
     let retry;
     const again = () => { sent.current = { at: 0, pos: null }; retry = setTimeout(() => setBeat(b => b + 1), 5000); };
@@ -219,7 +224,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       .then(r => { if (!r.stored && r.reason === 'too_soon') again(); })
       .catch(again);
     return () => clearTimeout(retry);
-  }, [geo.pos, geo.acc, geo.heading, me.shareLocation, beat]);
+  }, [geo.pos, geo.acc, geo.heading, sending, beat]);
   const setSharing = on => act(() => api('PATCH', '/me', { shareLocation: on }), () => {
     sent.current = { at: 0, pos: null };
     toast(on ? 'Position partagée' : 'Position masquée', on ? `${partner.name} te voit sur sa carte quand ton app est ouverte` : `${partner.name} ne te voit plus`);
@@ -286,6 +291,16 @@ export default function Main({ state: raw, reload, logout, fb }) {
     else setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() });
   };
   const openRef = useRef(null);
+  useEffect(() => {
+    const h = e => {
+      const t = e.detail?.trip;
+      const pos = t?.pos || (partner && e.detail?.id === partner.id ? partner.location : null);
+      setSheet(null); setSelected(null); setPlace(null); setFollow(false); setTab('map');
+      if (pos) setFocus({ lat: pos.lat, lng: pos.lng, zoom: 15, k: Date.now() });
+    };
+    window.addEventListener('dm-focus-user', h);
+    return () => window.removeEventListener('dm-focus-user', h);
+  }, [partner]);
   openRef.current = ({ id, kind, place }) => {
     const m = missions.find(x => x.id === id);
     if (kind === 'place_alert' && place && Number.isFinite(place.lat)) {
@@ -355,6 +370,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />
       <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />
       {geo.denied && <LocationFix onRetry={geo.retry} />}
+      <TripBar state={state} reload={reload} toast={toast} />
       <main className="views" ref={viewsRef}>
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
           <MapBoundary key={engine} onError={mapFailed}>
@@ -540,6 +556,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
 
       <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
         <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
+          accent={state.couple.accent} onAccent={a => { setAccent(a); act(() => api('PUT', '/couple/accent', { accent: a }), () => {}); }}
           blocked={state.circle?.blocked || []} onUnblock={b => act(() => api('DELETE', `/blocks/${b.id}`), () => toast(`${b.name} débloqué·e`, ''))}
           showPlaces={showPlaces} onPlaces={v => { setShowPlaces(v); store.set('dm_places', v ? 'on' : 'off'); if (!v) setPlace(null); }}
           onShare={setSharing} onMe={p => act(() => api('PATCH', '/me', p), () => {})} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
