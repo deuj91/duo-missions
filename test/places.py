@@ -50,6 +50,20 @@ async def main():
             assert "Banque (non affichée)" not in kinds, kinds
             assert "Bar Le Néon" in kinds and "Zara Ledra" in kinds, kinds
             await p.screenshot(path=str(SHOTS / "places-jour.png"))
+            # icons are fixed: every place on screen keeps its icon at every zoom, even when icons touch
+            for z in (14, 15, 16.5, 18):
+                await p.evaluate(f"document.querySelector('.mapview .map')._map.jumpTo({{center:[33.3655,35.1730], zoom:{z}}})")
+                await p.wait_for_timeout(1200)
+                got, want = await p.evaluate("""(() => { const m = document.querySelector('.mapview .map')._map, c = m.getCanvas();
+                  const W = c.clientWidth, H = c.clientHeight;
+                  const pts = [[33.3655,35.1735],[33.3612,35.1712],[33.3690,35.1760],[33.3628,35.1745],[33.3670,35.1708],[33.3600,35.1760],[33.3705,35.1725],[33.3640,35.1695],[33.3585,35.1690],[33.3720,35.1748],[33.3622,35.1770],[33.3740,35.1700]];
+                  const inside = pts.filter(q => { const s = m.project(q); return s.x > 4 && s.y > 4 && s.x < W - 4 && s.y < H - 4; }).length;
+                  const names = new Set(m.queryRenderedFeatures({ layers: ['places'] }).map(f => f.properties.name));
+                  return [names.size, inside]; })()""")
+                assert got >= want, f"zoom {z} : {got} icônes pour {want} adresses à l'écran"
+            print("icônes fixes : chaque adresse à l'écran garde son icône, du zoom 14 au zoom 18")
+            await p.evaluate("document.querySelector('.mapview .map')._map.jumpTo({center:[33.3655,35.1730], zoom:15.3})")
+            await p.wait_for_timeout(800)
 
             # tap the bar icon
             pt = await p.evaluate("(() => { const m = document.querySelector('.mapview .map')._map; const r = m.getContainer().getBoundingClientRect(); const q = m.project([33.3655,35.1735]); return {x: r.left + q.x, y: r.top + q.y}; })()")

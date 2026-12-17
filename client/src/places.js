@@ -66,14 +66,16 @@ export function addPlacesLayer(map, { visible = true, before } = {}) {
   const src = map.getSource('openmaptiles') ? 'openmaptiles' : Object.keys(map.getStyle().sources).find(k => map.getStyle().sources[k].type === 'vector');
   if (!src || map.getLayer('places')) return false;
   map.addLayer({
-    id: 'places', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 13.5,
+    id: 'places', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 12,
     filter: ['!=', PLACE_TYPE_EXPR, ''],
     layout: {
       visibility: visible ? 'visible' : 'none',
       'icon-image': ['concat', 'place-', PLACE_TYPE_EXPR],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 13.5, 0.7, 16, 0.95, 18, 1.1],
-      'icon-padding': 6,
-      'icon-allow-overlap': false,
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 14, 0.7, 16, 0.95, 18, 1.1],
+      // icons never vanish: no hiding when they touch a street name or another icon
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      'icon-pitch-alignment': 'viewport',
       'symbol-sort-key': ['coalesce', ['get', 'rank'], 99],
     },
   }, before);

@@ -106,7 +106,7 @@ export default function MapView({
     placesTimer.current = setTimeout(async () => {
       const m = map.current, g = layers.current.places;
       if (!m || !g || !el.current) return;
-      if (!cb.current.showPlaces || m.getZoom() < 15) { g.clearLayers(); el.current.dataset.places = '0'; return; }
+      if (!cb.current.showPlaces || m.getZoom() < 14) { g.clearLayers(); el.current.dataset.places = '0'; return; }
       placesReq.current?.abort();
       const ac = new AbortController(); placesReq.current = ac;
       const b = m.getBounds();
