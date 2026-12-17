@@ -898,3 +898,21 @@ body:has(.sheet.on) .peoplebtn, body:has(.chat) .peoplebtn, body:has(.matchfx) .
 .wl-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .35); transition: width .2s; }
 .wl-dots i.on { width: 22px; border-radius: 4px; background: #fff; }
 .welcome .btn.ghost { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .3); color: #fff; }
+.rec-level { display: inline-flex; align-items: center; gap: 3px; height: 24px; }
+.rec-level i { width: 4px; border-radius: 2px; background: #ff8aa5; transition: height .08s; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.realname { font-weight: 600; color: var(--mute); font-size: 12.5px; }
+.csets h3.f { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.admin-tag { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: rgba(255, 210, 63, .18); color: #ffd27a; text-transform: none; letter-spacing: 0; }
+.members { list-style: none; margin: 0 0 8px; padding: 0; }
+.members li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sugg { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; list-style: none; margin: 0; }
+.sugg li { flex: none; width: 128px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 8px; border-radius: 14px; background: rgba(255, 255, 255, .05); text-align: center; }
+.sugg b { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sugg small { font-size: 11px; color: var(--mute); min-height: 28px; }
+.row-btns { flex-direction: row; }
+.nets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0; }
+.net { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 14px; background: rgba(255, 255, 255, .06); color: #fff; text-decoration: none; }
+.net span { font-size: 24px; }
+.net small { font-size: 11px; font-weight: 700; }
+.contacts { margin: 10px 0; }

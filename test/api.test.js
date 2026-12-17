@@ -998,6 +998,95 @@ test('mot de passe oublié, photos/vocaux/réactions, souvenirs, classement, blo
   await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, lucas); await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, lea);
 });
 
+test('cercles (admin, bannir, renommer), surnoms avec notification, suggestions, demandes d\'ami, contacts', async () => {
+  const sent = [];
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (to, p) => { sent.push({ ...p, id: to }); } } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  const st2 = async t => (await c2('GET', '/api/state', null, t)).body;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    const reg = async (email, name) => (await c2('POST', '/api/auth/register', { email, password: 'motdepasse1', name })).body.token;
+    const kim = await reg('kim@test.fr', 'Kim'), tom = await reg('tom@test.fr', 'Tom');
+    const [L, E, K, T] = await Promise.all([lucas, lea, kim, tom].map(st2));
+    await c2('PATCH', '/api/me', { gender: 'f' }, lea);
+    // nickname: only for my people; shown to me everywhere; the person is told
+    assert.equal((await c2('PUT', `/api/nicknames/${K.me.id}`, { name: 'Kiki' }, lucas)).status, 404, 'pas encore ami');
+    let r = await c2('PUT', `/api/nicknames/${E.me.id}`, { name: 'Lyna' }, lucas);
+    assert.equal(r.body.name, 'Lyna');
+    await wait(50);
+    const told = sent.find(x => x.id === E.me.id && x.kind === 'nickname');
+    assert.equal(told.body, 'Lucas vous a renommée en Lyna');
+    let st = await st2(lucas);
+    assert.equal(st.partner.name, 'Lyna'); assert.equal(st.partner.realName, 'Léa');
+    assert.equal(st.circle.convs.find(c => c.kind === 'couple').title, 'Lyna');
+    assert.equal((await st2(lea)).me.name, 'Léa', 'son vrai prénom ne change pas');
+    // my notifications use my name for her
+    sent.length = 0;
+    await c2('POST', '/api/messages', { body: 'coucou' }, lea);
+    await wait(50);
+    assert.equal(sent.find(x => x.id === L.me.id).title, 'Lyna 💬');
+    assert.equal((await c2('PUT', `/api/nicknames/${E.me.id}`, { name: '' }, lucas)).body.name, null);
+    assert.equal((await st2(lucas)).partner.name, 'Léa');
+    // friends of friends become suggestions; a request; accept
+    const linv = (await c2('GET', '/api/invite', null, lucas)).body.code;
+    await c2('POST', '/api/friends', { code: linv }, kim);
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, kim)).body.code }, tom);
+    st = await st2(lucas);
+    const sg = st.circle.suggestions.find(x => x.id === T.me.id);
+    assert.equal(sg.mutual, 1); assert.equal(sg.avatarId, null);
+    assert.equal((await c2('POST', '/api/friend-requests', { userId: E.me.id }, tom)).status, 403, 'une inconnue : lien d\'invitation');
+    sent.length = 0;
+    assert.equal((await c2('POST', '/api/friend-requests', { userId: T.me.id }, lucas)).status, 201);
+    await wait(50);
+    assert.match(sent.find(x => x.id === T.me.id).title, /Lucas veut t'ajouter/);
+    assert.deepEqual((await st2(tom)).circle.requests.map(x => x.name), ['Lucas']);
+    assert.deepEqual((await st2(lucas)).circle.asked, [T.me.id]);
+    assert.equal((await c2('POST', `/api/friend-requests/${T.me.id}/accept`, null, lucas)).status, 404, 'seul le destinataire accepte');
+    assert.equal((await c2('POST', `/api/friend-requests/${L.me.id}/accept`, null, tom)).status, 200);
+    assert.ok((await st2(lucas)).circle.friends.some(f => f.id === T.me.id));
+    // contacts: e-mails that already use Loove, then a request thanks to the e-mail
+    const nora = await reg('nora@test.fr', 'Nora');
+    r = await c2('POST', '/api/contacts/match', { emails: ['NORA@test.fr', 'pas-la@test.fr', 'tom@test.fr', 'nimporte'] }, kim);
+    assert.deepEqual(r.body.found.map(x => [x.name, x.friend]).sort(), [['Nora', false], ['Tom', true]]);
+    const N = await st2(nora);
+    assert.equal((await c2('POST', '/api/friend-requests', { userId: N.me.id }, kim)).status, 403);
+    assert.equal((await c2('POST', '/api/friend-requests', { userId: N.me.id, email: 'nora@test.fr' }, kim)).status, 201);
+    assert.equal((await c2('POST', '/api/friend-requests', { userId: K.me.id }, nora)).status, 200, 'demande croisée : amis direct');
+    assert.ok((await st2(kim)).circle.friends.some(f => f.id === N.me.id));
+    // a circle: admin = creator; members can rename (everyone is told); the admin bans, and can lift the ban
+    const conv = (await c2('POST', '/api/circles', { name: 'Foot', emoji: '⚽', members: [K.me.id, T.me.id] }, lucas)).body.conv;
+    const cid = conv.slice(7);
+    st = await st2(lucas);
+    assert.equal(st.circle.circles.find(c => c.id === cid).admin, L.me.id);
+    sent.length = 0;
+    assert.equal((await c2('PATCH', `/api/circles/${cid}`, { name: 'Foot du jeudi', emoji: '⚽' }, kim)).status, 200);
+    await wait(50);
+    assert.match(sent.find(x => x.id === L.me.id).body, /s'appelle maintenant « Foot du jeudi »/);
+    assert.equal((await c2('POST', `/api/circles/${cid}/ban`, { userId: T.me.id }, kim)).status, 403, 'pas admin');
+    assert.equal((await c2('POST', `/api/circles/${cid}/ban`, { userId: L.me.id }, lucas)).status, 400);
+    sent.length = 0;
+    assert.equal((await c2('POST', `/api/circles/${cid}/ban`, { userId: T.me.id }, lucas)).status, 200);
+    await wait(50);
+    assert.match(sent.find(x => x.id === T.me.id).title, /retiré/);
+    assert.ok(!(await st2(tom)).circle.circles.some(c => c.id === cid));
+    assert.equal((await c2('GET', `/api/messages?conv=${conv}`, null, tom)).status, 404);
+    assert.equal((await c2('POST', `/api/circles/${cid}/members`, { members: [T.me.id] }, lucas)).status, 403, 'banni : pas de retour');
+    assert.deepEqual((await st2(lucas)).circle.circles.find(c => c.id === cid).banned.map(b => b.name), ['Tom']);
+    assert.equal((await st2(kim)).circle.circles.find(c => c.id === cid).banned, undefined, 'la liste des bannis : admin seulement');
+    await c2('DELETE', `/api/circles/${cid}/ban/${T.me.id}`, null, lucas);
+    assert.equal((await c2('POST', `/api/circles/${cid}/members`, { members: [T.me.id] }, lucas)).status, 200);
+    // the admin leaves: the longest member takes over
+    await c2('POST', `/api/circles/${cid}/leave`, null, lucas);
+    assert.equal((await st2(kim)).circle.circles.find(c => c.id === cid).admin, K.me.id);
+    // tidy up
+    for (const t of [kim, tom]) await c2('POST', `/api/circles/${cid}/leave`, null, t);
+    for (const x of [K, T]) await c2('DELETE', `/api/friends/${x.me.id}`, null, lucas);
+    await c2('PATCH', '/api/me', { gender: null }, lea);
+  } finally { app2.locals.stop?.(); srv2.closeAllConnections(); srv2.close(); }
+});
+
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   assert.equal((await state(lucas)).partner.online, false);

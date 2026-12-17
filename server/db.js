@@ -342,6 +342,29 @@ CREATE TABLE IF NOT EXISTS memories (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS memories_scope ON memories(scope, created_at);
+-- V16: banned from a circle, my own names for my contacts
+CREATE TABLE IF NOT EXISTS circle_bans (
+  circle_id TEXT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  by_user TEXT,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (circle_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS nicknames (
+  owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner, target)
+);
+-- V17: friend requests (people you may know, contacts found)
+CREATE TABLE IF NOT EXISTS friend_requests (
+  from_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (from_user, to_user)
+);
+CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_user);
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

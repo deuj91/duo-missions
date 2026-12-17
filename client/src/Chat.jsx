@@ -35,7 +35,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const [report, setReport] = useState(null); // { p, messageId }
   const [view, setView] = useState(null); // a photo, full screen
   const photoIn = useRef(null);
-  const rec = useRecorder((media, preview) => sendMedia(media, preview));
+  const rec = useRecorder((media, preview, problem) => (problem ? setErr(problem) : sendMedia(media, preview)));
 
   const markRead = () => api('POST', '/messages/read', { conv: conv.id }).then(() => onRead?.(conv.id)).catch(() => {});
 
@@ -204,7 +204,9 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       {err && <p className="chat-err" role="alert">{err}</p>}
       {rec.on && (
         <div className="rec-bar" role="status">
-          <span className="rec-dot" aria-hidden="true" /> Enregistrement… {fmtSecs(rec.secs)}
+          <span className="rec-dot" aria-hidden="true" /> {fmtSecs(rec.secs)}
+          <span className="rec-level" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map(i => <i key={i} style={{ height: `${Math.max(3, Math.min(22, rec.level * 70 * (0.6 + ((i * 37) % 7) / 10)))}px` }} />)}</span>
+          <span className="sr-only">Enregistrement en cours</span>
           <button className="btn ghost sm" onClick={rec.cancel}>Annuler</button>
           <button className="btn sm" onClick={rec.stop}>Envoyer</button>
         </div>
@@ -222,14 +224,14 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         <button type="button" className="chat-att" onClick={() => photoIn.current?.click()} aria-label="Envoyer une photo">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
         </button>
-        <MicButton dict={dict} label="Dicter un message" />
+        {!rec.supported && <MicButton dict={dict} label="Dicter un message" />}
         {text.trim() || !rec.supported ? (
           <button className="chat-send" type="submit" disabled={!text.trim()} aria-label="Envoyer">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" /></svg>
           </button>
         ) : (
-          <button type="button" className={`chat-send voice${rec.on ? ' on' : ''}`} onClick={() => (rec.on ? rec.stop() : rec.start().catch(e => setErr(e.message)))} aria-label={rec.on ? 'Envoyer le vocal' : 'Enregistrer un vocal'}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10h2v4H4zm4-3h2v10H8zm4-4h2v18h-2zm4 4h2v10h-2zm4 3h2v4h-2z" /></svg>
+          <button type="button" className={`chat-send voice${rec.on ? ' on' : ''}`} onClick={() => { setErr(''); if (rec.on) rec.stop(); else rec.start().catch(e => setErr(e.message)); }} aria-label={rec.on ? 'Envoyer le vocal' : 'Enregistrer un vocal'}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
           </button>
         )}
       </form>
@@ -278,38 +280,72 @@ function Voice({ media, mine }) {
   );
 }
 
-/* record a voice message (2 minutes at most) */
+/* record a voice message (2 minutes at most).
+   iPhone: one piece at the end (Safari's timed pieces don't join into a playable file), a level meter that moves
+   when you speak, and a clear message when the phone gives no sound. */
 function useRecorder(onDone) {
   const supported = typeof window !== 'undefined' && !!window.MediaRecorder && !!navigator.mediaDevices?.getUserMedia;
   const [on, setOn] = useState(false);
   const [secs, setSecs] = useState(0);
+  const [level, setLevel] = useState(0);
   const r = useRef(null);
-  const stopAll = () => { const x = r.current; if (!x) return; clearInterval(x.timer); x.stream.getTracks().forEach(t => t.stop()); r.current = null; setOn(false); };
+  const stopAll = () => {
+    const x = r.current; if (!x) return;
+    clearInterval(x.timer); cancelAnimationFrame(x.raf);
+    x.stream.getTracks().forEach(t => t.stop());
+    x.ctx?.close().catch(() => {});
+    r.current = null; setOn(false); setLevel(0);
+  };
   async function start() {
     if (!supported) throw new Error('Vocal indisponible sur ce téléphone');
+    if (r.current) return;
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { throw new Error('Micro refusé : autorise-le dans les réglages'); }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { throw new Error(e?.name === 'NotAllowedError' ? 'Micro refusé : Réglages → Safari (ou Loove) → Micro → Autoriser' : 'Micro indisponible pour le moment'); }
     const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
-    const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 48000 } : undefined);
+    let mr;
+    try { mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined); } catch { mr = new MediaRecorder(stream); }
     const chunks = [];
     const t0 = Date.now();
-    mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    let peak = 0;
+    // live level, to see that the microphone hears you
+    let ctx = null, raf = 0;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      const an = ctx.createAnalyser(); an.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      const loop = () => {
+        an.getByteTimeDomainData(buf);
+        let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
+        const lv = m / 128; peak = Math.max(peak, lv); setLevel(lv);
+        if (r.current) r.current.raf = requestAnimationFrame(loop);
+      };
+      ctx.resume?.().catch(() => {});
+      raf = requestAnimationFrame(loop);
+    } catch { ctx = null; peak = 1; /* no meter: trust the recording */ }
+    mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onerror = () => { stopAll(); };
     mr.onstop = () => {
       const keep = r.current?.keep;
+      const hadMeter = !!r.current?.ctx;
       const secs2 = Math.max(1, Math.round((Date.now() - t0) / 1000));
       stopAll();
-      if (!keep || !chunks.length) return;
-      const blob = new Blob(chunks, { type: mr.mimeType || mime || 'audio/mp4' });
+      if (!keep) return;
+      const blob = new Blob(chunks, { type: (mr.mimeType || mime || 'audio/mp4').split(';')[0] });
+      if (!chunks.length || blob.size < 200) { onDone(null, null, 'Rien n\'a été enregistré : réessaie en parlant après le bip rouge'); return; }
+      if (hadMeter && peak < 0.02 && secs2 >= 2) { onDone(null, null, 'Aucun son capté : vérifie que le micro n\'est pas coupé ou utilisé par une autre appli'); return; }
       const fr = new FileReader();
       fr.onload = () => onDone({ kind: 'voice', data: fr.result, secs: secs2 }, URL.createObjectURL(blob)); // a blob address: allowed by the page's rules
       fr.readAsDataURL(blob);
     };
-    r.current = { mr, stream, keep: true, timer: setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); setSecs(s); if (s >= 120) stop(); }, 250) };
+    r.current = { mr, stream, ctx, raf, keep: true, timer: setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); setSecs(s); if (s >= 120) stop(); }, 250) };
     setSecs(0); setOn(true);
-    mr.start(250);
+    mr.start(); // one piece, delivered at the end
   }
   function stop() { const x = r.current; if (x && x.mr.state !== 'inactive') x.mr.stop(); }
   function cancel() { const x = r.current; if (!x) return; x.keep = false; if (x.mr.state !== 'inactive') x.mr.stop(); else stopAll(); }
   useEffect(() => () => cancel(), []); // eslint-disable-line react-hooks/exhaustive-deps
-  return { supported, on, secs, start, stop, cancel };
+  return { supported, on, secs, level, start, stop, cancel };
 }

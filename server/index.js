@@ -8,7 +8,34 @@ import { setupPush } from './push.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.PORT) || 3000;
 
+// the old address once Loove has moved: everything points to the new one, and the old installed app cleans itself up
+const moved = (process.env.REDIRECT_TO || '').replace(/\/+$/, '');
+if (moved) {
+  const http = await import('node:http');
+  const swGone = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) await caches.delete(k);
+  await self.registration.unregister();
+  for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(${JSON.stringify(moved)} + '/');
+})()));`;
+  http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); return res.end(swGone); }
+    if (url.pathname === '/api/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true,"moved":true}'); }
+    if (url.pathname.startsWith('/api/')) { res.writeHead(410, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: `Loove a déménagé : ouvre ${moved}`, moved })); }
+    res.writeHead(301, { location: moved + url.pathname + url.search, 'cache-control': 'no-store' });
+    res.end();
+  }).listen(port, () => console.log(`Loove a déménagé vers ${moved} (port ${port})`));
+} else {
+  await start();
+}
+
+async function start() {
 let secret = process.env.JWT_SECRET;
+if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL && !process.env.PGLITE_DIR) {
+  console.error('DATABASE_URL manquant : relie la base PostgreSQL avant de démarrer.');
+  process.exit(1);
+}
 if (!secret) {
   if (process.env.NODE_ENV === 'production') {
     console.error('JWT_SECRET manquant : définis-le dans les variables d\'environnement.');
@@ -34,3 +61,4 @@ const stop = async () => {
 };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
+}

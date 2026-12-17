@@ -164,6 +164,11 @@ export default function App() {
           window.dispatchEvent(new CustomEvent('dm-msg-react', { detail: ev }));
           return;
         }
+        if (ev.kind === 'nickname' && ev.name && ev.by !== stateRef.current?.me.id) {
+          const st = stateRef.current;
+          const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || st?.circle?.people?.[ev.by]?.name || 'Quelqu\'un';
+          toast('Nouveau surnom ✏️', `${who} vous a renommé${st?.me?.gender === 'f' ? 'e' : ''} en ${ev.name}`);
+        }
         if (ev.kind === 'memory') window.dispatchEvent(new CustomEvent('dm-memory', { detail: { conv: ev.conv } }));
         if (ev.kind === 'presence') { // "en ligne" / "vu il y a…": patched in place
           setState(st => {
@@ -238,7 +243,11 @@ export default function App() {
     const name = id => (state.partner?.id === id ? state.partner.name : null) || c.friends.find(f => f.id === id)?.name || c.people?.[id]?.name || 'Quelqu\'un';
     const openPeople = () => window.dispatchEvent(new CustomEvent('dm-people'));
     const oldF = new Set(o.friends.map(f => f.id));
+    const oldR = new Set((o.requests || []).map(r => r.id));
+    for (const r of c.requests || []) if (!oldR.has(r.id)) toast(`${r.name} veut t'ajouter 👋`, 'Accepte ou refuse dans Mes proches', '', openPeople);
     for (const f of c.friends) if (!oldF.has(f.id)) toast(`${f.name} a rejoint ton cercle 🎉`, 'Vous êtes amis sur Loove : écris-lui !', '', openPeople);
+    const nowG = new Set(c.circles.map(g => g.id));
+    for (const g of o.circles) if (!nowG.has(g.id) && !window.__looveLeaving?.has(g.id)) toast(`Tu n'es plus dans le cercle ${g.emoji || '👥'} ${g.name}`, 'Un·e admin t\'a retiré·e', 'bad');
     const oldG = new Set(o.circles.map(g => g.id));
     for (const g of c.circles) if (!oldG.has(g.id)) toast(`Nouveau cercle ${g.emoji || '👥'} ${g.name}`, `${g.members.length} membres`, '', openPeople);
     const oldA = new Map((o.activities || []).map(a => [a.id, a]));

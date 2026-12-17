@@ -8,7 +8,7 @@ databases:
 
 services:
   - type: web
-    name: duo-missions
+    name: loove
     runtime: node
     plan: free
     region: frankfurt
