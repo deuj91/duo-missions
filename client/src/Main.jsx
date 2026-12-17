@@ -21,7 +21,7 @@ import Settings from './Settings.jsx';
 import Wallet, { myTodo } from './Wallet.jsx';
 import PlaceCard from './PlaceCard.jsx';
 import { PLACE_TYPES } from './places.js';
-import { Sheet, Confirm, Lightbox, useImage, Avatar } from './ui.jsx';
+import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
@@ -110,8 +110,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const hour = new Date(now).getHours();
   const mapStyle = styleChoice === 'auto' ? (hour >= 19 || hour < 7 ? 'night' : 'day') : styleChoice;
   const cycleStyle = () => { const n = { auto: 'day', day: 'night', night: 'auto' }[styleChoice]; setStyleChoice(n); store.set('dm_mapstyle', n); toast(`Carte : ${{ auto: 'automatique (jour / nuit)', day: 'jour', night: 'nuit' }[n]}`, ''); };
-  const partnerPhoto = useImage(partner.avatarId);
-  const myPhoto = useImage(me.avatarId);
+  const partnerPhoto = useAvatar(partner.avatarId);
+  const myPhoto = useAvatar(me.avatarId);
   const geo = useGeo();
 
   useEffect(() => { store.set('dm_tab', tab); }, [tab]);
@@ -420,7 +420,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && (
-          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo}
+          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab}
             onGoal={(goalTitle, goalTarget) => act(() => api('PATCH', '/couple', { goalTitle, goalTarget }), () => toast(goalTitle ? 'Objectif enregistré' : 'Objectif retiré', goalTitle))}>
             <Shop
               me={me} partner={partner} rewards={rewards} purchases={purchases} balance={bal(me.id).balance} busy={busy}

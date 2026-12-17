@@ -9,8 +9,7 @@ export default function Shop({ me, partner, rewards, purchases, balance, busy, o
   const owed = purchases.filter(p => p.seller === me.id && !p.usedAt);
   const got = purchases.filter(p => p.buyer === me.id).slice(0, 20);
   return (
-    <div className="panel">
-      <div className="panel-head"><h3>Boutique du duo</h3><span className="cash big">{money(balance)}</span></div>
+    <div className="panel shop">
       <h4>Offertes par {partner.name}</h4>
       {avail.length ? (
         <div className="list">{avail.map(r => (

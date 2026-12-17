@@ -151,6 +151,19 @@ async def main():
             for n in ("Champion de la semaine", "Champion du mois", "Rendez-vous galant", "Pile sur place", "Mots doux"):
                 assert n in names, (n, names)
             await lea.screenshot(path=str(SHOTS / "f6-saison.png"), full_page=True)
+            step("Portraits style jeu vidéo : la photo devient une illustration ; désactivable")
+            await tab(moi, "duo")
+            await moi.locator(".portrait.mine input[type=file]").set_input_files(str(Path(__file__).resolve().parent / "fixtures" / "lucas.jpg"))
+            img = moi.locator(".portrait.mine .f-art img")
+            await expect(img).to_have_attribute("src", re.compile(r"^data:image/jpeg"), timeout=10000)
+            await tab(lea, "duo")
+            await expect(lea.locator(".portrait:not(.mine) .f-art img")).to_have_attribute("src", re.compile(r"^data:image/jpeg"), timeout=12000)
+            await moi.screenshot(path=str(SHOTS / "f7-duo.png"))
+            await moi.locator(".gear").click()
+            await moi.locator(".setting", has_text="Portraits style jeu vidéo").get_by_role("button", name="Désactiver").click()
+            await moi.locator(".sheet.on .x").click()
+            await expect(img).to_have_attribute("src", re.compile(r"^blob:"))
+            await expect(moi.locator(".nowcard")).to_be_visible()
             ok = True
             await br.close()
     finally:
