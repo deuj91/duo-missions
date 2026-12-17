@@ -152,7 +152,7 @@ async def main():
             await tab(lucas, "duo")
             await lucas.locator(".portrait.mine input[type=file]").set_input_files(str(FIX / "lucas.jpg"))
             await toast(lucas, "Photo de profil mise à jour")
-            await lea.locator(".gear").click()
+            await lea.locator(".gear:not(.chatbtn)").click()
             await lea.locator(".sheet.on input[type=file]").set_input_files(str(FIX / "lea.jpg"))
             await toast(lea, "Photo de profil mise à jour")
             await expect(lea.locator(".sheet.on .avatar img")).to_be_visible()
@@ -347,7 +347,7 @@ async def main():
             await toast(lucas, "automatique")
 
             step("Léa arrête de partager : elle disparaît de la carte de Lucas")
-            await lea.locator(".gear").click()
+            await lea.locator(".gear:not(.chatbtn)").click()
             await lea.locator(".sheet.on .setting", has_text="Partager ma position").get_by_role("button", name="Arrêter").click()
             await toast(lea, "Position masquée")
             await lea.locator(".sheet.on .x").click()
@@ -385,7 +385,7 @@ async def main():
 
             step("Cagnotte : Lucas prépare un envoi de 60 € ; rien n'est crédité tant que Léa n'a pas confirmé")
             EUR = lambda txt: re.compile(re.escape(txt).replace(r"\ ", r"\s"))
-            await lea.locator(".gear").click()
+            await lea.locator(".gear:not(.chatbtn)").click()
             await lea.fill("#prev", "https://revolut.me/lea_rev")
             await lea.fill("#ppp", "@leapp")
             await lea.get_by_role("button", name="Enregistrer mes comptes").click()
@@ -583,7 +583,7 @@ async def main():
             assert lea.url.rstrip("/") == URL, lea.url
 
             step("Réglages : renommer, déconnexion, mauvais mot de passe, reconnexion")
-            await lea.locator(".gear").click()
+            await lea.locator(".gear:not(.chatbtn)").click()
             await lea.fill("#pn", "Léa ❤")
             await lea.get_by_role("button", name="Enregistrer", exact=True).click()
             await expect(lucas.locator(".tabs [role=tab]").first).to_have_text("Lucas & Léa ❤", timeout=8000)

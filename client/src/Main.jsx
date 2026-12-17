@@ -24,6 +24,7 @@ import MoodBanner from './MoodBanner.jsx';
 import { useSwipeTabs } from './swipe.js';
 import MapSearch from './MapSearch.jsx';
 import { OfferPrompt } from './Offers.jsx';
+import Chat from './Chat.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
@@ -75,6 +76,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [photo, setPhoto] = useState(null);
   const [place, setPlace] = useState(null); // a good address tapped on the map
   const [searching, setSearching] = useState(false); // "je cherche une pharmacie"
+  const [chat, setChat] = useState(false);
   const [showPlaces, setShowPlaces] = useState(() => store.get('dm_places') !== 'off');
   const [view3d, setView3d] = useState(() => store.get('dm_view') !== '2d');
   const walletTodo = myTodo(state.wallet, me, partner);
@@ -288,10 +290,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
     const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
     const w = () => { setSelected(null); setTab('duo'); setSheet('wallet'); };
     const b = () => { setSelected(null); setSheet(null); setTab('brief'); };
+    const c = () => { setSelected(null); setSheet(null); setChat(true); };
     window.addEventListener('dm-brief', b);
     window.addEventListener('dm-open', h);
     window.addEventListener('dm-wallet', w);
-    return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-wallet', w); window.removeEventListener('dm-brief', b); };
+    window.addEventListener('dm-chat', c);
+    return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-wallet', w); window.removeEventListener('dm-brief', b); window.removeEventListener('dm-chat', c); };
   }, []);
 
   const startCreate = () => { setSelected(null); setDraft(d => d || emptyDraft()); setTab('map'); setSheet('create'); };
@@ -325,6 +329,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
             </button>
           ))}
         </nav>
+        {partner && (
+          <button className="gear chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => setChat(true)}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z" /></svg>
+            {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
+          </button>
+        )}
         <button className="gear" aria-label="Réglages" onClick={() => setSheet('settings')}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
         </button>
@@ -517,6 +527,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       </Sheet>
 
       <Confirm ask={ask} onClose={() => setAsk(null)} />
+      {partner && <Chat open={chat} onClose={() => setChat(false)} me={me} partner={partner} onRead={reload} />}
       <Lightbox url={photo} onClose={() => setPhoto(null)} />
     </div>
   );

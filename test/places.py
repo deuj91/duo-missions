@@ -136,7 +136,7 @@ async def main():
 
             # tap elsewhere closes it; tapping a mission pin replaces it
             empty = await p.evaluate("""(() => { const m = document.querySelector('.mapview .map')._map; const r = m.getContainer().getBoundingClientRect();
-              for (let y = 200; y < 560; y += 23) for (let x = 30; x < 360; x += 29) {
+              for (let y = 200; y < 780; y += 23) for (let x = 30; x < 300; x += 29) {
                 if (m.queryRenderedFeatures([[x - 30, y - 30], [x + 30, y + 30]], { layers: ['places'] }).length) continue;
                 const el = document.elementFromPoint(r.left + x, r.top + y); if (el && el.tagName === 'CANVAS') return { x: r.left + x, y: r.top + y };
               } return null; })()""")
@@ -175,7 +175,7 @@ async def main():
             print("« Mission ici » : titre, catégorie et lieu préremplis, mission envoyée")
 
             # night: the neon glow under the big roads
-            await p.locator(".gear").click()
+            await p.locator(".gear:not(.chatbtn)").click()
             await p.locator(".sheet.on .opts label").filter(has_text=re.compile(r"^Nuit$")).click()
             await p.locator(".sheet.on .x").click()
             await p.evaluate("document.querySelector('.mapview .map')._map.jumpTo({center:[33.3655,35.1730], zoom:15})")
@@ -204,7 +204,7 @@ async def main():
             print("vue 3D (bâtiments, caméra inclinée) ↔ 2D, trajet animé")
 
             # can be hidden
-            await p.locator(".gear").click()
+            await p.locator(".gear:not(.chatbtn)").click()
             await p.locator(".setting", has_text="Bonnes adresses").get_by_role("button", name="Masquer").click()
             await p.locator(".sheet.on .x").click()
             await expect(mapel).to_have_attribute("data-places", "0", timeout=8000)

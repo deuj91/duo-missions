@@ -62,7 +62,11 @@ export default function App() {
 
   /* a tapped lock-screen notification asks the app to open a mission */
   useEffect(() => {
-    const h = e => { if (e.data?.type === 'open') window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind, place: e.data.place } })); };
+    const h = e => {
+      if (e.data?.type !== 'open') return;
+      if (e.data.kind === 'message') window.dispatchEvent(new Event('dm-chat'));
+      else window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind, place: e.data.place } }));
+    };
     navigator.serviceWorker?.addEventListener('message', h);
     return () => navigator.serviceWorker?.removeEventListener('message', h);
   }, []);
@@ -125,6 +129,20 @@ export default function App() {
           setState(st => (st?.partner && ev.by === st.partner.id && ev.location ? { ...st, partner: { ...st.partner, sharing: true, location: ev.location } } : st));
           return;
         }
+        if (ev.kind === 'message' && ev.message) { // chat: no full reload
+          const st = stateRef.current;
+          window.dispatchEvent(new CustomEvent('dm-msg', { detail: ev.message }));
+          if (!st?.partner || ev.by === st.me.id) return;
+          if (!window.__looveChatOpen) {
+            setState(s => (s ? { ...s, chat: { unread: (s.chat?.unread || 0) + 1 } } : s));
+            toast(`${st.partner.name} 💬`, ev.message.body.length > 90 ? `${ev.message.body.slice(0, 88)}…` : ev.message.body, '', () => window.dispatchEvent(new Event('dm-chat')));
+          }
+          return;
+        }
+        if (ev.kind === 'message_read') {
+          if (ev.by !== stateRef.current?.me.id) window.dispatchEvent(new CustomEvent('dm-msg-read', { detail: { at: ev.at } }));
+          return;
+        }
         if (ev.kind === 'presence') { // "en ligne" / "vu il y a…": patched in place
           setState(st => (st?.partner && ev.by === st.partner.id ? { ...st, partner: { ...st.partner, online: !!ev.online, seenAt: ev.seenAt || st.partner.seenAt } } : st));
           return;
@@ -171,6 +189,7 @@ export default function App() {
     const id = q.get('m');
     let place = null;
     try { const p = JSON.parse(q.get('pl') || 'null'); if (p && Number.isFinite(p.lat) && Number.isFinite(p.lng)) place = { name: String(p.name || '').slice(0, 120), kind: String(p.kind || ''), lat: p.lat, lng: p.lng }; } catch { /* bad link */ }
+    if (q.get('chat') === '1') { history.replaceState(null, '', '/'); setTimeout(() => window.dispatchEvent(new Event('dm-chat')), 50); return; }
     if (!id && !place) return;
     history.replaceState(null, '', '/');
     setTimeout(() => window.dispatchEvent(new CustomEvent('dm-open', { detail: place ? { kind: 'place_alert', place } : { id } })), 50);

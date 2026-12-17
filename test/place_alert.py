@@ -53,7 +53,7 @@ async def main():
             await expect(moi.locator(".tabs")).to_be_visible(); await expect(lea.locator(".tabs")).to_be_visible()
 
             step("Réglages : Moi choisit la version mec, le réglage d'alerte est actif par défaut")
-            await moi.locator(".gear").click()
+            await moi.locator(".gear:not(.chatbtn)").click()
             sheet = moi.locator(".sheet.on")
             await expect(sheet.get_by_text("Le ton des alertes que tu reçois")).to_be_visible()
             await sheet.get_by_text("Version mec 😎").click()
@@ -63,7 +63,7 @@ async def main():
             await moi.keyboard.press("Escape")
 
             step("Léa partage sa position et reste au bar plus longtemps que le seuil")
-            await lea.locator(".gear").click()
+            await lea.locator(".gear:not(.chatbtn)").click()
             await lea.locator(".sheet.on .setting", has_text="Partager ma position").get_by_role("button", name="Partager").click()
             await expect(lea.locator(".sheet.on .setting", has_text="Partager ma position").get_by_role("button", name="Arrêter")).to_be_visible()
             await lea.keyboard.press("Escape")
@@ -110,7 +110,7 @@ async def main():
             assert moi.url.rstrip("/") == URL, moi.url
 
             step("Léa désactive les alertes")
-            await lea.locator(".gear").click()
+            await lea.locator(".gear:not(.chatbtn)").click()
             await lea.locator(".sheet.on").get_by_test_id("place-alerts").click()
             await expect(lea.locator(".sheet.on").get_by_test_id("place-alerts")).to_have_text("Activer")
             await expect(lea.locator(".sheet.on")).to_contain_text("Désactivé : personne n'est prévenu")

@@ -213,6 +213,16 @@ CREATE TABLE IF NOT EXISTS offers (
 );
 CREATE INDEX IF NOT EXISTS offers_couple ON offers(couple_id, created_at);
 ALTER TABLE offers ADD COLUMN IF NOT EXISTS menu TEXT; -- what the place serves, to choose
+-- V12: chat between the two
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  couple_id TEXT NOT NULL,
+  from_user TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS messages_couple ON messages(couple_id, created_at);
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
     UPDATE missions  SET points = 1;

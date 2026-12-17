@@ -785,6 +785,31 @@ test('services : « je passe au café, je t\'en prends un ? » → oui avec la c
   await call('PATCH', '/api/me', { gender: null }, lucas);
 });
 
+test('chat : messages, non lus, « vu », pagination, annoncés en direct', async () => {
+  assert.equal((await call('POST', '/api/messages', { body: '   ' }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/messages', { body: 'x'.repeat(1001) }, lucas)).status, 400);
+  const before = (await state(lea)).chat.unread;
+  let r = await call('POST', '/api/messages', { body: 'Tu rentres à quelle heure ? 😘' }, lucas);
+  assert.equal(r.status, 201); assert.equal(r.body.body, 'Tu rentres à quelle heure ? 😘'); assert.equal(r.body.readAt, null);
+  await call('POST', '/api/messages', { body: 'Je prends du pain' }, lucas);
+  assert.equal((await state(lea)).chat.unread, before + 2);
+  assert.equal((await state(lucas)).chat.unread, 0, 'ses propres messages ne comptent pas');
+  let l = (await call('GET', '/api/messages', null, lea)).body;
+  assert.deepEqual(l.messages.slice(-2).map(m => m.body), ['Tu rentres à quelle heure ? 😘', 'Je prends du pain']);
+  assert.equal((await call('POST', '/api/messages/read', {}, lea)).body.read, before + 2);
+  assert.equal((await state(lea)).chat.unread, 0);
+  l = (await call('GET', '/api/messages', null, lucas)).body;
+  assert.ok(l.messages.at(-1).readAt, 'vu');
+  // older pages
+  for (let i = 0; i < 52; i++) await db.query(`INSERT INTO messages(id,couple_id,from_user,body,created_at) VALUES($1,$2,$3,$4, now() - ($5 || ' minutes')::interval)`,
+    [`old${i}`, (await state(lea)).couple.id, (await state(lea)).me.id, `ancien ${i}`, String(1000 + i)]);
+  l = (await call('GET', '/api/messages', null, lucas)).body;
+  assert.equal(l.messages.length, 50); assert.equal(l.more, true);
+  const older = (await call('GET', `/api/messages?before=${encodeURIComponent(l.messages[0].at)}`, null, lucas)).body;
+  assert.ok(older.messages.length > 0 && older.messages.every(m => m.at < l.messages[0].at));
+  await call('POST', '/api/messages/read', {}, lucas);
+});
+
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   assert.equal((await state(lucas)).partner.online, false);

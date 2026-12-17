@@ -122,6 +122,7 @@ const mapOffer = o => {
     place: o.place_name ? { name: o.place_name, type: o.place_type || null, lat: o.lat, lng: o.lng, menu: o.menu ? cleanMenu(JSON.parse(o.menu)) : null } : null,
     status: stale ? 'expired' : o.status, createdAt: iso(o.created_at), decidedAt: iso(o.decided_at), boughtAt: iso(o.bought_at) };
 };
+const mapMsg = m => ({ id: m.id, from: m.from_user, body: m.body, at: iso(m.created_at), readAt: iso(m.read_at) });
 // "now" as a wall clock in a time zone, as a Date whose local fields are those of that zone (for day keys)
 function localNow(tz, now = new Date()) {
   try {
@@ -269,7 +270,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
-    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], offers: [], challenge: null };
+    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], offers: [], chat: { unread: 0 }, challenge: null };
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
@@ -285,6 +286,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       db.query(`SELECT DISTINCT ON (user_id) * FROM moods WHERE couple_id=$1 ORDER BY user_id, day DESC`, [cid]),
       db.query(`SELECT * FROM offers WHERE couple_id=$1 AND created_at > now() - interval '24 hours' ORDER BY created_at DESC LIMIT 30`, [cid]),
     ]);
+    const [unread] = await db.query(`SELECT COUNT(*) AS n FROM messages WHERE couple_id=$1 AND from_user<>$2 AND read_at IS NULL`, [cid, user.id]);
     const byMission = {};
     for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
     const pub = m => (m ? {
@@ -310,6 +312,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       missions: missions.map(m => ({ ...mapMission(m), reactions: byMission[m.id] || [] })),
       dates: dates.map(mapDate),
       offers: offers.map(mapOffer),
+      chat: { unread: Number(unread.n) },
       moods: Object.fromEntries(moods.map(m => [m.user_id, { mood: m.mood, note: m.note, day: m.day, missionId: m.mission_id || null, at: iso(m.created_at) }])),
       challenge: challengeFor(cid, dayKey(localNow(user.tz))), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
       wallet: { pots, incoming, tx: txs.map(mapTx) },
@@ -643,6 +646,29 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     await db.query('DELETE FROM reactions WHERE mission_id=$1 AND user_id=$2 AND mission_id IN (SELECT id FROM missions WHERE couple_id=$3)', [req.params.id, req.user.id, req.user.couple_id]);
     notify(req.user.couple_id, { kind: 'reaction', id: req.params.id, by: req.user.id });
     res.json({ ok: true });
+  });
+
+  /* ---------- chat ---------- */
+  const chatLimit = limiter({ windowMs: 60_000, max: 40 }); // 40 messages a minute, more is a runaway
+  app.get('/api/messages', auth, needCouple, async (req, res) => {
+    const before = req.query.before ? Date.parse(req.query.before) : NaN;
+    const rows = await db.query(`SELECT * FROM messages WHERE couple_id=$1 ${Number.isFinite(before) ? 'AND created_at < $2' : ''} ORDER BY created_at DESC, id DESC LIMIT 50`,
+      Number.isFinite(before) ? [req.user.couple_id, new Date(before).toISOString()] : [req.user.couple_id]);
+    res.json({ messages: rows.reverse().map(mapMsg), more: rows.length === 50 });
+  });
+  app.post('/api/messages', auth, needCouple, chatLimit, async (req, res) => {
+    const body = text(req.body?.body, 'Message', 1, 1000);
+    const [m] = await db.query('INSERT INTO messages(id,couple_id,from_user,body) VALUES($1,$2,$3,$4) RETURNING *', [crypto.randomUUID(), req.user.couple_id, req.user.id, body]);
+    const msg = mapMsg(m);
+    notify(req.user.couple_id, { kind: 'message', id: m.id, by: req.user.id, message: msg },
+      { title: `${req.user.name} 💬`, body: body.length > 140 ? `${body.slice(0, 137)}…` : body });
+    res.status(201).json(msg);
+  });
+  // "vu": everything the other sent until now is read
+  app.post('/api/messages/read', auth, needCouple, async (req, res) => {
+    const rows = await db.query(`UPDATE messages SET read_at=now() WHERE couple_id=$1 AND from_user<>$2 AND read_at IS NULL RETURNING id`, [req.user.couple_id, req.user.id]);
+    if (rows.length) notify(req.user.couple_id, { kind: 'message_read', by: req.user.id, at: new Date().toISOString() });
+    res.json({ read: rows.length });
   });
 
   /* ---------- services: "je passe au café, je t'en prends un ?" → yes (with the order) or no ---------- */
