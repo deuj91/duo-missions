@@ -91,7 +91,7 @@ export function useImage(id) {
 }
 
 /** A profile photo, in "game art" style unless that is switched off in the settings (original shown while it's drawn). */
-export const gtaOn = () => store.get('dm_gta') !== 'off';
+export const gtaOn = () => store.get('dm_gta') === 'on'; // off by default: the photo filter isn't up to real game art
 export function useAvatar(id) {
   const raw = useImage(id);
   const [art, setArt] = useState(null);

@@ -4,7 +4,7 @@ import { Avatar } from './ui.jsx';
 
 export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, showPlaces = true, onPlaces }) {
   const [name, setName] = useState(me.name);
-  const [gta, setGta] = useState(() => store.get('dm_gta') !== 'off');
+  const [gta, setGta] = useState(() => store.get('dm_gta') === 'on');
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
   const payChanged = rev.trim() !== (me.pay?.revolut || '') || pp.trim() !== (me.pay?.paypal || '');

@@ -153,6 +153,10 @@ async def main():
             await lea.screenshot(path=str(SHOTS / "f6-saison.png"), full_page=True)
             step("Portraits style jeu vidéo : la photo devient une illustration ; désactivable")
             await tab(moi, "duo")
+            for ph in (moi, lea):  # off by default: switch it on
+                await ph.locator(".gear").click()
+                await ph.locator(".setting", has_text="Portraits style jeu vidéo").get_by_role("button", name="Activer").click()
+                await ph.locator(".sheet.on .x").click()
             await moi.locator(".portrait.mine input[type=file]").set_input_files(str(Path(__file__).resolve().parent / "fixtures" / "lucas.jpg"))
             img = moi.locator(".portrait.mine .f-art img")
             await expect(img).to_have_attribute("src", re.compile(r"^data:image/jpeg"), timeout=10000)
