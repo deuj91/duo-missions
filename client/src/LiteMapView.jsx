@@ -68,6 +68,11 @@ export default function MapView({
     const m = L.map(el.current, { zoomControl: false, attributionControl: true, worldCopyJump: true, zoomSnap: 0.5 })
       .setView([start.lat, start.lng], start.zoom || 14);
     m.attributionControl.setPrefix(false);
+    // credits folded into a small (i), opened by a tap
+    const ac = m.attributionControl.getContainer();
+    ac.classList.add('folded');
+    ac.setAttribute('role', 'button'); ac.setAttribute('tabindex', '0'); ac.setAttribute('aria-label', 'Crédits de la carte');
+    L.DomEvent.on(ac, 'click', e => { if (e.target.tagName !== 'A') ac.classList.toggle('folded'); });
     const tint = m.createPane('tint');
     tint.style.zIndex = 250; tint.style.pointerEvents = 'none';
     const labels = m.createPane('labels');

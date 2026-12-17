@@ -67,7 +67,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
 
   const [tab, setTab] = useState(() => store.get('dm_tab') || 'map');
   const [sheet, setSheet] = useState(null); // 'create' | 'settings' | 'wallet' | null
-  const [filter, setFilter] = useState('all');
+  const filter = 'all'; // every mission on the map
   const [selected, setSelected] = useState(null);
   const [focus, setFocus] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -388,11 +388,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
           )}
           {!picking && !searching && (
             <div className="mapbar">
-              <div className="seg">
-                {[['all', 'Tout'], ['me', 'Pour moi'], ['gave', 'Envoyées']].map(([k, l]) => (
-                  <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
-                ))}
-              </div>
               <div className="hud" aria-label={`Tes points : ${money(bal(me.id).balance)}`}>{money(bal(me.id).balance)}</div>
             </div>
           )}

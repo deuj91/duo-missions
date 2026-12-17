@@ -821,3 +821,12 @@ body:has(.sheet.on) .peoplebtn, body:has(.chat) .peoplebtn, body:has(.matchfx) .
 .sv-ico { font-size: 54px; margin: 0; }
 .ctl.sat.on, .ctl.svbtn.on { background: var(--pink-strong); color: #fff; }
 .svrow { width: 100%; margin-top: 8px; }
+/* map credits: a small (i), the text only when tapped */
+.leaflet-control-attribution.folded { font-size: 0 !important; width: 24px; height: 24px; padding: 0 !important; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.leaflet-control-attribution.folded::before { content: 'i'; font: italic 700 13px Georgia, serif; color: #333; }
+.leaflet-control-attribution.folded > * { display: none; }
+.maplibregl-ctrl-attrib.maplibregl-compact { min-height: 24px; }
+.map .maplibregl-ctrl-bottom-right { right: auto; left: 0; }
+.mapview .maplibregl-ctrl-bottom-left, .mapview .maplibregl-ctrl-bottom-right, .mapview .leaflet-bottom.leaflet-right { bottom: calc(66px + var(--safe-b)); }
+.mapview .leaflet-bottom.leaflet-right { right: auto; left: 0; }
+.mapbar { justify-content: flex-end; pointer-events: none; } .mapbar .hud { pointer-events: auto; }

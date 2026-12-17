@@ -259,13 +259,11 @@ async def main():
             await lucas.locator(".mcard").get_by_role("button", name="Pas encore").click()
             await toast(lea, "Lucas n'a pas validé")
 
-            step("Filtres de la carte")
+            step("Carte : plus de filtres, toutes les missions sont affichées ; crédits repliés dans un (i)")
             await lea.locator(".mcard .x").click()
-            await lea.locator(".seg button", has_text="Envoyées").click()
-            await expect(lea.locator(".pin-wrap .pin:not(.draft)")).to_have_count(0)
-            await lea.locator(".seg button", has_text="Pour moi").click()
+            await expect(lea.locator(".mapbar .seg")).to_have_count(0)
             await expect(lea.locator(".pin-wrap .pin:not(.draft)")).to_have_count(1)
-            await lea.locator(".seg button", has_text="Tout").click()
+            await expect(lea.locator(".maplibregl-ctrl-attrib.maplibregl-compact-show, .leaflet-control-attribution:not(.folded)")).to_have_count(0)
 
             step("Léa partage sa position : Lucas la voit bouger en direct")
             await tab(lea, "Carte")

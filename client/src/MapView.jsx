@@ -178,7 +178,7 @@ export default function MapView({
       try {
       m = new GLMap({
         container: el.current, style, center: [start.lng, start.lat], zoom: (start.zoom || 14) - 1.2, pitch: 0, maxPitch: 60,
-        attributionControl: { compact: false }, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+        attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, touchPitch: false,
         renderWorldCopies: false, fadeDuration: 0, maxZoom: 19, pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         validateStyle: false,
       });
@@ -207,6 +207,8 @@ export default function MapView({
         else m.jumpTo({ zoom: start.zoom || 14, pitch: pitch() });
         ready.current = true;
         el.current.dataset.ready = '1';
+        // map credits (required by the map's licence) stay folded into the small (i) until tapped
+        el.current.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
         drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace();
         if (latest.current.satellite) applySat();
         flush();
