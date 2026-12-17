@@ -1041,3 +1041,40 @@ html[data-theme=light] .tabs button[aria-selected=true] { color: var(--pink-text
 .wp-opt { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 14.5px; }
 .wp-opt input { width: 20px; height: 20px; accent-color: var(--pink); }
 .wallpick .btn.wide { width: 100%; margin-top: 8px; }
+.safe-fail { position: fixed; inset: auto 12px calc(90px + var(--safe-b)) 12px; z-index: 1600; padding: 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--pink); box-shadow: 0 10px 40px rgba(0, 0, 0, .5); text-align: center; }
+.safe-fail .row { justify-content: center; margin-top: 10px; }
+/* SOS */
+.btn.sos { position: relative; overflow: hidden; background: #b4123d; border-color: #b4123d; color: #fff; font-weight: 900; letter-spacing: .02em; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.btn.sos i { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 0) * 100%); background: rgba(255, 255, 255, .28); pointer-events: none; }
+.btn.sos.on { background: #7a0c28; opacity: 1; }
+.btn.danger { background: #b4123d; border-color: #b4123d; color: #fff; }
+.sosbars { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 0; position: relative; z-index: 16; }
+.sosbar { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 14px; background: #8f0e30; border: 1px solid #ff5c7a; color: #fff; box-shadow: 0 4px 18px rgba(180, 18, 61, .45); animation: sospulse 1.6s ease-in-out infinite; }
+.sosbar.mine { background: #5b0a20; }
+.sosbar.done { animation: none; background: rgba(90, 209, 122, .16); border-color: rgba(90, 209, 122, .45); color: var(--ink); justify-content: space-between; box-shadow: none; }
+.sosbar .sb-tx { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.sosbar .sb-tx small { font-size: 12.5px; opacity: .92; }
+.sosbar .btn.sm { min-height: 36px; padding: 6px 10px; }
+.sosbar .btn.sm.danger { background: #fff; color: #8f0e30; border-color: #fff; text-decoration: none; }
+@keyframes sospulse { 50% { box-shadow: 0 4px 26px rgba(255, 60, 100, .75); } }
+@media (prefers-reduced-motion: reduce) { .sosbar { animation: none; } }
+.sosalert { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + var(--safe-b));
+  background: radial-gradient(circle at 50% 30%, #d4143f, #5b0a20 70%); color: #fff; text-align: center; }
+.sa-in { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
+.sa-ic { font-size: 72px; animation: sospulse 1s infinite; }
+.sosalert h2 { margin: 0; font-family: var(--cond); font-size: 34px; text-transform: uppercase; line-height: 1.05; }
+.sosalert p { margin: 0; font-size: 16px; }
+.sosalert .sa-small { font-size: 13.5px; opacity: .85; margin-bottom: 8px; }
+.sosalert .btn { min-height: 54px; font-size: 17px; }
+.sosalert .btn.wide:not(.ghost):not(.danger) { background: #fff; color: #8f0e30; border-color: #fff; }
+.sosalert .btn.danger { background: #2b0410; border-color: #fff; text-decoration: none; }
+.sosalert .btn.ghost { background: transparent; border-color: rgba(255, 255, 255, .6); color: #fff; }
+.sosset { margin: 18px 0 8px; }
+.sosset .pick { list-style: none; padding: 0; margin: 6px 0; }
+.sosset .pick label { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 15px; }
+.sosset .pick input { width: 20px; height: 20px; accent-color: #b4123d; }
+.pp-quick .btn.sos { flex: .8; }
+.solo-sos { margin: 10px 0; display: flex; }
+.solo-sos .btn.sos { flex: 1; min-height: 52px; }
+.batt { font-size: 12px; font-weight: 800; color: var(--mute); }
+.batt.low { color: var(--badt); }

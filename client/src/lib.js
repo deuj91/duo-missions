@@ -280,6 +280,8 @@ export function unlockAudio() {
     return audio.state === 'running';
   } catch { return false; }
 }
+/** the sound output already allowed by a tap (iPhone blocks any other), or null */
+export const sharedAudio = () => (audio && audio.state === 'running' ? audio : null);
 export function fanfare() {
   if (!audio || audio.state !== 'running' || store.get('dm_sound') === 'off') return;
   const t0 = audio.currentTime + 0.02;

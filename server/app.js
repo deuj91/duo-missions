@@ -89,6 +89,9 @@ const mapPurchase = r => ({
 });
 
 const LOC_TTL = 12 * 3600_000; // a position older than 12 h is not shown
+// the battery level of a person, if shared and recent (30 min)
+const batteryOf = r => (r && r.share_battery !== false && r.battery != null && r.battery_at && Date.now() - new Date(r.battery_at).getTime() < 30 * 60_000
+  ? { level: r.battery, charging: !!r.battery_charging, at: iso(r.battery_at) } : null);
 const mapLoc = r => ({ lat: r.loc_lat, lng: r.loc_lng, acc: r.loc_acc, heading: r.loc_heading, at: iso(r.loc_at) });
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -253,7 +256,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub, v;
     try { ({ sub, v } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v, share_battery, sos_contacts, battery FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     // a password change signs out every other phone
     if ((v || 0) !== (u.token_v || 0)) return res.status(401).json({ error: 'Session expirée, reconnecte-toi' });
@@ -367,7 +370,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* ---------- full state for the signed-in user ---------- */
   async function stateFor(user) {
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
-      gender: user.gender || '', placeAlerts: user.place_alerts !== false,
+      gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
+      sosContacts: JSON.parse(user.sos_contacts || 'null'),
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     if (!user.couple_id) {
       const circle = await circleFor(user, null);
@@ -376,7 +380,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target, accent FROM couples WHERE id=$1', [cid]),
-      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal, seen_at FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery FROM users WHERE couple_id=$1', [cid]),
       db.query('SELECT * FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 500', [cid]),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
@@ -393,6 +397,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const pub = m => (m ? {
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, sharing: !!m.share_loc,
       location: m.share_loc && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
+      battery: batteryOf(m),
       pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
       online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
     } : null);
@@ -428,7 +433,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.patch('/api/me', auth, async (req, res) => {
     const b = req.body || {};
     if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.tz === undefined
-      && b.gender === undefined && b.placeAlerts === undefined) fail(400, 'Rien à modifier');
+      && b.gender === undefined && b.placeAlerts === undefined && b.shareBattery === undefined) fail(400, 'Rien à modifier');
+    if (b.shareBattery !== undefined) {
+      if (typeof b.shareBattery !== 'boolean') fail(400, 'Valeur invalide');
+      await db.query(`UPDATE users SET share_battery=$1${b.shareBattery ? '' : ', battery=NULL, battery_at=NULL'} WHERE id=$2`, [b.shareBattery, req.user.id]);
+    }
     if (b.gender !== undefined) {
       if (![null, '', 'f', 'm'].includes(b.gender)) fail(400, 'Valeur invalide');
       await db.query('UPDATE users SET gender=$1 WHERE id=$2', [b.gender || null, req.user.id]);
@@ -589,9 +598,109 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ told: ids.length });
   });
   async function tripsFor(user) {
-    const rows = await db.query(`SELECT * FROM trips WHERE (user_id=$1 OR watchers LIKE $2) AND (status='active' OR ended_at > now() - interval '30 minutes')
+    const rows = await db.query(`SELECT trips.*, u.battery, u.battery_charging, u.battery_at, u.share_battery FROM trips JOIN users u ON u.id=trips.user_id WHERE (user_id=$1 OR watchers LIKE $2) AND (status='active' OR ended_at > now() - interval '30 minutes')
       AND started_at > now() - interval '1 day' ORDER BY started_at DESC LIMIT 20`, [user.id, `%"${user.id}"%`]);
-    return rows.map(t => mapTrip(t, user.id));
+    return rows.map(t => ({ ...mapTrip(t, user.id), battery: t.status === 'active' ? batteryOf(t) : null }));
+  }
+
+  /* ---------- shared battery: sent with the position, seen by the partner and the people following a trip or an SOS ---------- */
+  async function batteryWatchers(user) {
+    const ids = new Set();
+    if (user.couple_id) (await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id])).forEach(r => ids.add(r.id));
+    for (const t of await db.query(`SELECT watchers FROM trips WHERE user_id=$1 AND status='active'`, [user.id])) JSON.parse(t.watchers || '[]').forEach(id => ids.add(id));
+    for (const x of await db.query(`SELECT recipients FROM sos WHERE user_id=$1 AND status='active'`, [user.id])) JSON.parse(x.recipients || '[]').forEach(id => ids.add(id));
+    return [...ids];
+  }
+  async function trackBattery(user, rawLevel, charging) {
+    if (user.share_battery === false) return;
+    const level = Math.round(Number(rawLevel));
+    if (!Number.isFinite(level) || level < 0 || level > 100) return;
+    const [u] = await db.query(`UPDATE users SET battery=$2, battery_charging=$3, battery_at=now() WHERE id=$1
+      RETURNING battery_low_at`, [user.id, level, !!charging]);
+    const before = user.battery;
+    const watchers = await batteryWatchers(user);
+    if (!watchers.length) return;
+    notifyUsers(watchers, { kind: 'battery', by: user.id, battery: { level, charging: !!charging, at: new Date().toISOString() } }, null);
+    // low battery: told once (again only after 6 hours), so a lost signal is understood
+    const low = level <= 15 && !charging && (before == null || before > 15);
+    if (low && (!u?.battery_low_at || Date.now() - new Date(u.battery_low_at).getTime() > 6 * 3600_000)) {
+      await db.query('UPDATE users SET battery_low_at=now() WHERE id=$1', [user.id]);
+      notifyUsers(watchers, { kind: 'battery', by: user.id }, { title: `🔋 Batterie faible chez ${user.name} (${level} %)`, body: 'Son téléphone risque de s\'éteindre : sa position pourrait ne plus arriver' });
+    }
+  }
+
+  /* ---------- SOS: a long press sends the live position to chosen people for one hour ---------- */
+  const SOS_MS = 60 * 60_000;
+  const mapSos = (x, me) => ({ id: x.id, by: x.user_id, status: x.status, startedAt: iso(x.started_at), endsAt: iso(x.ends_at), endedAt: iso(x.ended_at),
+    pos: x.last_lat != null ? { lat: x.last_lat, lng: x.last_lng, acc: x.last_acc, at: iso(x.last_at) } : null,
+    battery: batteryOf(x.u_battery !== undefined ? { battery: x.u_battery, battery_charging: x.u_charging, battery_at: x.u_battery_at, share_battery: x.u_share_battery } : null),
+    ...(x.user_id === me ? { recipients: JSON.parse(x.recipients || '[]') } : {}) });
+  async function sosRecipients(user) {
+    const partner = user.couple_id ? await partnerOf(db.query, user) : null;
+    const ok = new Set([...(await relatedIds(user.id)), ...(partner ? [partner.id] : [])]);
+    let ids = (JSON.parse(user.sos_contacts || 'null') || []).filter(id => ok.has(id));
+    if (!ids.length && user.sos_contacts == null) ids = partner ? [partner.id] : [...ok].slice(0, 20); // nothing chosen yet: the partner, else the friends
+    const blocked = await db.query('SELECT blocked FROM blocks WHERE blocker=$1', [user.id]).catch(() => []);
+    const no = new Set(blocked.map(b => b.blocked));
+    return ids.filter(id => !no.has(id)).slice(0, 30);
+  }
+  app.put('/api/me/sos-contacts', auth, async (req, res) => {
+    const people = Array.isArray(req.body?.people) ? [...new Set(req.body.people.map(String))] : null;
+    if (!people) fail(400, 'Liste invalide');
+    const ids = people.length ? await audience(req.user, people, []) : [];
+    await db.query('UPDATE users SET sos_contacts=$2 WHERE id=$1', [req.user.id, JSON.stringify(ids)]);
+    res.json({ sosContacts: ids });
+  });
+  app.post('/api/sos', auth, limiter({ windowMs: 600_000, max: 6 }), async (req, res) => {
+    const b = req.body || {};
+    const ids = await sosRecipients(req.user);
+    if (!ids.length) fail(400, 'Choisis d\'abord qui prévenir en cas de SOS (Réglages)');
+    let pos = null;
+    if (b.lat != null && b.lng != null) pos = { lat: coord(b.lat, 'Latitude', 90), lng: coord(b.lng, 'Longitude', 180), acc: Number.isFinite(Number(b.acc)) ? Math.min(100000, Math.max(0, Number(b.acc))) : null };
+    if (b.bat != null) await trackBattery(req.user, b.bat, b.charging).catch(() => {});
+    const old = await db.query(`UPDATE sos SET status='ended', ended_at=now() WHERE user_id=$1 AND status='active' RETURNING recipients`, [req.user.id]);
+    const [x] = await db.query(`INSERT INTO sos(id, user_id, recipients, ends_at, last_lat, last_lng, last_acc, last_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [crypto.randomUUID(), req.user.id, JSON.stringify(ids), new Date(Date.now() + SOS_MS), pos?.lat ?? null, pos?.lng ?? null, pos?.acc ?? null, pos ? new Date() : null]);
+    const ev = { kind: 'sos', id: x.id, by: req.user.id };
+    notifyUsers([...new Set([req.user.id, ...ids, ...old.flatMap(o => JSON.parse(o.recipients))])], ev, null);
+    const [u] = await db.query('SELECT battery, battery_at, share_battery FROM users WHERE id=$1', [req.user.id]);
+    const bat = batteryOf({ ...u, battery_charging: false });
+    notifyUsers(ids, ev, { title: `🆘 ${req.user.name} a besoin d'aide`, body: `${pos ? 'Position en direct dans Loove' : 'Position pas encore reçue'}${bat ? ` · 🔋 ${bat.level} %` : ''} · touche pour voir` });
+    res.status(201).json({ ...mapSos(x, req.user.id), told: ids.length });
+  });
+  async function trackSos(user, lat, lng, acc) {
+    const [x] = await db.query(`UPDATE sos SET last_lat=$2, last_lng=$3, last_acc=$4, last_at=now() WHERE user_id=$1 AND status='active' RETURNING *`, [user.id, lat, lng, acc]);
+    if (!x) return;
+    notifyUsers([user.id, ...JSON.parse(x.recipients)], { kind: 'sos_live', id: x.id, by: user.id, pos: { lat, lng, acc, at: new Date().toISOString() } }, null);
+  }
+  async function endSos(x, how, name) {
+    const [y] = await db.query(`UPDATE sos SET status=$2, ended_at=now() WHERE id=$1 AND status='active' RETURNING *`, [x.id, how]);
+    if (!y) return null;
+    const ids = JSON.parse(y.recipients);
+    const ev = { kind: 'sos', id: y.id, by: y.user_id };
+    notifyUsers([y.user_id, ...ids], ev, null);
+    notifyUsers(ids, ev, how === 'ended' ? { title: `✅ ${name} va bien`, body: 'L\'alerte SOS est terminée' } : { title: `Alerte SOS de ${name} terminée`, body: 'Une heure s\'est écoulée : prends des nouvelles si tu n\'en as pas eu' });
+    return y;
+  }
+  app.post('/api/sos/:id/end', auth, async (req, res) => {
+    const [x] = await db.query('SELECT * FROM sos WHERE id=$1 AND user_id=$2', [req.params.id, req.user.id]);
+    if (!x) fail(404, 'Alerte introuvable');
+    const y = await endSos(x, 'ended', req.user.name);
+    if (!y) fail(409, 'Cette alerte est déjà terminée');
+    res.json(mapSos(y, req.user.id));
+  });
+  async function sweepSos() {
+    for (const x of await db.query(`SELECT s.*, u.name FROM sos s JOIN users u ON u.id=s.user_id WHERE s.status='active' AND s.ends_at < now()`)) {
+      await endSos(x, 'expired', x.name);
+      notifyUsers([x.user_id], { kind: 'sos', id: x.id, by: 'loove' }, { title: 'Ton alerte SOS est terminée', body: 'Elle a duré une heure. Relance-la si tu as encore besoin d\'aide' });
+    }
+  }
+  app.locals.sweepSos = sweepSos;
+  async function sosFor(user) {
+    const rows = await db.query(`SELECT s.*, u.battery AS u_battery, u.battery_charging AS u_charging, u.battery_at AS u_battery_at, u.share_battery AS u_share_battery
+      FROM sos s JOIN users u ON u.id=s.user_id WHERE (s.user_id=$1 OR s.recipients LIKE $2) AND (s.status='active' OR s.ended_at > now() - interval '30 minutes')
+      ORDER BY s.started_at DESC LIMIT 10`, [user.id, `%"${user.id}"%`]);
+    return rows.map(x => mapSos(x, user.id));
   }
 
   /* live position (only stored while the person shares it) */
@@ -603,6 +712,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const heading = b.heading == null || !Number.isFinite(Number(b.heading)) ? null : ((Number(b.heading) % 360) + 360) % 360;
     const now = Date.now();
     if (now - (lastLoc.get(req.user.id) || 0) < 4000) return res.json({ stored: false, reason: 'too_soon' });
+    if (b.bat != null) app.locals.batJob = trackBattery(req.user, b.bat, b.charging).catch(e => logger.warn?.(`batterie: ${e.message}`));
+    // an SOS in progress sends the position to the people alerted, whatever the sharing setting
+    app.locals.sosJob = trackSos(req.user, lat, lng, acc).catch(e => logger.warn?.(`sos: ${e.message}`));
     // a trip in progress ("je rentre") follows the person even when the map sharing is off: it was shared on purpose
     app.locals.tripJob = trackTrip(req.user, lat, lng, acc).catch(e => logger.warn?.(`trajet: ${e.message}`));
     if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
@@ -1467,7 +1579,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       activityId: p.activity_id, at: iso(p.created_at), votes: Object.fromEntries(pv.filter(v => v.poll_id === p.id).map(v => [v.user_id, v.choice])) }));
     const [hm] = await db.query('SELECT home_lat, home_lng FROM users WHERE id=$1', [user.id]);
     return {
-      walls: await wallsFor(user),
+      walls: await wallsFor(user), sos: await sosFor(user),
       day, mine, matches, board, polls, trips: await tripsFor(user), home: hm?.home_lat != null ? { lat: hm.home_lat, lng: hm.home_lng } : null,
       blocked: blocked.map(b => ({ id: b.id, name: b.name })),
       requests: incoming.map(u => ({ id: u.id, name: u.name, avatarId: null })), asked: outgoing, // photos stay private until friends
@@ -2190,7 +2302,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);
   remindTimer.unref();
-  const tripTimer = setInterval(() => sweepTrips().catch(e => logger.warn?.(`trajets: ${e.message}`)), Number(process.env.TRIP_SWEEP_MS) || 60_000);
+  const tripTimer = setInterval(() => {
+    sweepTrips().catch(e => logger.warn?.(`trajets: ${e.message}`));
+    sweepSos().catch(e => logger.warn?.(`sos: ${e.message}`));
+  }, Number(process.env.TRIP_SWEEP_MS) || 60_000);
   tripTimer.unref();
   app.locals.stop = () => { clearInterval(remindTimer); clearInterval(recapTimer); clearInterval(tripTimer); };
 

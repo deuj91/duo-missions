@@ -433,6 +433,24 @@ CREATE TABLE IF NOT EXISTS chat_walls (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, conv)
 );
+-- V20: shared battery, SOS alerts
+ALTER TABLE users ADD COLUMN IF NOT EXISTS battery INT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS battery_charging BOOLEAN;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS battery_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS battery_low_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS share_battery BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sos_contacts TEXT;
+CREATE TABLE IF NOT EXISTS sos (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipients TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','ended','expired')),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ends_at TIMESTAMPTZ NOT NULL,
+  ended_at TIMESTAMPTZ,
+  last_lat DOUBLE PRECISION, last_lng DOUBLE PRECISION, last_acc REAL, last_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS sos_user ON sos(user_id, status);
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

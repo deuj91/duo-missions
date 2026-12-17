@@ -1,6 +1,7 @@
 // Inside the iPhone app (Capacitor): the position keeps going to the server when the app is closed,
 // like Find My or Waze. In a browser, nothing here runs.
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Device } from '@capacitor/device';
 import { getToken } from './lib.js';
 
 export const isNative = () => Capacitor.isNativePlatform();
@@ -36,11 +37,13 @@ export async function backgroundLocation(on) {
     last = { at: t, lat: loc.latitude, lng: loc.longitude };
     const token = getToken();
     if (!token) return;
-    fetch('/api/location', {
+    // the battery goes with it (the server ignores it if the person doesn't share it)
+    Device.getBatteryInfo().catch(() => null).then(i => fetch('/api/location', {
       method: 'PUT', keepalive: true,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ lat: loc.latitude, lng: loc.longitude, acc: Math.round(loc.accuracy || 50), ...(Number.isFinite(loc.bearing) ? { heading: loc.bearing } : {}) }),
-    }).catch(() => {});
+      body: JSON.stringify({ lat: loc.latitude, lng: loc.longitude, acc: Math.round(loc.accuracy || 50), ...(Number.isFinite(loc.bearing) ? { heading: loc.bearing } : {}),
+        ...(Number.isFinite(i?.batteryLevel) && i.batteryLevel >= 0 ? { bat: Math.round(i.batteryLevel * 100), charging: !!i.isCharging } : {}) }),
+    })).catch(() => {});
   });
   try { await watcher; } catch { watcher = null; return false; }
   return true;

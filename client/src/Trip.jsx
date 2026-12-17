@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, fmtKm } from './lib.js';
 import { isNative, backgroundLocation } from './native.js';
+import { readBattery, batteryLabel } from './battery.js';
 
 /* "Je rentre": a trip shared with chosen people, with a live arrival time; "bien arrivé·e" in one tap */
 
@@ -149,7 +150,7 @@ export function TripBar({ state, reload, toast }) {
             <span className="tb-ic" aria-hidden="true">{MODES.find(m => m[0] === t.mode)?.[1] || '🚗'}</span>
             <span className="tb-tx">
               <b>{mine ? `Tu ${home ? 'rentres' : `vas à ${t.dest.name}`}` : `${name(t.by)} ${home ? 'rentre' : `va à ${t.dest.name}`}`}</b>
-              <small>{eta}{t.dist != null ? ` · ${fmtKm(t.dist / 1000)}` : ''}</small>
+              <small>{eta}{t.dist != null ? ` · ${fmtKm(t.dist / 1000)}` : ''}{!mine && t.battery ? ` · ${batteryLabel(t.battery)}` : ''}</small>
               {quiet ? <small className="tb-lost">📡 {mine ? 'Position non reçue : garde Loove ouverte' : `Signal perdu${since ? ` depuis ${since} min` : ''}`}</small>
                 : <small className="tb-gps">📡 Arrivée confirmée par GPS</small>}
             </span>
@@ -165,17 +166,20 @@ export function TripBar({ state, reload, toast }) {
 
 /* without the map (no couple yet): still send the position while my own trip goes on */
 export function useTripSender(state) {
-  const active = (state?.circle?.trips || []).some(t => t.by === state.me.id && t.status === 'active');
+  const active = (state?.circle?.trips || []).some(t => t.by === state.me.id && t.status === 'active')
+    || (state?.circle?.sos || []).some(x => x.by === state.me.id && x.status === 'active');
+  const shareBat = state?.me?.shareBattery !== false;
   const last = useRef(0);
   useEffect(() => {
     if (!active || !navigator.geolocation) return undefined;
     const id = navigator.geolocation.watchPosition(p => {
       if (Date.now() - last.current < 8000) return;
       last.current = Date.now();
-      api('PUT', '/location', { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }).catch(() => {});
+      const pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+      (shareBat ? readBattery() : Promise.resolve(null)).then(b => api('PUT', '/location', { ...pos, ...(b || {}) })).catch(() => {});
     }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
     return () => navigator.geolocation.clearWatch(id);
-  }, [active]);
+  }, [active, shareBat]);
   useTripKeepAlive(active);
 }
 

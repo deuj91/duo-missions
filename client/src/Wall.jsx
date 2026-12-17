@@ -8,24 +8,31 @@ export const WALLS = [
 ];
 const LIGHT = new Set(['pastel', 'confettis', 'plage', 'ocean']);
 
-export const wallFor = (walls, convId) => (walls || {})[convId] || (walls || {})['*'] || null;
+export const wallFor = (walls, convId) => {
+  const w = (walls && (walls[convId] || walls['*'])) || null;
+  return w && typeof w === 'object' && w.wall ? w : null;
+};
 
-/** the CSS background of a chat, from its wallpaper ({ wall, dim, image }) */
+/** the CSS background of a chat, from its wallpaper ({ wall, dim, image }); never breaks on an empty or half-loaded one */
 export function useWallStyle(w) {
-  const [url, setUrl] = useState(null);
+  const wall = w && typeof w === 'object' ? w.wall : null;
+  const image = wall === 'photo' ? w.image || null : null;
+  const [photo, setPhoto] = useState({ id: null, url: null });
   useEffect(() => {
     let live = true;
-    if (w?.wall === 'photo' && w.image) loadImage(w.image).then(u => live && setUrl(u));
-    else setUrl(w?.wall && w.wall !== 'none' ? `/walls/${w.wall}.svg` : null);
+    if (image) loadImage(image).then(u => live && setPhoto({ id: image, url: u || null }));
     return () => { live = false; };
-  }, [w?.wall, w?.image]);
+  }, [image]);
+  const url = wall === 'photo' ? (photo.id === image ? photo.url : null)
+    : wall && WALLS.some(([k]) => k === wall) ? `/walls/${wall}.svg` : null;
   if (!url) return null;
-  const d = (w.dim ?? 30) / 100;
+  const dim = Number.isFinite(Number(w.dim)) ? Math.max(0, Math.min(70, Number(w.dim))) : 30;
+  const d = dim / 100;
   return { backgroundImage: `linear-gradient(rgba(8, 10, 24, ${d}), rgba(8, 10, 24, ${d})), url("${url}")`, backgroundSize: 'cover', backgroundPosition: 'center' };
 }
 
 export function WallPicker({ conv, current, partnerName, onClose, onPreview, toast, reload }) {
-  const [pick, setPick] = useState(() => current || { wall: 'none', dim: 30, image: null });
+  const [pick, setPick] = useState(() => ({ wall: 'none', dim: 30, image: null, ...(current || {}) }));
   const [all, setAll] = useState(false);
   const [both, setBoth] = useState(false);
   const [busy, setBusy] = useState(false);

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 // MapLibre 5, "CSP" build: a classic script with its worker as a separate file of the app.
 // (MapLibre 6's ES-module build failed to load on iOS 26 Safari: "Importing a module script failed".)
+import { batteryLabel } from './battery.js';
 import maplibregl from 'maplibre-gl/dist/maplibre-gl-csp.js';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -129,7 +130,7 @@ export default function MapView({
     if (!loc) { mate.clear(); return; }
     const face = photo ? `<img src="${esc(photo)}" alt="">` : `<b>${esc(initial(pt.name))}</b>`;
     const stale = Date.now() - Date.parse(loc.at) > STALE;
-    mate.set(loc, `<div class="mate${stale ? ' stale' : ''}" style="--c:${COLORS[pt.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(pt.name)} · ${stale ? 'app fermée · ' : ''}${esc(ago(loc.at))}</span></div>`,
+    mate.set(loc, `<div class="mate${stale ? ' stale' : ''}" style="--c:${COLORS[pt.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(pt.name)} · ${stale ? 'app fermée · ' : ''}${esc(ago(loc.at))}${pt.battery ? ` · ${esc(batteryLabel(pt.battery))}` : ''}</span></div>`,
       { className: 'mate-wrap', anchor: 'top', offset: [0, -24], onClick: () => cb.current.onPartner?.(), label: `${pt.name}, ${ago(loc.at)}` });
   };
   const drawDraft = () => {

@@ -58,6 +58,7 @@ async def run(port, key):
             if key:
                 await expect(sv.locator("iframe")).to_have_attribute("src", re.compile(r"maps/embed/v1/streetview\?key=" + key + r"&location=35\.\d+,33\.\d+"))
             else:
+                await expect(sv.locator(".navapps a").first).to_be_visible()  # the links come once the settings are loaded
                 hrefs = [await a.get_attribute("href") for a in await sv.locator(".navapps a").all()]
                 assert hrefs and all("map_action=pano" in h or "pano" in h for h in hrefs), hrefs
             await p.screenshot(path=str(SHOTS / f"mv2-streetview{'-cle' if key else ''}.png"))

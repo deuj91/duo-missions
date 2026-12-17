@@ -150,6 +150,12 @@ async def main():
             await moi.get_by_role("dialog", name="Discussions").get_by_test_id("conv").filter(has_text="Léa (test)").click()
             dlg = moi.get_by_role("dialog", name="Messages avec Léa (test)")
             await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
+            # the crash seen on iPhone: pick a theme, then close with × without saving
+            await dlg.get_by_role("radio", name="Galaxie").click()
+            await dlg.get_by_role("button", name="Fermer le choix du fond").click()
+            await expect(dlg.locator(".chat-in")).to_be_visible()
+            assert await dlg.evaluate("e => e.style.backgroundImage") == "", "pas de fond enregistré : retour au fond par défaut"
+            await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
             await dlg.get_by_role("radio", name="Nuit étoilée").click()
             assert "nuit.svg" in await dlg.evaluate("e => e.style.backgroundImage")  # live preview
             await dlg.get_by_label("Assombrir le fond").fill("40")

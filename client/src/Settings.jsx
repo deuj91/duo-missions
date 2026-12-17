@@ -3,7 +3,7 @@ import { ACCENTS, setTheme, themeChoice } from './theme.js';
 import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock, accent, onAccent }) {
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock, accent, onAccent, extra = null }) {
   const [name, setName] = useState(me.name);
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
@@ -114,6 +114,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <p>Dans Safari, touche Partager puis « Sur l'écran d'accueil ». Loove s'ouvrira en plein écran et pourra t'envoyer des notifications.</p>
         </div>
       )}
+      {extra}
       <Appearance accent={accent} onAccent={onAccent} />
       <div className="row"><button className="btn ghost" onClick={onLogout}>Se déconnecter</button></div>
       <Danger blocked={blocked} onUnblock={onUnblock} onDeleted={onLogout} toast={toast} />

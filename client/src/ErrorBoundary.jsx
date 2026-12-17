@@ -23,3 +23,26 @@ export default class ErrorBoundary extends Component {
     );
   }
 }
+
+/** A safety net for one part of the app (a chat, a panel): a crash there is reported and closes only that part. */
+export class Safe extends Component {
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error, info) {
+    console.error(`Loove (${this.props.name || 'écran'}) :`, error, info?.componentStack);
+    reportError(this.props.name || 'écran', error);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    const retry = () => this.setState({ error: null });
+    return (
+      <div className="safe-fail" role="alert">
+        <p><b>Oups, ce panneau a eu un souci.</b><br />Le reste de Loove fonctionne normalement.</p>
+        <div className="row">
+          <button className="btn ghost" onClick={() => { retry(); this.props.onClose?.(); }}>Fermer</button>
+          <button className="btn" onClick={retry}>Réessayer</button>
+        </div>
+      </div>
+    );
+  }
+}

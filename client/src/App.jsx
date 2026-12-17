@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SosAlert } from './Sos.jsx';
 import { setAccent } from './theme.js';
 import { MOODS } from '../../shared/moods.js';
 import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from './lib.js';
@@ -165,6 +166,19 @@ export default function App() {
           if (ev.by !== stateRef.current?.me.id) window.dispatchEvent(new CustomEvent('dm-msg-read', { detail: { at: ev.at, conv: ev.conv } }));
           return;
         }
+        if (ev.kind === 'sos_live' && ev.pos) {
+          setState(s => (s?.circle ? { ...s, circle: { ...s.circle, sos: (s.circle.sos || []).map(x => (x.id === ev.id ? { ...x, pos: ev.pos } : x)) } } : s));
+          return;
+        }
+        if (ev.kind === 'battery' && ev.battery) {
+          setState(s => {
+            if (!s) return s;
+            const patch = o => (o && o.by === ev.by && o.status === 'active' ? { ...o, battery: ev.battery } : o);
+            return { ...s, partner: s.partner && s.partner.id === ev.by ? { ...s.partner, battery: ev.battery } : s.partner,
+              circle: s.circle ? { ...s.circle, trips: (s.circle.trips || []).map(patch), sos: (s.circle.sos || []).map(patch) } : s.circle };
+          });
+          return;
+        }
         if (ev.kind === 'list') { window.dispatchEvent(new CustomEvent('dm-list', { detail: { scope: ev.scope } })); return; }
         if (ev.kind === 'trip_live' && ev.trip) {
           setState(s => (s?.circle ? { ...s, circle: { ...s.circle, trips: (s.circle.trips || []).map(t => (t.id === ev.trip.id ? { ...t, ...ev.trip, watchers: t.watchers } : t)) } } : s));
@@ -296,6 +310,13 @@ export default function App() {
       else if (pt && pt.status === 'active' && t.status === 'expired') toast('Ton trajet a expiré', 'Ton arrivée n\'a pas pu être confirmée', 'bad');
       else if (pt && !pt.lost && t.lost) toast('Position non reçue 📡', 'Garde Loove ouverte jusqu\'à l\'arrivée');
     }
+    const oldS = new Map((o.sos || []).map(x => [x.id, x]));
+    for (const x of c.sos || []) {
+      const px = oldS.get(x.id);
+      if (x.by === me) { if (px?.status === 'active' && x.status === 'expired') toast('Ton alerte SOS est terminée', 'Elle a duré une heure', 'bad'); continue; }
+      if (px?.status === 'active' && x.status === 'ended') toast(`✅ ${name(x.by)} va bien`, 'L\'alerte SOS est terminée');
+      else if (px?.status === 'active' && x.status === 'expired') toast(`Alerte SOS de ${name(x.by)} terminée`, 'Prends des nouvelles si tu n\'en as pas eu');
+    }
     const oldA = new Map((o.activities || []).map(a => [a.id, a]));
     for (const a of c.activities || []) {
       const p = oldA.get(a.id);
@@ -400,6 +421,7 @@ export default function App() {
       {state && <Welcome key={state.me.id} me={state.me} />}
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
+      {state && <SosAlert state={state} />}
       {state && waking && !fresh && <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>}
       {fb.view}
     </>

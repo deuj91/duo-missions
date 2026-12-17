@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { batteryLabel } from './battery.js';
 import { fetchPlaces, placeIconUrl, PLACE_TYPES } from './places.js';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -214,7 +215,7 @@ export default function MapView({
     L.marker([loc.lat, loc.lng], {
       icon: L.divIcon({
         className: 'mate-wrap', iconSize: [48, 64], iconAnchor: [24, 24],
-        html: `<div class="mate${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? ' stale' : ''}" style="--c:${COLORS[partner.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(partner.name)} · ${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? 'app fermée · ' : ''}${esc(ago(loc.at))}</span></div>`,
+        html: `<div class="mate${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? ' stale' : ''}" style="--c:${COLORS[partner.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(partner.name)} · ${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? 'app fermée · ' : ''}${esc(ago(loc.at))}${partner.battery ? ` · ${esc(batteryLabel(partner.battery))}` : ''}</span></div>`,
       }),
       title: `${partner.name}, ${ago(loc.at)}`, keyboard: true, zIndexOffset: 400,
     }).on('click', ev => { L.DomEvent.stopPropagation(ev); cb.current.onPartner?.(); }).addTo(g);

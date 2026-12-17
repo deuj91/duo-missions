@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Safe } from './ErrorBoundary.jsx';
 import { api, store, seenLabel, fanfare } from './lib.js';
 import { Avatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
@@ -8,6 +9,8 @@ import { Danger } from './Settings.jsx';
 import { ReportForm } from './Report.jsx';
 import { TripForm, ArrivedForm, TripBar, useTripSender } from './Trip.jsx';
 import ShopList from './ShopList.jsx';
+import { SosButton, SosBars, SosSettings } from './Sos.jsx';
+import { batteryLabel } from './battery.js';
 import Polls from './Polls.jsx';
 
 /* ---------- who is around me: partner, friends, people met in circles ---------- */
@@ -52,7 +55,7 @@ export function ChatHub({ state, reload, toast }) {
   }, [open, convId]);
   if (!open) return null;
   const conv = convId && c.convs.find(v => v.id === convId);
-  if (conv) return <Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} walls={state.circle?.walls} />;
+  if (conv) return <Safe name="discussion" onClose={() => setConvId(null)}><Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} walls={state.circle?.walls} /></Safe>;
   const list = [...c.convs].sort((a, b) => (a.kind === 'couple' ? -1 : b.kind === 'couple' ? 1 : (b.last?.at || '').localeCompare(a.last?.at || '')));
   return (
     <div className="chat hub" role="dialog" aria-modal="true" aria-label="Discussions">
@@ -155,7 +158,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
           {pane?.kind === 'board' && <Board g={pane.target} c={c} me={state.me} />}
           {pane?.kind === 'cset' && <CircleSettings g={c.circles.find(x => x.id === pane.target.id) || pane.target} c={c} me={state.me} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'album' && <Album scope={pane.target.scope} title={pane.target.title} me={state.me} names={c.names} toast={toast} />}
-          {!pane && <PeopleList state={state} c={c} setPane={setPane} act={act} onCouple={onCouple} onChat={conv => { close(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })); }} />}
+          {!pane && <PeopleList state={state} c={c} setPane={setPane} act={act} onCouple={onCouple} reload={reload} toast={toast} onChat={conv => { close(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })); }} />}
         </div>
       )}
     </section>
@@ -168,7 +171,7 @@ function Row({ p, rel, conv, onChat, setPane, myMood }) {
       <Avatar user={p} size={44} rel={rel} />
       <span className="pp-tx">
         <b>{p.name}{p.realName && <span className="realname"> ({p.realName})</span>}</b>
-        <small className={p.online ? 'on' : ''}>{seenLabel(p) || (rel === 'couple' ? 'Ton couple' : 'Ami·e')}</small>
+        <small className={p.online ? 'on' : ''}>{seenLabel(p) || (rel === 'couple' ? 'Ton couple' : 'Ami·e')}{p.battery && <span className={`batt${p.battery.level <= 15 && !p.battery.charging ? ' low' : ''}`}> · {batteryLabel(p.battery)}</span>}</small>
         {p.mood && <small className="pp-mood">{moodLabel(p.mood)}</small>}
       </span>
       <span className="pp-acts">
@@ -181,7 +184,7 @@ function Row({ p, rel, conv, onChat, setPane, myMood }) {
   );
 }
 
-function PeopleList({ state, c, setPane, act, onChat, onCouple }) {
+function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast }) {
   const openPolls = id => (c.polls || []).filter(p => p.circleId === id && p.status === 'open' && !(state.me.id in p.votes)).length;
   const conv = id => c.convs.find(v => v.kind !== 'circle' && v.with[0] === id);
   const acts = (c.activities || []).filter(a => a.status === 'open');
@@ -189,6 +192,7 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple }) {
     <div className="pp-quick">
       <button className="btn" onClick={() => setPane({ kind: 'trip' })}>🏠 Je rentre</button>
       <button className="btn ghost" onClick={() => setPane({ kind: 'arrived' })}>✅ Bien arrivé·e</button>
+      <SosButton state={state} reload={reload} toast={toast} />
     </div>
     <div className="pp-me">
       <span>Mon humeur du jour : <b>{c.mine?.['*'] ? moodLabel(c.mine['*']) : 'pas encore dite'}</b></span>
@@ -536,10 +540,12 @@ export function SoloHome({ state, reload, logout, toast, onCouple }) {
       </header>
       {set && (
         <section className="solo-set">
+          <SosSettings state={state} toast={toast} onMe={reload} />
           <button className="btn ghost" onClick={logout}>Se déconnecter</button>
           <Danger blocked={c.blocked || []} onUnblock={b => api('DELETE', `/blocks/${b.id}`).then(reload).then(() => toast(`${b.name} débloqué·e`, ''))} onDeleted={logout} toast={toast} />
         </section>
       )}
+      <SosBars state={state} reload={reload} toast={toast} />
       <TripBar state={state} reload={reload} toast={toast} />
       <section className="solo-hero">
         <h1>Salut {state.me.name} 👋</h1>
@@ -549,6 +555,7 @@ export function SoloHome({ state, reload, logout, toast, onCouple }) {
           <button className="btn ghost" onClick={() => window.dispatchEvent(new CustomEvent('dm-people'))}>Mes proches</button>
         </div>
         <button className="link" onClick={onCouple}>💞 Former mon couple</button>
+        <div className="solo-sos"><SosButton state={state} reload={reload} toast={toast} /></div>
       </section>
       <PeopleDrawer state={state} reload={reload} toast={toast} onCouple={onCouple} />
     </main>

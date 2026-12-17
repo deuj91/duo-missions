@@ -28,6 +28,8 @@ import { backgroundLocation } from './native.js';
 import LocationFix from './LocationFix.jsx';
 import { TripBar, useTripKeepAlive } from './Trip.jsx';
 import { setAccent } from './theme.js';
+import { readBattery } from './battery.js';
+import { SosBars, SosSettings } from './Sos.jsx';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
@@ -203,7 +205,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const sent = useRef({ at: 0, pos: null });
   const [beat, setBeat] = useState(0);
   // a trip in progress ("je rentre") also sends the position, even when the map sharing is off
-  const onTrip = (state.circle?.trips || []).some(t => t.by === me.id && t.status === 'active');
+  const myTrip = (state.circle?.trips || []).some(t => t.by === me.id && t.status === 'active');
+  // an SOS of mine also sends the position, often (the people alerted follow it live)
+  const onSos = (state.circle?.sos || []).some(x => x.by === me.id && x.status === 'active');
+  const onTrip = myTrip || onSos;
   const sending = me.shareLocation || onTrip;
   useEffect(() => {
     if (!sending) return;
@@ -220,7 +225,9 @@ export default function Main({ state: raw, reload, logout, fb }) {
     sent.current = { at: t, pos: geo.pos };
     let retry;
     const again = () => { sent.current = { at: 0, pos: null }; retry = setTimeout(() => setBeat(b => b + 1), 5000); };
-    api('PUT', '/location', { lat: geo.pos.lat, lng: geo.pos.lng, acc: geo.acc, heading: geo.heading })
+    const pos = { lat: geo.pos.lat, lng: geo.pos.lng, acc: geo.acc, heading: geo.heading };
+    (me.shareBattery !== false ? readBattery() : Promise.resolve(null))
+      .then(b => api('PUT', '/location', { ...pos, ...(b || {}) }))
       .then(r => { if (!r.stored && r.reason === 'too_soon') again(); })
       .catch(again);
     return () => clearTimeout(retry);
@@ -371,6 +378,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />
       <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />
       {geo.denied && <LocationFix onRetry={geo.retry} />}
+      <SosBars state={state} reload={reload} toast={toast} />
       <TripBar state={state} reload={reload} toast={toast} />
       <main className="views" ref={viewsRef}>
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
@@ -563,6 +571,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           onShare={setSharing} onMe={p => act(() => api('PATCH', '/me', p), () => {})} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
+          extra={<SosSettings state={state} toast={toast} onMe={reload} />}
           onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
       </Sheet>
 

@@ -1,6 +1,6 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v5.3.0';
+const CACHE = 'duo-missions-v5.4.0';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -74,6 +74,7 @@ self.addEventListener('push', e => {
     badge: '/icon-192.png',
     tag: d.kind === 'place_alert' ? 'place' : d.kind === 'message' ? 'chat' : d.id ? `m-${d.id}` : d.kind || 'duo',
     renotify: true,
+    ...(d.kind === 'sos' ? { requireInteraction: true, vibrate: [500, 200, 500, 200, 500, 200, 900] } : {}),
     data: { id: d.id || null, kind: d.kind || null, place: d.place || null, conv: d.conv || null },
   }));
 });

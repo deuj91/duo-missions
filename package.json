@@ -18,6 +18,7 @@
   "dependencies": {
     "@capacitor-community/background-geolocation": "^2.0.0",
     "@capacitor/core": "^9.2.0",
+    "@capacitor/device": "^9.0.2",
     "@electric-sql/pglite": "0.3.15",
     "@fontsource/inter": "5.3.0",
     "@fontsource/oswald": "5.3.0",

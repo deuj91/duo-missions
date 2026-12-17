@@ -1235,6 +1235,77 @@ test('fonds d\'écran des discussions : thème, photo de la galerie, pour tous, 
   void E;
 });
 
+test('batterie partagée et bouton SOS', async () => {
+  const sent = [];
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (to, p) => { sent.push({ ...p, id: to }); } } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  const st2 = async t => (await c2('GET', '/api/state', null, t)).body;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    const L = await st2(lucas), E = await st2(lea);
+    await c2('PATCH', '/api/me', { shareLocation: true, shareBattery: true }, lea);
+    // battery comes with the position; the partner sees it
+    await wait(4100);
+    await c2('PUT', '/api/location', { lat: 35.17, lng: 33.36, acc: 10, bat: 40, charging: false }, lea); await app2.locals.batJob;
+    assert.deepEqual(((await st2(lucas)).partner.battery || {}).level, 40);
+    assert.equal((await st2(intrus)).partner?.battery ?? null, null);
+    // low battery: Lucas is told once
+    sent.length = 0;
+    await wait(4100);
+    await c2('PUT', '/api/location', { lat: 35.17, lng: 33.36, acc: 10, bat: 12, charging: false }, lea); await app2.locals.batJob; await wait(50);
+    assert.equal(sent.filter(x => x.id === L.me.id && /Batterie faible/.test(x.title)).length, 1);
+    assert.match(sent.find(x => x.id === L.me.id).title, /12 %/);
+    await wait(4100);
+    await c2('PUT', '/api/location', { lat: 35.17, lng: 33.36, acc: 10, bat: 11, charging: false }, lea); await app2.locals.batJob; await wait(50);
+    assert.equal(sent.filter(x => /Batterie faible/.test(x.title)).length, 1, 'une seule alerte');
+    // she stops sharing it: gone
+    await c2('PATCH', '/api/me', { shareBattery: false }, lea);
+    assert.equal((await st2(lucas)).partner.battery, null);
+    await c2('PATCH', '/api/me', { shareBattery: true }, lea);
+
+    // SOS: contacts by default = the partner; a stranger can't be a contact
+    assert.equal((await c2('PUT', '/api/me/sos-contacts', { people: [(await st2(intrus)).me.id] }, lea)).status, 403);
+    sent.length = 0;
+    let r = await c2('POST', '/api/sos', { lat: 35.18, lng: 33.37, acc: 15, bat: 30 }, lea);
+    assert.equal(r.status, 201); assert.equal(r.body.told, 1);
+    const sid = r.body.id;
+    await wait(50);
+    assert.match(sent.find(x => x.id === L.me.id).title, /🆘 Léa a besoin d'aide/);
+    assert.match(sent.find(x => x.id === L.me.id).body, /🔋 30 %/);
+    let sl = (await st2(lucas)).circle.sos.find(x => x.id === sid);
+    assert.equal(sl.status, 'active'); assert.equal(sl.pos.lat, 35.18); assert.equal(sl.recipients, undefined);
+    assert.equal((await st2(intrus)).circle.sos.length, 0);
+    // live position, even with the map sharing off
+    await c2('PATCH', '/api/me', { shareLocation: false }, lea);
+    await wait(4100);
+    await c2('PUT', '/api/location', { lat: 35.19, lng: 33.38, acc: 8 }, lea); await app2.locals.sosJob;
+    assert.equal((await st2(lucas)).circle.sos.find(x => x.id === sid).pos.lat, 35.19);
+    // only she can end it: "je vais bien"
+    assert.equal((await c2('POST', `/api/sos/${sid}/end`, null, lucas)).status, 404);
+    sent.length = 0;
+    assert.equal((await c2('POST', `/api/sos/${sid}/end`, null, lea)).body.status, 'ended');
+    await wait(50);
+    assert.equal(sent.find(x => x.id === L.me.id).title, '✅ Léa va bien');
+    assert.equal((await c2('POST', `/api/sos/${sid}/end`, null, lea)).status, 409);
+    // an SOS nobody ends stops after one hour
+    r = await c2('POST', '/api/sos', {}, lea);
+    assert.equal(r.body.pos, null, 'sans position : envoyé quand même');
+    await db.query(`UPDATE sos SET ends_at=now() - interval '1 minute' WHERE id=$1`, [r.body.id]);
+    sent.length = 0;
+    await app2.locals.sweepSos(); await wait(50);
+    assert.equal((await st2(lucas)).circle.sos.find(x => x.id === r.body.id).status, 'expired');
+    assert.match(sent.find(x => x.id === L.me.id).title, /terminée/);
+    // nobody chosen on purpose: refused with a clear message
+    await c2('PUT', '/api/me/sos-contacts', { people: [] }, lea);
+    assert.equal((await c2('POST', '/api/sos', {}, lea)).status, 400);
+    await c2('PUT', '/api/me/sos-contacts', { people: [L.me.id] }, lea);
+    assert.deepEqual((await st2(lea)).me.sosContacts, [L.me.id]);
+    void E;
+  } finally { srv2.close(); }
+});
+
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   assert.equal((await state(lucas)).partner.online, false);
