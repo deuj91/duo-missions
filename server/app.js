@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import { promisify } from 'node:util';
 import { challengeFor, dayKey } from '../shared/challenges.js';
 import { MOODS, heartMissions } from '../shared/moods.js';
-import { kindOf, alertFor, KINDS } from '../shared/placeAlerts.js';
+import { kindOf, alertFor, KINDS, au } from '../shared/placeAlerts.js';
+import { OFFER_TTL_MIN, offerEmoji, plainWhat } from '../shared/offers.js';
+import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -114,6 +116,12 @@ async function potOf(q, userId) {
 }
 const mapDate = d => ({ id: d.id, from: d.from_user, to: d.to_user, place: d.place_name, type: d.place_type, lat: d.lat, lng: d.lng,
   at: iso(d.at), note: d.note, status: d.status, decidedAt: iso(d.decided_at), createdAt: iso(d.created_at) });
+const mapOffer = o => {
+  const stale = o.status === 'pending' && Date.now() - new Date(o.created_at).getTime() > OFFER_TTL_MIN * 60_000;
+  return { id: o.id, from: o.from_user, to: o.to_user, what: o.what, note: o.note || '', reply: o.reply || '',
+    place: o.place_name ? { name: o.place_name, type: o.place_type || null, lat: o.lat, lng: o.lng, menu: o.menu ? cleanMenu(JSON.parse(o.menu)) : null } : null,
+    status: stale ? 'expired' : o.status, createdAt: iso(o.created_at), decidedAt: iso(o.decided_at), boughtAt: iso(o.bought_at) };
+};
 // "now" as a wall clock in a time zone, as a Date whose local fields are those of that zone (for day keys)
 function localNow(tz, now = new Date()) {
   try {
@@ -261,7 +269,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
-    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], challenge: null };
+    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], offers: [], challenge: null };
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
@@ -271,10 +279,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
       db.query(`SELECT * FROM wallet_tx WHERE couple_id=$1 ORDER BY (status='pending') DESC, created_at DESC, id LIMIT 150`, [cid]),
     ]);
-    const [reacts, dates, moods] = await Promise.all([
+    const [reacts, dates, moods, offers] = await Promise.all([
       db.query(`SELECT r.* FROM reactions r JOIN missions m ON m.id=r.mission_id WHERE m.couple_id=$1`, [cid]),
       db.query(`SELECT * FROM dates WHERE couple_id=$1 AND (status IN ('pending','accepted') AND at > now() - interval '6 hours' OR created_at > now() - interval '60 days') ORDER BY at LIMIT 60`, [cid]),
       db.query(`SELECT DISTINCT ON (user_id) * FROM moods WHERE couple_id=$1 ORDER BY user_id, day DESC`, [cid]),
+      db.query(`SELECT * FROM offers WHERE couple_id=$1 AND created_at > now() - interval '24 hours' ORDER BY created_at DESC LIMIT 30`, [cid]),
     ]);
     const byMission = {};
     for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
@@ -300,6 +309,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0 },
       missions: missions.map(m => ({ ...mapMission(m), reactions: byMission[m.id] || [] })),
       dates: dates.map(mapDate),
+      offers: offers.map(mapOffer),
       moods: Object.fromEntries(moods.map(m => [m.user_id, { mood: m.mood, note: m.note, day: m.day, missionId: m.mission_id || null, at: iso(m.created_at) }])),
       challenge: challengeFor(cid, dayKey(localNow(user.tz))), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
       wallet: { pots, incoming, tx: txs.map(mapTx) },
@@ -635,6 +645,58 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ ok: true });
   });
 
+  /* ---------- services: "je passe au café, je t'en prends un ?" → yes (with the order) or no ---------- */
+  const pron = u => (u.gender === 'f' ? 'Elle' : u.gender === 'm' ? 'Il' : 'On');
+  app.post('/api/offers', auth, needCouple, async (req, res) => {
+    const b = req.body || {};
+    const partner = await partnerOf(db.query, req.user);
+    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const what = text(b.what, 'Ce que tu proposes', 1, 60);
+    const note = optText(b.note, 'Petit mot', 120);
+    let place = null;
+    if (b.place) {
+      place = { name: text(b.place.name, 'Lieu', 1, 80), type: optText(b.place.type, 'Type', 20),
+        lat: coord(b.place.lat, 'Latitude', 90), lng: coord(b.place.lng, 'Longitude', 180) };
+    }
+    const [{ n }] = await db.query(`SELECT COUNT(*) AS n FROM offers WHERE couple_id=$1 AND from_user=$2 AND status='pending' AND created_at > now() - interval '${OFFER_TTL_MIN} minutes'`, [req.user.couple_id, req.user.id]);
+    if (Number(n) >= 5) fail(409, 'Tu as déjà 5 propositions en attente');
+    const menu = place ? cleanMenu(b.place.menu) : null;
+    const [o] = await db.query(`INSERT INTO offers(id,couple_id,from_user,to_user,what,note,place_name,place_type,lat,lng,menu) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [crypto.randomUUID(), req.user.couple_id, req.user.id, partner.id, what, note, place?.name || null, place?.type || null, place?.lat ?? null, place?.lng ?? null, menu ? JSON.stringify(menu) : null]);
+    const e = offerEmoji(what, place?.type);
+    notify(req.user.couple_id, { kind: 'offer', id: o.id, by: req.user.id },
+      { title: place ? `Oh ! ${req.user.name} passe ${au(place.name)} ${e}` : `${req.user.name} te rend un service ${e}`,
+        body: `${pron(req.user)} te prend ${plainWhat(what)} ? Dis oui ou non 👀${note ? ` · « ${note} »` : ''}` });
+    res.status(201).json(mapOffer(o));
+  });
+  const offerAct = (status, who, from, extra = '') => async (req, res) => {
+    const reply = status === 'accepted' ? optText(req.body?.reply, 'Ta commande', 100) : null;
+    const fresh = from.length === 1 && from[0] === 'pending' ? ` AND created_at > now() - interval '${OFFER_TTL_MIN} minutes'` : '';
+    const [o] = await db.query(`UPDATE offers SET status=$4, ${status === 'bought' ? 'bought_at' : 'decided_at'}=now()${status === 'accepted' ? ', reply=$6' : ''}
+      WHERE id=$1 AND couple_id=$2 AND status = ANY($5)${fresh} AND ${who === 'to' ? 'to_user=$3' : who === 'from' ? 'from_user=$3' : '(from_user=$3 OR to_user=$3)'} RETURNING *`,
+      status === 'accepted' ? [req.params.id, req.user.couple_id, req.user.id, status, from, reply] : [req.params.id, req.user.couple_id, req.user.id, status, from]);
+    if (!o) {
+      const [x] = await db.query('SELECT * FROM offers WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!x) fail(404, 'Proposition introuvable');
+      if (who === 'to' && x.to_user !== req.user.id) fail(403, 'C\'est à l\'autre de répondre');
+      if (who === 'from' && x.from_user !== req.user.id) fail(403, 'C\'est à celui ou celle qui propose de le faire');
+      fail(409, mapOffer(x).status === 'expired' ? 'Trop tard : la proposition a expiré' : 'Cette proposition a déjà une réponse');
+    }
+    const what = plainWhat(o.what), e = offerEmoji(o.what, o.place_type);
+    const msg = {
+      accepted: { title: `${req.user.name} dit oui 🥰`, body: o.reply ? `Sa commande : ${o.reply}` : `Pour ${what} ${e}` },
+      declined: { title: `${req.user.name} passe son tour`, body: `Merci quand même pour ${what} 💕` },
+      cancelled: { title: `${req.user.name} a annulé`, body: `${o.what}${o.place_name ? ` · ${o.place_name}` : ''}` },
+      bought: { title: `${req.user.name} a ta commande ${e}`, body: `${o.reply || o.what} · ${pron(req.user).toLowerCase() === 'on' ? 'ça arrive' : `${pron(req.user).toLowerCase()} arrive`} !` },
+    }[status];
+    notify(req.user.couple_id, { kind: 'offer', id: o.id, by: req.user.id }, msg);
+    res.json(mapOffer(o));
+  };
+  app.post('/api/offers/:id/accept', auth, needCouple, offerAct('accepted', 'to', ['pending']));
+  app.post('/api/offers/:id/decline', auth, needCouple, offerAct('declined', 'to', ['pending']));
+  app.post('/api/offers/:id/bought', auth, needCouple, offerAct('bought', 'from', ['accepted']));
+  app.post('/api/offers/:id/cancel', auth, needCouple, offerAct('cancelled', 'any', ['pending', 'accepted']));
+
   /* ---------- dates: one proposes a place and a time, the other accepts or declines ---------- */
   app.post('/api/dates', auth, needCouple, async (req, res) => {
     const b = req.body || {};
@@ -911,14 +973,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!placesKey) return res.status(404).json({ error: 'Photos Google non configurées' });
     const name = text(req.query.name, 'Nom', 1, 80);
     const lat = coord(Number(req.query.lat), 'Latitude', 90), lng = coord(Number(req.query.lng), 'Longitude', 180);
-    const key = `${name.toLowerCase()}|${lat.toFixed(4)}|${lng.toFixed(4)}`;
+    const withMenu = req.query.menu === '1'; // restaurants, bars, cafés: what they serve (costs a bit more at Google)
+    const key = `${name.toLowerCase()}|${lat.toFixed(4)}|${lng.toFixed(4)}|${withMenu ? 'm' : ''}`;
     const hit = photoCache.get(key);
     if (hit && Date.now() - hit.at < 86_400_000) return res.json(hit.data);
     const G = placesBase;
     const r = await fetchImpl(`${G}/places:searchText`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': placesKey,
-        'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.photos,places.regularOpeningHours,places.utcOffsetMinutes' },
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.photos,places.regularOpeningHours,places.utcOffsetMinutes'
+          + (withMenu ? `,places.websiteUri,places.priceLevel,places.priceRange,${SERVES.map(x => `places.${x[0]}`).join(',')}` : '') },
       body: JSON.stringify({ textQuery: name, maxResultCount: 1, languageCode: 'fr', locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius: 250 } } }),
     }).catch(() => null);
     if (!r || !r.ok) { logger.warn?.(`places: ${r ? r.status : 'réseau'}`); fail(502, 'Photos indisponibles pour le moment'); }
@@ -931,7 +995,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         const j = m && m.ok ? await m.json() : null;
         if (j?.photoUri?.startsWith('https://')) photos.push({ url: j.photoUri, by: (ph.authorAttributions || []).map(a => a.displayName).filter(Boolean).join(', ') });
       }
-      data = { found: true, name: p.displayName?.text || name, rating: p.rating ?? null, reviews: p.userRatingCount ?? null, mapsUrl: p.googleMapsUri || null, photos, hours: hoursOf(p) };
+      data = { found: true, name: p.displayName?.text || name, rating: p.rating ?? null, reviews: p.userRatingCount ?? null, mapsUrl: p.googleMapsUri || null, photos, hours: hoursOf(p), menu: withMenu ? menuOf(p) : null };
     }
     if (photoCache.size > 500) photoCache.clear();
     photoCache.set(key, { at: Date.now(), data });

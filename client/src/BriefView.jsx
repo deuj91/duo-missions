@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { distanceKm, fmtKm, fmtDate, initial, money, catIcon, COLORS, navApps, store } from './lib.js';
 import { PLACE_TYPES } from './places.js';
+import { OffersSection } from './Offers.jsx';
 import { DueChip } from './MissionCard.jsx';
 
 function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
@@ -28,7 +29,7 @@ function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
   );
 }
 
-export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, busy }) {
+export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy }) {
   const byDue = (a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || b.createdAt.localeCompare(a.createdAt);
   const toValidate = missions.filter(m => m.fromUser === me.id && m.status === 'done');
   const forMe = missions.filter(m => m.toUser === me.id && m.status !== 'validated').sort(byDue);
@@ -58,6 +59,7 @@ export default function BriefView({ missions, me, partner, newIds, myPos, now, o
           <button className="btn" onClick={onChallenge}>Le proposer à {partner.name}</button>
         </section>
       )}
+      <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />
       <Dates dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
       {toValidate.length > 0 && <Section title="À valider par toi" list={toValidate} />}
       <Section title="Tes missions" list={forMe} empty="Rien à faire pour le moment. Profites-en !" />

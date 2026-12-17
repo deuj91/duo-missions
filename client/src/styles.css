@@ -621,3 +621,20 @@ button.f-mood { cursor: pointer; }
 .mskm { flex: none; font-size: 13px; font-weight: 800; color: #fff; }
 .msearch.pill ~ .placecard { top: 70px; }
 .msbar .mic { position: static; transform: none; flex: none; width: 38px; height: 38px; }
+
+/* services ("je t'en prends un ?") and what a place serves */
+.offerbtn { width: 100%; margin-top: 8px; }
+.offerform .state { margin-bottom: 8px; }
+.opicks { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.opicks .chip, .menuinfo li { padding: 7px 12px; border-radius: 99px; background: rgba(255, 255, 255, .08); border: 1px solid var(--line); color: #fff; font-size: 13px; font-weight: 700; }
+.opicks .chip.on { background: var(--pink-strong); border-color: var(--pink-strong); }
+.menuinfo { margin: 4px 0 10px; padding: 9px 10px; border-radius: 12px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); }
+.mi-h { margin: 0 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.mi-p { color: #ffd27a; letter-spacing: 0; }
+.mi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.menuinfo li { padding: 4px 9px; font-size: 12px; font-weight: 700; }
+.mi-url { margin-top: 6px; }
+.offerbar .offer-q { margin: 2px 0 8px; font-size: 15px; }
+.offerbar .in { margin-bottom: 8px; }
+.newoffer { width: 100%; margin-bottom: 8px; }
+.offer .placeico { display: grid; place-items: center; font-size: 15px; }

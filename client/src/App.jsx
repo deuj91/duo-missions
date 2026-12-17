@@ -215,6 +215,17 @@ export default function App() {
       else if (o && o.status === 'pending' && d.status === 'declined' && d.from === me) toast(`${pName} ne peut pas`, d.place, 'bad');
       else if (o && o.status !== 'cancelled' && d.status === 'cancelled') toast('Rendez-vous annulé', d.place, 'bad');
     }
+    // services
+    const oldO = new Map((before.offers || []).map(o => [o.id, o]));
+    for (const o of state.offers || []) {
+      const p = oldO.get(o.id);
+      if (!p && o.to === me && o.status === 'pending') { toast(o.place ? `${pName} passe à « ${o.place.name} »` : `${pName} te rend un service`, `Tu veux ${o.what} ?`, '', openBrief); continue; }
+      if (!p || p.status === o.status) continue;
+      if (o.from === me && o.status === 'accepted') { toast(`${pName} dit oui 🥰`, o.reply ? `Sa commande : ${o.reply}` : o.what, '', openBrief); fanfare(); }
+      else if (o.from === me && o.status === 'declined') toast(`${pName} passe son tour`, `Merci quand même pour ${o.what} 💕`);
+      else if (o.to === me && o.status === 'bought') toast(`${pName} a ta commande 🎁`, o.reply || o.what);
+      else if (o.status === 'cancelled' && p.status !== 'cancelled') toast(`${pName} a annulé`, o.what, 'bad');
+    }
     // money: a transfer for me, a transfer sent, confirmed or refused by my partner
     const oldT = new Map((before.wallet?.tx || []).map(t => [t.id, t]));
     const openWallet = () => window.dispatchEvent(new Event('dm-wallet'));

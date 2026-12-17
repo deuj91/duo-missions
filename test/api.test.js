@@ -408,6 +408,7 @@ test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la cl�
       }
       return json({ places: [{ id: 'p1', displayName: { text: 'Bar Le Néon' }, rating: 4.6, userRatingCount: 128, googleMapsUri: 'https://maps.google.com/?cid=1',
         utcOffsetMinutes: 120, regularOpeningHours: { periods: [{ open: { day: 5, hour: 18 }, close: { day: 6, hour: 2 } }], weekdayDescriptions: ['vendredi: 18:00–02:00'] },
+        ...(/servesCoffee/.test(opts.headers['X-Goog-FieldMask']) ? { servesCocktails: true, servesBeer: true, servesCoffee: false, websiteUri: 'https://neon.example/carte', priceLevel: 'PRICE_LEVEL_MODERATE' } : {}),
         photos: [{ name: 'places/p1/photos/a', authorAttributions: [{ displayName: 'Nikos' }] }, { name: 'places/p1/photos/b', authorAttributions: [] }] }] });
     }
     if (url.includes('/media?')) return json({ photoUri: `https://lh3.googleusercontent.com/${url.includes('/a/') ? 'a' : 'b'}` });
@@ -421,8 +422,9 @@ test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la cl�
     assert.equal(x.status, 200);
     assert.deepEqual(x.body, { found: true, name: 'Bar Le Néon', rating: 4.6, reviews: 128, mapsUrl: 'https://maps.google.com/?cid=1',
       photos: [{ url: 'https://lh3.googleusercontent.com/a', by: 'Nikos' }, { url: 'https://lh3.googleusercontent.com/b', by: '' }],
-      hours: { periods: [{ open: { day: 5, hour: 18, minute: 0 }, close: { day: 6, hour: 2, minute: 0 } }], week: ['vendredi: 18:00–02:00'], utcOffset: 120 } });
+      hours: { periods: [{ open: { day: 5, hour: 18, minute: 0 }, close: { day: 6, hour: 2, minute: 0 } }], week: ['vendredi: 18:00–02:00'], utcOffset: 120 }, menu: null });
     assert.match(calls[0].opts.headers['X-Goog-FieldMask'], /regularOpeningHours/);
+    assert.doesNotMatch(calls[0].opts.headers['X-Goog-FieldMask'], /servesCoffee/, 'le menu seulement pour les restos, bars, cafés');
     assert.ok(!JSON.stringify(x.body).includes('CLE-SECRETE'));
     assert.equal(calls[0].opts.headers['X-Goog-Api-Key'], 'CLE-SECRETE');
     const n = calls.length;
@@ -440,6 +442,10 @@ test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la cl�
     assert.equal(near.type, 'pharmacy'); assert.ok(near.dist > 0 && near.dist < 60, String(near.dist)); assert.equal(near.address, 'Pharmacie du Centre, Nicosie');
     assert.equal(near.hours.week.length, 7); assert.equal(near.hours.utcOffset, 120);
     assert.equal(x.body.places[1].hours, null);
+    // a bar: what it serves, asked to Google only then (a new request: not the same cache entry)
+    x = await get('/api/places/photos?name=Bar%20Le%20N%C3%A9on&lat=35.17&lng=33.36&menu=1');
+    assert.ok(calls.some(c => /,places\.servesCoffee,/.test(c.opts?.headers?.['X-Goog-FieldMask'] || '')));
+    assert.deepEqual(x.body.menu, { serves: ['servesCocktails', 'servesBeer'], url: 'https://neon.example/carte', price: '€€' });
     const m = calls.length;
     await get('/api/places/search?q=Pharmacie&lat=35.1735&lng=33.3655');
     assert.equal(calls.length, m, 'même recherche au même endroit : servie depuis le cache');
@@ -733,6 +739,50 @@ test('position en direct : seulement si on la partage, et seulement au partenair
   assert.equal(after.location, null);
   assert.equal(after.sharing, false);
   assert.equal((await call('PATCH', '/api/me', { name: 'Léa' }, lea)).status, 200, 'le prénom seul se modifie toujours');
+});
+
+test('services : « je passe au café, je t\'en prends un ? » → oui avec la commande, acheté ; ou non ; ou annulé', async () => {
+  await call('PATCH', '/api/me', { gender: 'm' }, lucas);
+  const cafe = { name: 'Le Café Nikis', type: 'cafe', lat: 35.1731, lng: 33.3617, menu: { serves: ['servesCoffee', 'bidon'], url: 'https://nikis.example/carte', price: '€€' } };
+  assert.equal((await call('POST', '/api/offers', { what: '' }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/offers', { what: 'Un café', place: { name: 'X', lat: 999, lng: 1 } }, lucas)).status, 400);
+  let r = await call('POST', '/api/offers', { what: 'Un café ☕', note: 'J\'y suis dans 10 min', place: cafe }, lucas);
+  assert.equal(r.status, 201);
+  const o = r.body;
+  assert.equal(o.status, 'pending'); assert.equal(o.place.name, 'Le Café Nikis');
+  assert.deepEqual(o.place.menu, { serves: ['servesCoffee'], url: 'https://nikis.example/carte', price: '€€' });
+  assert.deepEqual((await state(lea)).offers.find(x => x.id === o.id).place.menu.serves, ['servesCoffee']); assert.equal(o.to, (await state(lea)).me.id);
+  // only the other one answers
+  assert.equal((await call('POST', `/api/offers/${o.id}/accept`, {}, lucas)).status, 403);
+  assert.equal((await call('POST', `/api/offers/${o.id}/bought`, {}, lucas)).status, 409, 'pas encore accepté');
+  assert.equal((await call('POST', `/api/offers/${o.id}/accept`, { reply: 'x'.repeat(101) }, lea)).status, 400);
+  r = await call('POST', `/api/offers/${o.id}/accept`, { reply: 'Un latte vanille 🥰' }, lea);
+  assert.equal(r.status, 200); assert.equal(r.body.status, 'accepted'); assert.equal(r.body.reply, 'Un latte vanille 🥰');
+  assert.equal((await call('POST', `/api/offers/${o.id}/decline`, {}, lea)).status, 409);
+  assert.equal((await call('POST', `/api/offers/${o.id}/bought`, {}, lea)).status, 403);
+  r = await call('POST', `/api/offers/${o.id}/bought`, {}, lucas);
+  assert.equal(r.body.status, 'bought'); assert.ok(r.body.boughtAt);
+  let st = await state(lea);
+  assert.equal(st.offers.find(x => x.id === o.id).status, 'bought');
+  // a no, then a cancel
+  const o2 = (await call('POST', '/api/offers', { what: 'Une glace 🍦' }, lea)).body;
+  assert.equal(o2.place, null);
+  assert.equal((await call('POST', `/api/offers/${o2.id}/decline`, {}, lucas)).body.status, 'declined');
+  const o3 = (await call('POST', '/api/offers', { what: 'Des fleurs', place: { name: 'Fleuriste', type: 'florist', lat: 35, lng: 33 } }, lea)).body;
+  assert.equal((await call('POST', `/api/offers/${o3.id}/cancel`, {}, lea)).body.status, 'cancelled');
+  assert.equal((await call('POST', `/api/offers/${o3.id}/accept`, {}, lucas)).status, 409);
+  // an offer left unanswered for an hour expires
+  const o4 = (await call('POST', '/api/offers', { what: 'Un café' }, lucas)).body;
+  await db.query(`UPDATE offers SET created_at = now() - interval '61 minutes' WHERE id=$1`, [o4.id]);
+  r = await call('POST', `/api/offers/${o4.id}/accept`, {}, lea);
+  assert.equal(r.status, 409); assert.match(r.body.error, /expiré/);
+  assert.equal((await state(lea)).offers.find(x => x.id === o4.id).status, 'expired');
+  // at most 5 waiting
+  for (let i = 0; i < 5; i++) await call('POST', '/api/offers', { what: `Truc ${i}` }, lucas);
+  assert.equal((await call('POST', '/api/offers', { what: 'Un de trop' }, lucas)).status, 409);
+  st = await state(lucas);
+  for (const x of st.offers.filter(x => x.status === 'pending')) await call('POST', `/api/offers/${x.id}/cancel`, {}, lucas);
+  await call('PATCH', '/api/me', { gender: null }, lucas);
 });
 
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {

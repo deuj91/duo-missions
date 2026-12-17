@@ -83,6 +83,8 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
     [missions.filter(m => m.fromUser === me.id && m.status === 'done').length, n => `${n} mission${n > 1 ? 's' : ''} à valider`, () => onGo?.('brief')],
     [missions.filter(m => m.toUser === me.id && m.status === 'open').length, n => `${n} mission${n > 1 ? 's' : ''} à faire`, () => onGo?.('brief')],
     [(state.dates || []).filter(d => d.status === 'pending' && d.to === me.id).length, n => `${n} rendez-vous à accepter`, () => onGo?.('brief')],
+    [(state.offers || []).filter(o => o.status === 'pending' && o.to === me.id).length, n => `${n} service${n > 1 ? 's' : ''} proposé${n > 1 ? 's' : ''} : réponds vite`, () => onGo?.('brief')],
+    [(state.offers || []).filter(o => o.status === 'accepted' && o.from === me.id).length, n => `${n} commande${n > 1 ? 's' : ''} à prendre pour ${state.partner?.name || 'l\'autre'}`, () => onGo?.('brief')],
     [walletTodo, n => `${n} transfert${n > 1 ? 's' : ''} d'argent à traiter`, onWallet],
   ].filter(([n]) => n > 0);
 

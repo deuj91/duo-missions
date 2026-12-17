@@ -193,6 +193,26 @@ CREATE TABLE IF NOT EXISTS place_alerts (
 CREATE INDEX IF NOT EXISTS place_alerts_user ON place_alerts(user_id, created_at);
 -- V10: last time each person had the app open ("vu il y a 3 min")
 ALTER TABLE users ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ;
+-- V11: services ("je passe au café, je t'en prends un ?")
+CREATE TABLE IF NOT EXISTS offers (
+  id TEXT PRIMARY KEY,
+  couple_id TEXT NOT NULL,
+  from_user TEXT NOT NULL,
+  to_user TEXT NOT NULL,
+  what TEXT NOT NULL,
+  note TEXT,
+  place_name TEXT,
+  place_type TEXT,
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','cancelled','bought')),
+  reply TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at TIMESTAMPTZ,
+  bought_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS offers_couple ON offers(couple_id, created_at);
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS menu TEXT; -- what the place serves, to choose
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
     UPDATE missions  SET points = 1;

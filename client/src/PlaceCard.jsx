@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { distanceKm, fmtKm, navApps, store, reverseStreetTown, browserApps, api } from './lib.js';
 import { PLACE_TYPES, googleUrl, nearbyPhotos } from './places.js';
 import { openState, weekLines } from '../../shared/hours.js';
+import { OfferForm, MenuInfo } from './Offers.jsx';
+import { MENU_TYPES } from '../../shared/menu.js';
 
 // Google photos of the place, through our server (only if the server has a Google key; otherwise not asked again)
 let photosOff = false;
@@ -13,15 +15,16 @@ function usePlacePhotos(place) {
     let live = true;
     const ac = new AbortController();
     // no Google photos: free photos taken right around the place (Wikimedia Commons), clearly labelled as such
-    const fallback = (hours = null) => nearbyPhotos(place, ac.signal)
-      .then(ph => { if (live) setData({ source: 'commons', photos: ph, hours }); })
-      .catch(() => { if (live) setData({ source: 'none', photos: [], hours }); });
+    const fallback = (g = {}) => nearbyPhotos(place, ac.signal)
+      .then(ph => { if (live) setData({ source: 'commons', photos: ph, hours: g.hours || null, menu: g.menu || null }); })
+      .catch(() => { if (live) setData({ source: 'none', photos: [], hours: g.hours || null, menu: g.menu || null }); });
+    const withMenu = MENU_TYPES.has(place.type); // restaurants, bars, cafés: what they serve
     const k = `${place.name}|${place.lat.toFixed(4)}|${place.lng.toFixed(4)}`;
     if (photosOff || !place.name) fallback();
-    else if (photoCache.has(k)) { const d = photoCache.get(k); if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(d.hours); }
+    else if (photoCache.has(k)) { const d = photoCache.get(k); if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(d); }
     else {
-      api('GET', `/places/photos?name=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}`)
-        .then(d => { photoCache.set(k, d); if (!live) return; if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(d.hours); })
+      api('GET', `/places/photos?name=${encodeURIComponent(place.name)}&lat=${place.lat}&lng=${place.lng}${withMenu ? '&menu=1' : ''}`)
+        .then(d => { photoCache.set(k, d); if (!live) return; if (d.found && d.photos.length) setData({ source: 'google', ...d }); else fallback(d); })
         .catch(e => { if (e.status === 404) photosOff = true; if (live) fallback(); });
     }
     return () => { live = false; ac.abort(); };
@@ -44,7 +47,7 @@ const toLocalInput = d => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, busy }) {
+export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, onOffer, busy }) {
   const t = PLACE_TYPES[place.type] || PLACE_TYPES.restaurant;
   const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos' | 'date'
   const [when, setWhen] = useState('');
@@ -90,6 +93,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
           {week && <ul className="hweek">{weekLines(hours, now).map(l => <li key={l.text} className={l.today ? 'today' : ''}>{l.text.replace(/^./, c => c.toUpperCase())}</li>)}</ul>}
         </div>
       ) : gp != null && gp.source === 'google' && <p className="hours small muted">Horaires non indiqués sur Google</p>}
+      {MENU_TYPES.has(place.type) && gp?.menu && step !== 'offer' && <MenuInfo menu={gp.menu} />}
       {gp == null ? <div className="gphotos"><div className="gstrip loading" aria-label="Chargement des photos"><span /><span /></div></div>
         : gp.photos.length > 0 && (
         <div className="gphotos" data-source={gp.source}>
@@ -144,6 +148,8 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
             <button className="btn" type="submit" disabled={busy || !when || Date.parse(when) < Date.now()}>Envoyer la proposition</button>
           </div>
         </form>
+      ) : step === 'offer' ? (
+        <OfferForm place={{ ...place, name: title, menu: gp?.menu || null }} partner={partner} busy={busy} onSend={onOffer} onCancel={() => setStep(null)} />
       ) : step === 'web' ? (
         <div className="navpick" role="group" aria-label="Ouvrir la page Google avec">
           <p className="state">Avis, horaires et photos sur Google, ouvrir avec :</p>
@@ -169,6 +175,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
           <button className="btn ghost" onClick={() => { setWhen(toLocalInput(suggestTime(place.type))); setStep('date'); }}>Rendez-vous ici 💘</button>
           <button className="btn" onClick={() => onMission(place)}>Mission ici</button>
         </div>
+        {onOffer && <button className="btn ghost offerbtn" onClick={() => setStep('offer')}>Je passe ici : je lui prends quelque chose ? ☕</button>}
       </>)}
     </article>
   );

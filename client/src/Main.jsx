@@ -23,6 +23,7 @@ import PlaceCard from './PlaceCard.jsx';
 import MoodBanner from './MoodBanner.jsx';
 import { useSwipeTabs } from './swipe.js';
 import MapSearch from './MapSearch.jsx';
+import { OfferPrompt } from './Offers.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
@@ -256,6 +257,15 @@ export default function Main({ state: raw, reload, logout, fb }) {
     try { const r = await fn(); await reload(); after?.(r); return true; } catch (e) { toast(e.message, '', 'bad'); return false; } finally { setBusy(false); }
   };
   const myPot = state.wallet?.pots?.[me.id] || 0;
+  // services: "je passe au café, je t'en prends un ?"
+  const sendOffer = b => act(() => api('POST', '/offers', b), () => { toast('Proposition envoyée ☕', `${partner.name} va répondre`); setPlace(null); });
+  const offerAct = (o, a, body) => (a === 'cancel'
+    ? (setAsk({ text: `Annuler « ${o.what} » ? ${partner.name} sera prévenu·e.`, yes: 'Annuler', no: 'Garder', onYes: () => act(() => api('POST', `/offers/${o.id}/cancel`), () => toast('Proposition annulée', o.what)) }), false)
+    : act(() => api('POST', `/offers/${o.id}/${a}`, body || {}), () => {
+      if (a === 'accept') toast(`${partner.name} est prévenu·e 🥰`, body?.reply ? `Ta commande : ${body.reply}` : o.what);
+      else if (a === 'decline') toast('Réponse envoyée', `${partner.name} est prévenu·e`);
+      else if (a === 'bought') toast(`${partner.name} sait que c'est acheté 🎁`, o.reply || o.what);
+    }));
 
   // open a mission on the map: frame the whole trip (me → mission) below the card, like a GPS preview
   const openMission = m => {
@@ -323,6 +333,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       <MoodBanner me={me} partner={partner} myMood={state.moods?.[me.id]} busy={busy}
         onSend={b => act(() => api('POST', '/mood', { ...b, ...(b.send && geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }),
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />
+      <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />
       <main className="views" ref={viewsRef}>
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
           <MapBoundary key={engine} onError={mapFailed}>
@@ -388,6 +399,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {place && !sel && !picking && (
             <PlaceCard place={place} myPos={geo.pos} partner={partner} onClose={() => setPlace(null)} busy={busy}
               onDate={d => act(() => api('POST', '/dates', d), () => { toast('Proposition envoyée 💘', `${partner.name} va répondre`); setPlace(null); })}
+              onOffer={sendOffer}
               onMission={pl => {
                 const t = PLACE_TYPES[pl.type] || PLACE_TYPES.restaurant;
                 setDraft({ ...emptyDraft(), title: pl.name ? t.title(pl.name).slice(0, 60) : '', category: t.mission, pos: { lat: pl.lat, lng: pl.lng }, address: pl.name || t.label });
@@ -455,6 +467,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
         )}
         {tab === 'brief' && <BriefView missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
           busy={busy} challenge={state.challenge} dates={state.dates || []}
+          offers={state.offers || []} onOffer={offerAct} onNewOffer={sendOffer}
           onChallenge={() => { const c = state.challenge; setDraft({ ...emptyDraft(), title: c.title, description: c.description || '', category: c.category, pos: geo.pos || null }); setSheet('create'); }}
           onDate={(d, a) => (a === 'cancel'
             ? setAsk({ text: `Annuler le rendez-vous « ${d.place} » ? ${partner.name} sera prévenu·e.`, yes: 'Annuler le rendez-vous', no: 'Garder', onYes: () => act(() => api('POST', `/dates/${d.id}/cancel`), () => toast('Rendez-vous annulé', d.place)) })

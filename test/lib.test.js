@@ -146,3 +146,15 @@ test('alertes de lieux : bons mots selon le lieu et qui lit', async () => {
     assert.ok(!/au Le /.test(a.body), a.body);
   }
 });
+
+test('menu des restos, bars et cafés : ce que Google sait, vérifié', async () => {
+  const { menuOf, cleanMenu, menuPicks } = await import('../shared/menu.js');
+  assert.equal(menuOf({}), null);
+  const m = menuOf({ servesCoffee: true, servesDessert: true, servesBeer: false, takeout: true, websiteUri: 'https://cafe.example/menu', priceLevel: 'PRICE_LEVEL_MODERATE' });
+  assert.deepEqual(m, { serves: ['servesCoffee', 'servesDessert', 'takeout'], url: 'https://cafe.example/menu', price: '€€' });
+  assert.equal(menuOf({ priceRange: { startPrice: { units: '10', currencyCode: 'EUR' }, endPrice: { units: '20', currencyCode: 'EUR' } } }).price, '10–20 €');
+  assert.equal(menuOf({ websiteUri: 'http://pas-sur.example' }), null);
+  assert.deepEqual(menuPicks(m), ['Un café ☕', 'Un dessert 🍰']);
+  assert.deepEqual(cleanMenu({ serves: ['servesCoffee', 'hack', 'servesCoffee'], url: 'javascript:alert(1)', price: '<b>' }), { serves: ['servesCoffee'], url: null, price: null });
+  assert.equal(cleanMenu({ serves: 'x' }), null);
+});
