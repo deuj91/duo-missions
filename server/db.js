@@ -127,6 +127,37 @@ ALTER TABLE missions ADD CONSTRAINT missions_status_check CHECK (status IN ('ope
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS cancelled_by TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
 ALTER TABLE users    ADD COLUMN IF NOT EXISTS tz TEXT;
+
+-- V7: recurring missions, auto-validation on arrival, reactions, dates
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS recur     TEXT CHECK (recur IN ('daily','weekly'));
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS series_id TEXT;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS auto_done BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS auto_at   TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS reactions (
+  mission_id  TEXT NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  emoji       TEXT,
+  note        TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (mission_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS dates (
+  id          TEXT PRIMARY KEY,
+  couple_id   TEXT NOT NULL REFERENCES couples(id) ON DELETE CASCADE,
+  from_user   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_user     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  place_name  TEXT NOT NULL,
+  place_type  TEXT NOT NULL DEFAULT '',
+  lat         DOUBLE PRECISION NOT NULL,
+  lng         DOUBLE PRECISION NOT NULL,
+  at          TIMESTAMPTZ NOT NULL,
+  note        TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','cancelled')),
+  reminded    BOOLEAN NOT NULL DEFAULT false,
+  decided_at  TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS dates_couple ON dates(couple_id, at);
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
     UPDATE missions  SET points = 1;

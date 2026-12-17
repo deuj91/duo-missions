@@ -1,7 +1,8 @@
 // Unit tests for the game rules computed in the app (money, ranks, complicity, streaks, achievements, deadlines).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { money, rankOf, complicity, streaks, statsFor, dueLabel, duePresets, distanceKm, fmtKm, weekStartLocal, weekScore, recapLine, meMarkerHtml } from '../client/src/lib.js';
+import { money, rankOf, complicity, streaks, statsFor, dueLabel, duePresets, distanceKm, fmtKm, weekStartLocal, weekScore, recapLine, meMarkerHtml, periodsWon, seasons } from '../client/src/lib.js';
+import { challengeFor, CHALLENGES } from '../shared/challenges.js';
 
 const H = 3600_000, D = 24 * H;
 const at = (y, mo, d, h = 12) => new Date(y, mo, d, h).toISOString();
@@ -107,4 +108,29 @@ test('mon marqueur sur la carte : ma photo, sinon mon initiale ; flèche seuleme
   const moving = meMarkerHtml({ photo: null, name: 'deuj', color: '#ff3d8b', heading: 92.4 });
   assert.match(moving, /<b>D<\/b>/); assert.match(moving, /rotate\(92deg\)/);
   assert.doesNotMatch(meMarkerHtml({ photo: '"><script>', name: '<x>', color: '"red', heading: null }), /<script>|<x>|"red/);
+});
+
+test('saisons (mois) et semaines gagnées', () => {
+  const now = new Date(2026, 11, 17, 12).getTime(); // jeudi 17 décembre 2026
+  const v = (to, y, mo, d) => ({ toUser: to, status: 'validated', validatedAt: new Date(y, mo, d, 12).toISOString(), reactions: [] });
+  const ms = [v('a', 2026, 9, 5), v('a', 2026, 9, 6), v('b', 2026, 9, 7),   // octobre : a 2-1
+    v('b', 2026, 10, 3), v('b', 2026, 10, 4),                                 // novembre : b 2-0
+    v('a', 2026, 11, 7), v('b', 2026, 11, 8), v('a', 2026, 11, 16)];          // décembre : 2-1 (en cours)
+  const ss = seasons(ms, ['a', 'b'], now);
+  assert.equal(ss[0].current, true); assert.deepEqual(ss[0].score, { a: 2, b: 1 });
+  assert.deepEqual(ss.slice(1).map(x => [x.label, x.champion]), [['Novembre 2026', 'b'], ['Octobre 2026', 'a']]);
+  assert.equal(periodsWon(ms, 'a', 'b', now, 'month'), 1);
+  assert.equal(periodsWon(ms, 'b', 'a', now, 'month'), 1);
+  // semaines terminées : 7-13 déc : a 1 (7 déc = lundi) – b 1 → égalité ; 5-11 oct : a 2 – b 1 ; 2-8 nov : b 2
+  assert.equal(periodsWon(ms, 'a', 'b', now, 'week'), 1);
+  assert.equal(periodsWon(ms, 'b', 'a', now, 'week'), 1);
+  const st = statsFor('a', ms, [], now, { otherId: 'b', dates: [{ status: 'accepted', from: 'a', to: 'b' }, { status: 'declined', from: 'a', to: 'b' }] });
+  assert.equal(st.dates, 1); assert.ok(st.unlocked.includes('week')); assert.ok(st.unlocked.includes('month'));
+});
+
+test('défi du jour : stable par couple et par jour, varié', () => {
+  assert.deepEqual(challengeFor('c1', '2026-12-17'), challengeFor('c1', '2026-12-17'));
+  const days = Array.from({ length: 30 }, (_, i) => challengeFor('c1', `2026-12-${String(i + 1).padStart(2, '0')}`).title);
+  assert.ok(new Set(days).size >= 12, 'au moins 12 défis différents sur un mois');
+  for (const [t, c] of CHALLENGES) { assert.ok(t.length <= 60, t); assert.ok(['cafe', 'courses', 'maison', 'pressing', 'romance', 'sport', 'sortie', 'surprise'].includes(c), c); }
 });

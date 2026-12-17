@@ -48,7 +48,7 @@ function useGeo() {
   return g;
 }
 
-const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '' });
+const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false });
 
 export default function Main({ state: raw, reload, logout, fb }) {
   // cancelled missions are gone from the game (they stay in the data so the other phone can say so)
@@ -212,18 +212,29 @@ export default function Main({ state: raw, reload, logout, fb }) {
 
   /* arriving at one of my missions */
   const arrived = useRef(new Set());
+  const wasFar = useRef(new Map()); // mission id -> was I away from it at the last position?
   useEffect(() => {
     if (!geo.pos) return;
     const radius = Math.max(0.06, Math.min((geo.acc || 0) / 1000, 0.15));
     for (const m of missions) {
-      if (m.toUser !== me.id || m.status !== 'open' || arrived.current.has(m.id)) continue;
-      if (distanceKm(geo.pos, m) <= radius) {
+      if (m.toUser !== me.id || m.status !== 'open') continue;
+      const d = distanceKm(geo.pos, m);
+      const cameFromAway = wasFar.current.get(m.id) === true;
+      wasFar.current.set(m.id, d > radius * 1.5);
+      if (arrived.current.has(m.id)) continue;
+      if (d <= radius) {
+        // "won on arrival" needs a real arrival: being away, then here (not a mission set up where I already stand)
+        if (m.autoDone && !cameFromAway) continue;
         arrived.current.add(m.id);
-        toast('Tu es arrivé·e sur place !', m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
         try { navigator.vibrate?.([80, 60, 80]); } catch { /* no vibration */ }
+        if (m.autoDone && (geo.acc == null || geo.acc < 150)) {
+          // "done when I get there": won at once, game-style
+          // the "mission passed" banner comes with the refreshed state (App)
+          api('POST', `/missions/${m.id}/arrive`).then(() => { if (selected === m.id) setSelected(null); reload(); }, e => toast(e.message, '', 'bad'));
+        } else toast('Tu es arrivé·e sur place !', m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
       }
     }
-  }, [geo.pos, geo.acc, missions, me.id, toast]);
+  }, [geo.pos, geo.acc, missions, me.id, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sel = missions.find(m => m.id === selected) || null;
   const [fresh, setFresh] = useState(null);
@@ -254,9 +265,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
   useEffect(() => {
     const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
     const w = () => { setSelected(null); setTab('duo'); setSheet('wallet'); };
+    const b = () => { setSelected(null); setSheet(null); setTab('brief'); };
+    window.addEventListener('dm-brief', b);
     window.addEventListener('dm-open', h);
     window.addEventListener('dm-wallet', w);
-    return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-wallet', w); };
+    return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-wallet', w); window.removeEventListener('dm-brief', b); };
   }, []);
 
   const startCreate = () => { setSelected(null); setDraft(d => d || emptyDraft()); setTab('map'); setSheet('create'); };
@@ -343,14 +356,17 @@ export default function Main({ state: raw, reload, logout, fb }) {
               }, () => toast('Envoyée pour validation', `${partner.name} doit confirmer`))}
               budgetTx={state.wallet?.tx?.find(t => t.missionId === sel.id && t.kind === 'credit' && t.status !== 'cancelled')}
               onWallet={() => window.dispatchEvent(new Event('dm-wallet'))}
-              onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), () => { setSelected(null); banner('Mission réussie !', `${partner.name} gagne ${money(sel.points)}`); fanfare(); })}
+              onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), r => { setSelected(null); banner('Mission réussie !', `${partner.name} gagne ${money(sel.points)}${r?.next ? ' · la prochaine est prévue' : ''}`); fanfare(); })}
+              onStopRepeat={() => act(() => api('POST', `/missions/${sel.id}/stop-repeat`), () => toast('Répétition arrêtée', 'Cette mission ne reviendra plus'))}
+              onReact={r => act(() => (r ? api('PUT', `/missions/${sel.id}/reaction`, r) : api('DELETE', `/missions/${sel.id}/reaction`)))}
               onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${partner.name} doit la refaire`))}
               onCancel={() => setAsk({ text: `Annuler « ${sel.title} » ? ${partner.name} sera prévenu·e.${sel.budget ? ' Le budget encore en attente est annulé.' : ''}`, yes: 'Annuler la mission', no: 'Garder',
                 onYes: () => act(() => api('POST', `/missions/${sel.id}/cancel`), () => { setSelected(null); toast('Mission annulée', sel.title); }) })}
             />
           )}
           {place && !sel && !picking && (
-            <PlaceCard place={place} myPos={geo.pos} partner={partner} onClose={() => setPlace(null)}
+            <PlaceCard place={place} myPos={geo.pos} partner={partner} onClose={() => setPlace(null)} busy={busy}
+              onDate={d => act(() => api('POST', '/dates', d), () => { toast('Proposition envoyée 💘', `${partner.name} va répondre`); setPlace(null); })}
               onMission={pl => {
                 const t = PLACE_TYPES[pl.type] || PLACE_TYPES.restaurant;
                 setDraft({ ...emptyDraft(), title: pl.name ? t.title(pl.name).slice(0, 60) : '', category: t.mission, pos: { lat: pl.lat, lng: pl.lng }, address: pl.name || t.label });
@@ -413,7 +429,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
             />
           </DuoView>
         )}
-        {tab === 'brief' && <BriefView missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate} />}
+        {tab === 'brief' && <BriefView missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
+          busy={busy} challenge={state.challenge} dates={state.dates || []}
+          onChallenge={() => { const c = state.challenge; setDraft({ ...emptyDraft(), title: c.title, description: c.description || '', category: c.category, pos: geo.pos || null }); setSheet('create'); }}
+          onDate={(d, a) => (a === 'cancel'
+            ? setAsk({ text: `Annuler le rendez-vous « ${d.place} » ? ${partner.name} sera prévenu·e.`, yes: 'Annuler le rendez-vous', no: 'Garder', onYes: () => act(() => api('POST', `/dates/${d.id}/cancel`), () => toast('Rendez-vous annulé', d.place)) })
+            : act(() => api('POST', `/dates/${d.id}/${a}`), () => (a === 'accept' ? (banner('Rendez-vous accepté 💘', d.place), fanfare()) : toast('Réponse envoyée', `${partner.name} est prévenu·e`))))} />}
         {tab === 'progress' && <ProgressView state={state} now={now} />}
       </main>
 
@@ -426,7 +447,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               () => api('POST', '/missions', {
                 title: draft.title, description: draft.description, category: draft.category, points: draft.points,
                 lat: draft.pos.lat, lng: draft.pos.lng, address: draft.address === ADDR_WAIT ? '' : draft.address, dueAt: draft.due || null,
-                budget: parseEuros(draft.budget) || 0,
+                budget: parseEuros(draft.budget) || 0, recur: draft.recur || null, autoDone: !!draft.autoDone,
               }),
               m => { toast(`Mission envoyée à ${partner.name}`, m.budget ? `${m.title} · ${eur(m.budget)} dans sa cagnotte` : m.title); setDraft(null); setSheet(null); setTab('map'); setFilter('all'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
             )}

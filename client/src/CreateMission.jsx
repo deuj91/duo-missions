@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { COLORS, CATEGORIES, IDEAS, catIcon, searchPlaces, duePresets, parseEuros, eur } from './lib.js';
+import { useDictation, MicButton } from './ui.jsx';
 
 const toLocalInput = d => {
   const p = n => String(n).padStart(2, '0');
@@ -12,6 +13,16 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
   const [searching, setSearching] = useState(false);
   const [err, setErr] = useState('');
   const presets = useMemo(() => duePresets(new Date()), []);
+  // speak the mission: the first sentence becomes the title (if empty), the rest the message
+  const dict = useDictation(t => setDraft(d => {
+    const txt = t.charAt(0).toUpperCase() + t.slice(1);
+    if (!d.title.trim()) {
+      if (txt.length <= 60) return { ...d, title: txt };
+      const cut = txt.lastIndexOf(' ', 58);
+      return { ...d, title: txt.slice(0, cut > 20 ? cut : 58), description: (d.description ? `${d.description} ` : '') + txt.slice(cut > 20 ? cut + 1 : 58) };
+    }
+    return { ...d, description: `${d.description ? `${d.description} ` : ''}${txt}`.slice(0, 280) };
+  }));
   const set = (k, v) => setDraft(d => ({ ...d, [k]: v }));
   const dueOk = !draft.due || Date.parse(draft.due) > Date.now();
   const budgetOk = !String(draft.budget || '').trim() || parseEuros(draft.budget) != null;
@@ -33,15 +44,20 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
       <p className="muted">Pour <b style={{ color: COLORS[partner.slot] }}>{partner.name}</b></p>
 
       <div className="ideas" aria-label="Idées de missions">
-        {IDEAS.map(([t, c, p]) => (
-          <button type="button" key={t} className="idea" onClick={() => setDraft(d => ({ ...d, title: t, category: c, points: p }))}>
+        {IDEAS.map(([t, c]) => (
+          <button type="button" key={t} className="idea" onClick={() => setDraft(d => ({ ...d, title: t, category: c }))}>
             <span dangerouslySetInnerHTML={{ __html: catIcon(c, 16, 'currentColor') }} />{t}
           </button>
         ))}
       </div>
 
       <label className="f" htmlFor="mt">Mission</label>
-      <input className="in" id="mt" maxLength={60} required placeholder="Lui apporter un café" value={draft.title} onChange={e => set('title', e.target.value)} />
+      <div className="withmic">
+        <input className="in" id="mt" maxLength={60} required placeholder="Lui apporter un café" value={draft.title} onChange={e => set('title', e.target.value)} />
+        <MicButton dict={dict} label="Dicter la mission" />
+      </div>
+      {dict?.on && <p className="small listening"><span className="dotpulse" /> Je t'écoute… parle normalement</p>}
+      {dict?.err && <p className="err small">{dict.err}</p>}
       <label className="f" htmlFor="md">Message (facultatif)</label>
       <textarea className="in" id="md" maxLength={280} placeholder="Un americano glacé, s'il te plaît. Je suis tellement fatiguée." value={draft.description} onChange={e => set('description', e.target.value)} />
 
@@ -54,6 +70,21 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
           ))}
         </div>
       </fieldset>
+
+      <fieldset className="fs">
+        <legend className="f">Répéter</legend>
+        <div className="opts">
+          {[['', 'Une fois'], ['daily', 'Chaque jour'], ['weekly', 'Chaque semaine']].map(([v, l]) => (
+            <label key={v || 'once'}><input type="radio" name="recur" checked={(draft.recur || '') === v} onChange={() => set('recur', v)} /><span>{l}</span></label>
+          ))}
+        </div>
+        {draft.recur && <p className="muted small">Quand elle sera réussie, la suivante se créera toute seule ({draft.recur === 'daily' ? 'le lendemain' : 'la semaine d\'après'}).</p>}
+      </fieldset>
+
+      <label className="check">
+        <input type="checkbox" checked={!!draft.autoDone} onChange={e => set('autoDone', e.target.checked)} />
+        <span><b>Réussie dès l'arrivée sur place</b><small>La mission se valide toute seule quand {partner.name} arrive à l'adresse (position activée).</small></span>
+      </label>
 
       <p className="muted small">Mission réussie : <b className="cash">+1 point</b> pour {partner.name}.</p>
 

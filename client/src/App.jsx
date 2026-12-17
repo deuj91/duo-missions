@@ -163,13 +163,27 @@ export default function App() {
     for (const m of state.missions) {
       const o = old.get(m.id);
       if (!o && m.toUser === me) toast(`Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
-      else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `+${money(m.points)} · ${m.title}`); fanfare(); }
+      else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `${m.autoAt ? 'Arrivé·e sur place · ' : ''}+${money(m.points)} · ${m.title}`); fanfare(); }
       else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
       else if (o && o.status === 'done' && m.status === 'open' && m.toUser === me) toast(`${pName} n'a pas validé`, `${m.title} : encore un effort !`);
       else if (o && o.status !== 'cancelled' && m.status === 'cancelled' && m.cancelledBy !== me) toast(`${pName} a annulé une mission`, m.title, 'bad');
+      else if (o && o.status === 'open' && m.status === 'validated' && m.autoAt && m.fromUser === me) toast(`${pName} est arrivé·e sur place ✓`, `Mission réussie : ${m.title}`);
+      // a reaction or a little note from my partner
+      const ro = (o?.reactions || []).find(r => r.user !== me), rn = (m.reactions || []).find(r => r.user !== me);
+      if (o && rn && (!ro || ro.emoji !== rn.emoji || ro.note !== rn.note)) toast(`${pName} a réagi ${rn.emoji || '💬'}`, rn.note ? `« ${rn.note} »` : m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
     }
     const oldP = new Set(before.purchases.map(p => p.id));
     for (const p of state.purchases) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
+    // dates
+    const oldD = new Map((before.dates || []).map(d => [d.id, d]));
+    const openBrief = () => window.dispatchEvent(new Event('dm-brief'));
+    for (const d of state.dates || []) {
+      const o = oldD.get(d.id);
+      if (!o && d.to === me && d.status === 'pending') toast(`${pName} te propose un rendez-vous 💘`, d.place, '', openBrief);
+      else if (o && o.status === 'pending' && d.status === 'accepted' && d.from === me) { toast(`${pName} a accepté ✓`, `Rendez-vous : ${d.place}`); fanfare(); }
+      else if (o && o.status === 'pending' && d.status === 'declined' && d.from === me) toast(`${pName} ne peut pas`, d.place, 'bad');
+      else if (o && o.status !== 'cancelled' && d.status === 'cancelled') toast('Rendez-vous annulé', d.place, 'bad');
+    }
     // money: a transfer for me, a transfer sent, confirmed or refused by my partner
     const oldT = new Map((before.wallet?.tx || []).map(t => [t.id, t]));
     const openWallet = () => window.dispatchEvent(new Event('dm-wallet'));

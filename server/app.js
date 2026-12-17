@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
+import { challengeFor, dayKey } from '../shared/challenges.js';
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -74,6 +75,7 @@ const mapMission = r => ({
   createdAt: iso(r.created_at), doneAt: iso(r.done_at), validatedAt: iso(r.validated_at),
   dueAt: iso(r.due_at), proofId: r.proof_id || null, budget: r.budget_cents || 0, spent: r.spent_cents ?? null,
   cancelledBy: r.cancelled_by || null, cancelledAt: iso(r.cancelled_at),
+  recur: r.recur || null, seriesId: r.series_id || null, autoDone: !!r.auto_done, autoAt: iso(r.auto_at),
 });
 const mapReward = r => ({ id: r.id, offeredBy: r.offered_by, title: r.title, cost: r.cost, createdAt: iso(r.created_at) });
 const mapPurchase = r => ({
@@ -107,6 +109,16 @@ async function potOf(q, userId) {
   const [r] = await q(`SELECT COALESCE(SUM(CASE WHEN kind='credit' THEN amount_cents ELSE -amount_cents END),0) AS n FROM wallet_tx
     WHERE owner=$1 AND (status='approved' OR (kind='withdraw' AND status='pending'))`, [userId]);
   return Number(r.n);
+}
+const mapDate = d => ({ id: d.id, from: d.from_user, to: d.to_user, place: d.place_name, type: d.place_type, lat: d.lat, lng: d.lng,
+  at: iso(d.at), note: d.note, status: d.status, decidedAt: iso(d.decided_at), createdAt: iso(d.created_at) });
+// "now" as a wall clock in a time zone, as a Date whose local fields are those of that zone (for day keys)
+function localNow(tz, now = new Date()) {
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz || 'Europe/Nicosia', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      .formatToParts(now).map(x => [x.type, x.value]));
+    return new Date(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  } catch { return now; }
 }
 const mapTx = r => ({
   id: r.id, owner: r.owner, by: r.by_user, kind: r.kind, amount: r.amount_cents, note: r.note,
@@ -185,7 +197,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub;
     try { ({ sub } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     req.user = u;
     next();
@@ -229,7 +241,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function stateFor(user) {
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
-    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] } };
+    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], challenge: null };
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
@@ -239,6 +251,12 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
       db.query(`SELECT * FROM wallet_tx WHERE couple_id=$1 ORDER BY (status='pending') DESC, created_at DESC, id LIMIT 150`, [cid]),
     ]);
+    const [reacts, dates] = await Promise.all([
+      db.query(`SELECT r.* FROM reactions r JOIN missions m ON m.id=r.mission_id WHERE m.couple_id=$1`, [cid]),
+      db.query(`SELECT * FROM dates WHERE couple_id=$1 AND (status IN ('pending','accepted') AND at > now() - interval '6 hours' OR created_at > now() - interval '60 days') ORDER BY at LIMIT 60`, [cid]),
+    ]);
+    const byMission = {};
+    for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
     const pub = m => (m ? {
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, sharing: !!m.share_loc,
       location: m.share_loc && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
@@ -258,7 +276,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return {
       me, partner,
       couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0 },
-      missions: missions.map(mapMission), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
+      missions: missions.map(m => ({ ...mapMission(m), reactions: byMission[m.id] || [] })),
+      dates: dates.map(mapDate),
+      challenge: challengeFor(cid, dayKey(localNow(user.tz))), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
       wallet: { pots, incoming, tx: txs.map(mapTx) },
     };
   }
@@ -377,13 +397,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (t > Date.now() + 90 * 86400_000) fail(400, 'Échéance trop lointaine (90 jours max)');
       m.dueAt = new Date(t).toISOString();
     }
+    const recur = b.recur == null || b.recur === '' ? null : b.recur;
+    if (recur && !['daily', 'weekly'].includes(recur)) fail(400, 'Répétition invalide');
+    if (b.autoDone != null && typeof b.autoDone !== 'boolean') fail(400, 'Valeur invalide');
     // a budget is put straight into the partner's pot, so they can pay for it
     const budget = b.budget == null || b.budget === '' || b.budget === 0 ? 0 : cents(b.budget, 'Budget');
     const row = await db.tx(async q => {
       const [r] = await q(
-        `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-        [m.id, req.user.couple_id, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt, budget || null]);
+        `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents,recur,series_id,auto_done)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+        [m.id, req.user.couple_id, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt, budget || null, recur, recur ? m.id : null, !!b.autoDone]);
       if (budget) { // the budget becomes a transfer to make: it reaches the pot only once the partner confirms receiving it
         await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,mission_id,status) VALUES($1,$2,$3,$4,'credit',$5,$6,$7,'pending')`,
           [crypto.randomUUID(), req.user.couple_id, partner.id, req.user.id, budget, m.title, m.id]);
@@ -446,10 +469,131 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json(mapMission(row));
   });
 
-  app.post('/api/missions/:id/validate', auth, needCouple, transition(
-    `UPDATE missions SET status='validated', validated_at=now() WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
-    'from_user', 'done', 'mission_validated', 'Seule la personne qui a donné la mission peut la valider',
-    (u, m) => ({ title: `Mission réussie ! +${money(m.points)}`, body: `${u.name} a validé : ${m.title}` })));
+  // recurring mission: once one is won, the next one is set up (same place, due one day / one week later)
+  const spawnNext = async (q, r) => {
+    if (!r.recur) return null;
+    const step = r.recur === 'daily' ? 86400_000 : 7 * 86400_000;
+    let t = (r.due_at ? new Date(r.due_at).getTime() : Date.now()) + step;
+    while (t < Date.now() + 60_000) t += step;
+    const [n] = await q(`INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,recur,series_id,auto_done)
+      SELECT $2,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,$3,recur,COALESCE(series_id,id),auto_done FROM missions WHERE id=$1 RETURNING *`,
+      [r.id, crypto.randomUUID(), new Date(t).toISOString()]);
+    return n;
+  };
+  const nextLabel = n => (n ? ` · prochaine le ${new Date(n.due_at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}` : '');
+
+  app.post('/api/missions/:id/validate', auth, needCouple, async (req, res) => {
+    const out = await db.tx(async q => {
+      const [r] = await q(`UPDATE missions SET status='validated', validated_at=now() WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
+        [req.params.id, req.user.couple_id, req.user.id]);
+      return r ? { r, next: await spawnNext(q, r) } : null;
+    });
+    if (!out) {
+      const [m] = await db.query('SELECT status, from_user FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!m) fail(404, 'Mission introuvable');
+      if (m.from_user !== req.user.id) fail(403, 'Seule la personne qui a donné la mission peut la valider');
+      fail(409, 'La mission a déjà changé de statut');
+    }
+    notify(req.user.couple_id, { kind: 'mission_validated', id: out.r.id, by: req.user.id },
+      { title: `Mission réussie ! +${money(out.r.points)}`, body: `${req.user.name} a validé : ${out.r.title}${nextLabel(out.next)}` });
+    res.json({ ...mapMission(out.r), next: out.next ? mapMission(out.next) : null });
+  });
+
+  // "done when I get there": the phone of the person doing it reports the arrival, and the mission is won at once
+  app.post('/api/missions/:id/arrive', auth, needCouple, async (req, res) => {
+    const out = await db.tx(async q => {
+      // a later occurrence of a recurring mission only counts close to its due time (no chain of wins while staying on site)
+      const [r] = await q(`UPDATE missions SET status='validated', done_at=now(), validated_at=now(), auto_at=now()
+        WHERE id=$1 AND couple_id=$2 AND to_user=$3 AND status='open' AND auto_done
+          AND (series_id IS NULL OR series_id = id OR due_at IS NULL OR due_at <= now() + interval '12 hours') RETURNING *`, [req.params.id, req.user.couple_id, req.user.id]);
+      return r ? { r, next: await spawnNext(q, r) } : null;
+    });
+    if (!out) {
+      const [m] = await db.query('SELECT status, to_user, auto_done FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!m) fail(404, 'Mission introuvable');
+      if (m.to_user !== req.user.id) fail(403, 'Seule la personne qui a reçu la mission peut la terminer');
+      if (!m.auto_done) fail(409, 'Cette mission se termine à la main');
+      if (m.status === 'open') fail(409, 'Trop tôt : cette mission compte à partir de 12 h avant son échéance');
+      fail(409, 'La mission a déjà changé de statut');
+    }
+    notify(req.user.couple_id, { kind: 'mission_validated', id: out.r.id, by: req.user.id },
+      { title: `${req.user.name} est arrivé·e sur place ✓`, body: `Mission réussie automatiquement : ${out.r.title}${nextLabel(out.next)}` });
+    res.json({ ...mapMission(out.r), next: out.next ? mapMission(out.next) : null });
+  });
+
+  // the giver stops a recurring mission (the current one stays)
+  app.post('/api/missions/:id/stop-repeat', auth, needCouple, async (req, res) => {
+    const [r] = await db.query(`UPDATE missions SET recur=NULL WHERE id=$1 AND couple_id=$2 AND from_user=$3 AND recur IS NOT NULL RETURNING *`,
+      [req.params.id, req.user.couple_id, req.user.id]);
+    if (!r) {
+      const [m] = await db.query('SELECT from_user FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!m) fail(404, 'Mission introuvable');
+      fail(m.from_user !== req.user.id ? 403 : 409, m.from_user !== req.user.id ? 'Seule la personne qui a donné la mission peut faire ça' : 'Cette mission ne se répète pas');
+    }
+    notify(req.user.couple_id, { kind: 'mission_changed', id: r.id, by: req.user.id });
+    res.json(mapMission(r));
+  });
+
+  /* ---------- reactions: an emoji and/or a little note on a mission that is done ---------- */
+  const EMOJIS = ['❤️', '😍', '😂', '🔥', '👏', '🥹'];
+  app.put('/api/missions/:id/reaction', auth, needCouple, async (req, res) => {
+    const b = req.body || {};
+    const emoji = b.emoji == null || b.emoji === '' ? null : String(b.emoji);
+    if (emoji && !EMOJIS.includes(emoji)) fail(400, 'Réaction invalide');
+    const note = optText(b.note, 'Petit mot', 140);
+    if (!emoji && !note) fail(400, 'Choisis une réaction ou écris un mot');
+    const [m] = await db.query('SELECT id, title, status FROM missions WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+    if (!m) fail(404, 'Mission introuvable');
+    if (m.status !== 'done' && m.status !== 'validated') fail(409, 'On réagit à une mission terminée');
+    await db.query(`INSERT INTO reactions(mission_id,user_id,emoji,note) VALUES($1,$2,$3,$4)
+      ON CONFLICT (mission_id,user_id) DO UPDATE SET emoji=EXCLUDED.emoji, note=EXCLUDED.note, created_at=now()`, [m.id, req.user.id, emoji, note]);
+    notify(req.user.couple_id, { kind: 'reaction', id: m.id, by: req.user.id },
+      { title: `${req.user.name} a réagi ${emoji || '💬'}`, body: note ? `« ${note} » · ${m.title}` : m.title });
+    res.json({ ok: true });
+  });
+  app.delete('/api/missions/:id/reaction', auth, needCouple, async (req, res) => {
+    await db.query('DELETE FROM reactions WHERE mission_id=$1 AND user_id=$2 AND mission_id IN (SELECT id FROM missions WHERE couple_id=$3)', [req.params.id, req.user.id, req.user.couple_id]);
+    notify(req.user.couple_id, { kind: 'reaction', id: req.params.id, by: req.user.id });
+    res.json({ ok: true });
+  });
+
+  /* ---------- dates: one proposes a place and a time, the other accepts or declines ---------- */
+  app.post('/api/dates', auth, needCouple, async (req, res) => {
+    const b = req.body || {};
+    const partner = await partnerOf(db.query, req.user);
+    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const place = text(b.place, 'Lieu', 1, 80);
+    const type = optText(b.type, 'Type', 20);
+    const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
+    const t = Date.parse(b.at);
+    if (!Number.isFinite(t)) fail(400, 'Heure invalide');
+    if (t < Date.now() - 60_000) fail(400, "L'heure est déjà passée");
+    if (t > Date.now() + 60 * 86400_000) fail(400, 'Trop loin (60 jours max)');
+    const note = optText(b.note, 'Petit mot', 140);
+    const [{ n }] = await db.query(`SELECT COUNT(*) AS n FROM dates WHERE couple_id=$1 AND status='pending'`, [req.user.couple_id]);
+    if (Number(n) >= 20) fail(409, 'Trop de rendez-vous en attente');
+    const [d] = await db.query(`INSERT INTO dates(id,couple_id,from_user,to_user,place_name,place_type,lat,lng,at,note) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [crypto.randomUUID(), req.user.couple_id, req.user.id, partner.id, place, type, lat, lng, new Date(t).toISOString(), note]);
+    const when = new Date(t).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: req.user.tz || 'Europe/Nicosia' });
+    notify(req.user.couple_id, { kind: 'date', id: d.id, by: req.user.id }, { title: `${req.user.name} te propose un rendez-vous 💘`, body: `${place} · ${when}` });
+    res.status(201).json(mapDate(d));
+  });
+  const dateAct = (status, who, from) => async (req, res) => {
+    const [d] = await db.query(`UPDATE dates SET status=$4, decided_at=now() WHERE id=$1 AND couple_id=$2 AND status = ANY($5)
+      AND ${who === 'to' ? 'to_user=$3' : '(from_user=$3 OR to_user=$3)'} RETURNING *`, [req.params.id, req.user.couple_id, req.user.id, status, from]);
+    if (!d) {
+      const [x] = await db.query('SELECT status, to_user FROM dates WHERE id=$1 AND couple_id=$2', [req.params.id, req.user.couple_id]);
+      if (!x) fail(404, 'Rendez-vous introuvable');
+      if (who === 'to' && x.to_user !== req.user.id) fail(403, 'C\'est à l\'autre de répondre');
+      fail(409, 'Ce rendez-vous a déjà une réponse');
+    }
+    const msg = { accepted: `${req.user.name} a accepté ✓`, declined: `${req.user.name} ne peut pas`, cancelled: `${req.user.name} a annulé le rendez-vous` }[status];
+    notify(req.user.couple_id, { kind: 'date', id: d.id, by: req.user.id }, { title: msg, body: d.place_name });
+    res.json(mapDate(d));
+  };
+  app.post('/api/dates/:id/accept', auth, needCouple, dateAct('accepted', 'to', ['pending']));
+  app.post('/api/dates/:id/decline', auth, needCouple, dateAct('declined', 'to', ['pending']));
+  app.post('/api/dates/:id/cancel', auth, needCouple, dateAct('cancelled', 'any', ['pending', 'accepted']));
 
   // either of the two can call a mission off while it is not validated yet; money set aside for it is released
   app.post('/api/missions/:id/cancel', auth, needCouple, async (req, res) => {
@@ -753,7 +897,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       notify(m.couple_id, { kind: 'reminder', id: m.id });
       if (push) push.sendTo(m.to_user, { title: 'Plus qu\'une heure !', body: m.title, kind: 'reminder', id: m.id }).catch(() => {});
     }
-    return due.length;
+    const soon = await db.query(`UPDATE dates SET reminded=true WHERE status='accepted' AND NOT reminded AND at > now() AND at <= now() + interval '1 hour'
+      RETURNING id, couple_id, from_user, to_user, place_name`);
+    for (const d of soon) {
+      notify(d.couple_id, { kind: 'date', id: d.id });
+      if (push) for (const u of [d.from_user, d.to_user]) push.sendTo(u, { title: 'Rendez-vous dans moins d\'une heure 💘', body: d.place_name, kind: 'date', id: null }).catch(() => {});
+    }
+    return due.length + soon.length;
   }
   app.locals.runReminders = runReminders;
 
@@ -794,8 +944,33 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return sent;
   }
   app.locals.runWeeklyRecap = runWeeklyRecap;
+
+  // daily challenge: a push at 9:00 (couple's time zone), once a day
+  async function runDailyChallenge(now = new Date()) {
+    const couples = await db.query(`SELECT c.id, MIN(u.tz) AS tz FROM couples c JOIN users u ON u.couple_id=c.id GROUP BY c.id HAVING COUNT(*)=2`);
+    let sent = 0;
+    for (const c of couples) {
+      const local = localNow(c.tz, now);
+      if (local.getHours() < 9) continue;
+      const day = dayKey(local);
+      const [first] = await db.query(`INSERT INTO settings(key,value) VALUES($1,'1') ON CONFLICT (key) DO NOTHING RETURNING key`, [`daily:${c.id}:${day}`]);
+      if (!first) continue;
+      if (local.getHours() >= 12) continue; // opened late: no morning push, the card is in the app anyway
+      const ch = challengeFor(c.id, day);
+      if (push) {
+        const people = await db.query('SELECT id FROM users WHERE couple_id=$1', [c.id]);
+        for (const p of people) push.sendTo(p.id, { title: 'Défi du jour 🎯', body: `${ch.title} · à envoyer depuis Loove`, kind: 'challenge', id: null }).catch(() => {});
+      }
+      sent++;
+    }
+    return sent;
+  }
+  app.locals.runDailyChallenge = runDailyChallenge;
   app.locals.weekStart = weekStart;
-  const recapTimer = setInterval(() => runWeeklyRecap().catch(e => logger.warn?.(`recap: ${e.message}`)), 5 * 60_000);
+  const recapTimer = setInterval(() => {
+    runWeeklyRecap().catch(e => logger.warn?.(`recap: ${e.message}`));
+    runDailyChallenge().catch(e => logger.warn?.(`défi: ${e.message}`));
+  }, 5 * 60_000);
   recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);
   remindTimer.unref();

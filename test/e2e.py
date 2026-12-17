@@ -76,6 +76,7 @@ async def shot(page, name):
 async def audit(page, where):
     """Automatic accessibility check (axe-core): serious and critical problems fail the test."""
     if STRICT: return
+    await page.wait_for_timeout(350)  # let entrance animations (toasts fading in) finish: axe measures colours as drawn
     await page.add_script_tag(path=str(AXE))
     res = await page.evaluate("""async () => {
         const r = await axe.run(document, { resultTypes: ['violations'], rules: { 'color-contrast': { enabled: true } } });

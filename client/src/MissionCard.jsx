@@ -13,7 +13,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact }) {
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
@@ -47,6 +47,13 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
       <p className="likes"><span className="plus">+</span>♥ {nameOf(m.fromUser)} appréciera ça <b className="cash">{money(m.points)}</b></p>
       {m.description && <p className={`desc${long && !full ? ' clamp' : ''}`} onClick={() => setFull(f => !f)}>{m.description}</p>}
       {long && <button className="more" onClick={() => setFull(f => !f)}>{full ? 'Réduire' : 'Lire tout le message'}</button>}
+      {(m.recur || m.autoDone) && (
+        <p className="chips">
+          {m.recur && <span className="chip">🔁 {m.recur === 'daily' ? 'Chaque jour' : 'Chaque semaine'}</span>}
+          {m.autoDone && <span className="chip">📍 {m.autoAt ? 'Réussie à l\'arrivée' : 'Réussie dès l\'arrivée'}</span>}
+          {m.recur && iGave && m.status !== 'validated' && <button className="more" disabled={busy} onClick={onStopRepeat}>Arrêter la répétition</button>}
+        </p>
+      )}
       <p className="addr">
         {PIN}<span>{m.address || 'Point sur la carte'}</span>
         <DueChip iso={m.dueAt} now={now} status={m.status} />
@@ -121,9 +128,45 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
           </>)}
         </div>
       )}
+      {(m.status === 'done' || m.status === 'validated') && !step && <Reactions m={m} me={me} nameOf={nameOf} busy={busy} onReact={onReact} />}
       {(m.status === 'open' || m.status === 'done') && !step && (iGave || mineToDo) && (
         <button className="more cancel" disabled={busy} onClick={onCancel}>Annuler la mission</button>
       )}
     </article>
+  );
+}
+
+const EMOJIS = ['❤️', '😍', '😂', '🔥', '👏', '🥹'];
+/** An emoji and/or a little note from each of the two, on a mission that is done. */
+function Reactions({ m, me, nameOf, busy, onReact }) {
+  const mine = m.reactions?.find(r => r.user === me.id);
+  const theirs = m.reactions?.find(r => r.user !== me.id);
+  const [note, setNote] = useState(mine?.note || '');
+  const [writing, setWriting] = useState(false);
+  useEffect(() => { setNote(mine?.note || ''); setWriting(false); }, [m.id, mine?.note]);
+  return (
+    <div className="reacts" aria-label="Réactions">
+      {theirs && (
+        <p className="their" data-testid="their-reaction">
+          <span className="bubble">{theirs.emoji || '💬'}</span>
+          <span><b>{nameOf(theirs.user)}</b>{theirs.note ? ` : « ${theirs.note} »` : ' a réagi'}</span>
+        </p>
+      )}
+      <div className="emojis" role="group" aria-label="Ta réaction">
+        {EMOJIS.map(e => (
+          <button key={e} className={`emo${mine?.emoji === e ? ' on' : ''}`} disabled={busy} aria-pressed={mine?.emoji === e} aria-label={`Réagir ${e}`}
+            onClick={() => (mine?.emoji === e && !mine?.note ? onReact(null) : onReact({ emoji: mine?.emoji === e ? null : e, note: mine?.note || '' }))}>{e}</button>
+        ))}
+        <button className={`emo${writing || mine?.note ? ' on' : ''}`} aria-label="Écrire un petit mot" onClick={() => setWriting(w => !w)}>💬</button>
+      </div>
+      {mine?.note && !writing && <p className="small muted">Ton mot : « {mine.note} »</p>}
+      {writing && (
+        <form className="inline" onSubmit={e => { e.preventDefault(); onReact({ emoji: mine?.emoji || null, note: note.trim() }); setWriting(false); }}>
+          <input className="in" maxLength={140} placeholder={`Un petit mot pour ${nameOf(m.fromUser === me.id ? m.toUser : m.fromUser)}`} value={note}
+            onChange={e => setNote(e.target.value)} aria-label="Petit mot" autoFocus />
+          <button className="btn sm" type="submit" disabled={busy || (!note.trim() && !mine?.emoji)}>Envoyer</button>
+        </form>
+      )}
+    </div>
   );
 }

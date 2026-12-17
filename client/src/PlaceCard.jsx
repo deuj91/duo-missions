@@ -29,15 +29,31 @@ function usePlacePhotos(place) {
 }
 
 /** Sheet for a good address tapped on the map: Google page in the browser of your choice, route, or make it a mission. */
-export default function PlaceCard({ place, myPos, partner, onClose, onMission }) {
+// the time the app suggests for a date, by kind of place (tomorrow if that time has passed)
+export function suggestTime(type, now = new Date()) {
+  const at = { bar: [20, 30], cinema: [20, 30], restaurant: [20, 0], fastfood: [19, 30], cafe: [16, 0], icecream: [16, 30] }[type];
+  const d = new Date(now);
+  if (!at) { d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 2); return d; }
+  d.setHours(at[0], at[1], 0, 0);
+  if (d.getTime() < now.getTime() + 30 * 60_000) d.setDate(d.getDate() + 1);
+  return d;
+}
+const toLocalInput = d => {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, busy }) {
   const t = PLACE_TYPES[place.type] || PLACE_TYPES.restaurant;
-  const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos'
+  const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos' | 'date'
+  const [when, setWhen] = useState('');
+  const [dnote, setDnote] = useState('');
   const gp = usePlacePhotos(place);
   const [zoom, setZoom] = useState(null);
   useEffect(() => setZoom(null), [place.id]);
   const [where, setWhere] = useState({ street: '', town: '' });
   useEffect(() => {
-    setStep(null); setWhere({ street: '', town: '' });
+    setStep(null); setWhere({ street: '', town: '' }); setWhen(''); setDnote('');
     let live = true;
     reverseStreetTown(place).then(a => { if (live) setWhere(a); });
     return () => { live = false; };
@@ -97,6 +113,18 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission })
           </div>
           <button className="more" onClick={() => setStep(null)}>Annuler</button>
         </div>
+      ) : step === 'date' ? (
+        <form className="dateform" onSubmit={async e => { e.preventDefault(); if (await onDate({ place: title, type: place.type, lat: place.lat, lng: place.lng, at: new Date(when).toISOString(), note: dnote.trim() })) setStep(null); }}>
+          <p className="state">Proposer un rendez-vous à {partner.name}</p>
+          <label className="f" htmlFor="dwhen">Quand ? (proposé par Loove, modifiable)</label>
+          <input className="in" id="dwhen" type="datetime-local" value={when} min={toLocalInput(new Date())} onChange={e => setWhen(e.target.value)} required />
+          <input className="in" maxLength={140} placeholder="Un petit mot (facultatif)" value={dnote} onChange={e => setDnote(e.target.value)} aria-label="Petit mot" style={{ marginTop: 8 }} />
+          {when && Date.parse(when) < Date.now() && <p className="err small">Cette heure est déjà passée.</p>}
+          <div className="row">
+            <button type="button" className="btn ghost" onClick={() => setStep(null)}>Annuler</button>
+            <button className="btn" type="submit" disabled={busy || !when || Date.parse(when) < Date.now()}>Envoyer la proposition</button>
+          </div>
+        </form>
       ) : step === 'web' || step === 'photos' ? (
         <div className="navpick" role="group" aria-label="Ouvrir la page Google avec">
           <p className="state">{step === 'photos' ? 'Photos du lieu sur Google, ouvrir avec :' : 'Avis, horaires et photos sur Google, ouvrir avec :'}</p>
@@ -117,7 +145,10 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission })
             Google
           </button>
         </div>
-        <div className="row"><button className="btn" onClick={() => onMission(place)}>Mission ici pour {partner.name}</button></div>
+        <div className="row">
+          <button className="btn ghost" onClick={() => { setWhen(toLocalInput(suggestTime(place.type))); setStep('date'); }}>Rendez-vous ici 💘</button>
+          <button className="btn" onClick={() => onMission(place)}>Mission ici</button>
+        </div>
       </>)}
     </article>
   );

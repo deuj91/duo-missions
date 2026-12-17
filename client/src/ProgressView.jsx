@@ -1,4 +1,4 @@
-import { money, rankOf, statsFor, streaks, ACHIEVEMENTS, COLORS, fmtDate, weekStartLocal, weekScore, recapLine } from './lib.js';
+import { money, rankOf, statsFor, streaks, ACHIEVEMENTS, COLORS, fmtDate, weekStartLocal, weekScore, recapLine, seasons } from './lib.js';
 import { Avatar } from './ui.jsx';
 
 function RankCard({ user, earned }) {
@@ -19,8 +19,9 @@ function RankCard({ user, earned }) {
 export default function ProgressView({ state, now }) {
   const { me, partner, missions, purchases, balances } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
-  const s = statsFor(me.id, missions, purchases, now);
-  const ps = statsFor(partner.id, missions, purchases, now);
+  const s = statsFor(me.id, missions, purchases, now, { dates: state.dates || [], otherId: partner.id });
+  const ps = statsFor(partner.id, missions, purchases, now, { dates: state.dates || [], otherId: me.id });
+  const seas = seasons(missions, [me.id, partner.id], now);
   const run = streaks(missions, me.id, now);
   const tiles = [
     ['Missions réussies', s.done],
@@ -53,6 +54,18 @@ export default function ProgressView({ state, now }) {
         ))}
         <p className="muted small">{lead}</p>
         <p className="small lastweek">Semaine dernière : {recapLine(me, partner, last)}</p>
+      </section>
+      <section className="panel season" aria-label="Saisons">
+        <div className="panel-head"><h3>Saison de {seas[0].label.split(' ')[0].toLowerCase()}</h3>
+          <small className="muted">{seas[0].champion ? `${seas[0].champion === me.id ? 'Tu mènes' : `${partner.name} mène`} ${Math.max(seas[0].score[me.id], seas[0].score[partner.id])}–${Math.min(seas[0].score[me.id], seas[0].score[partner.id])}` : 'À égalité'}</small></div>
+        <p className="season-score" data-testid="season"><b style={{ color: COLORS[me.slot] }}>{seas[0].score[me.id]}</b><span>–</span><b style={{ color: COLORS[partner.slot] }}>{seas[0].score[partner.id]}</b></p>
+        {seas.length > 1 && (
+          <ul className="champions">
+            {seas.slice(1).map(x => (
+              <li key={x.label}><span>{x.label}</span><b>{x.champion ? `🏆 ${x.champion === me.id ? 'Toi' : partner.name}` : 'Égalité'}</b><small>{x.score[me.id]}–{x.score[partner.id]}</small></li>
+            ))}
+          </ul>
+        )}
       </section>
       <div className="ranks">
         <RankCard user={me} earned={bal(me.id).earned} />

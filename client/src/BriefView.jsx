@@ -1,4 +1,6 @@
-import { distanceKm, fmtKm, fmtDate, initial, money, catIcon, COLORS } from './lib.js';
+import { useState } from 'react';
+import { distanceKm, fmtKm, fmtDate, initial, money, catIcon, COLORS, navApps, store } from './lib.js';
+import { PLACE_TYPES } from './places.js';
 import { DueChip } from './MissionCard.jsx';
 
 function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
@@ -26,7 +28,7 @@ function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
   );
 }
 
-export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate }) {
+export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, busy }) {
   const byDue = (a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || b.createdAt.localeCompare(a.createdAt);
   const toValidate = missions.filter(m => m.fromUser === me.id && m.status === 'done');
   const forMe = missions.filter(m => m.toUser === me.id && m.status !== 'validated').sort(byDue);
@@ -45,10 +47,73 @@ export default function BriefView({ missions, me, partner, newIds, myPos, now, o
         <h2 className="title">Brief</h2>
         <button className="btn sm" onClick={onCreate}>+ Nouvelle mission</button>
       </div>
+      {challenge && (() => {
+        const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+        return missions.some(m => m.fromUser === me.id && m.title === challenge.title && Date.parse(m.createdAt) >= t0.getTime());
+      })() ? <p className="challenge-done">Défi du jour envoyé à {partner.name} ✓</p> : challenge && (
+        <section className="challenge" aria-label="Défi du jour">
+          <div className="ch-top"><span className="ch-tag">Défi du jour 🎯</span><i dangerouslySetInnerHTML={{ __html: catIcon(challenge.category, 18, 'currentColor') }} /></div>
+          <h3>{challenge.title}</h3>
+          {challenge.description && <p className="muted">{challenge.description}</p>}
+          <button className="btn" onClick={onChallenge}>Le proposer à {partner.name}</button>
+        </section>
+      )}
+      <Dates dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
       {toValidate.length > 0 && <Section title="À valider par toi" list={toValidate} />}
       <Section title="Tes missions" list={forMe} empty="Rien à faire pour le moment. Profites-en !" />
-      <Section title={`Données à ${partner.name}`} list={given} empty={`Aucune mission en cours chez ${partner.name}.`} />
+      <Section title={`Envoyées à ${partner.name}`} list={given} empty={`Aucune mission en cours chez ${partner.name}.`} />
       <Section title="Journal" list={history} empty="Pas encore de mission réussie." />
     </div>
+  );
+}
+
+const whenLabel = (iso, now) => {
+  const d = new Date(iso), today = new Date(now);
+  const day = d.toDateString() === today.toDateString() ? 'Aujourd\'hui'
+    : d.toDateString() === new Date(now + 86400_000).toDateString() ? 'Demain'
+      : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+};
+
+/** Dates: proposals to answer, proposals waiting, and the next ones agreed. */
+function Dates({ dates, me, partner, now, myPos, busy, onDate }) {
+  const [nav, setNav] = useState(null);
+  const live = dates.filter(d => (d.status === 'pending' || d.status === 'accepted') && Date.parse(d.at) > now - 3 * 3600_000).sort((a, b) => a.at.localeCompare(b.at));
+  if (!live.length) return null;
+  return (
+    <section className="bsec dates" aria-label="Rendez-vous">
+      <h3>Rendez-vous 💘<span className="count">{live.length}</span></h3>
+      <div className="list">
+        {live.map(d => {
+          const t = PLACE_TYPES[d.type];
+          const forMe = d.status === 'pending' && d.to === me.id;
+          const km = distanceKm(myPos, d);
+          return (
+            <article key={d.id} className={`date ${d.status}`} data-testid="date">
+              <div className="d-top">
+                <span className="placeico sm" style={{ background: t?.color || 'var(--pink)' }} aria-hidden="true">
+                  {t && <svg width="14" height="14" viewBox="0 0 24 24" fill={t.mode === 'fill' ? '#fff' : 'none'} stroke={t.mode === 'fill' ? 'none' : '#fff'} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d={t.path} /></svg>}
+                </span>
+                <span className="d-tx"><b>{d.place}</b><small>{whenLabel(d.at, now)}{km != null ? ` · ${fmtKm(km)}` : ''}</small></span>
+              </div>
+              {d.note && <p className="d-note">« {d.note} »</p>}
+              <p className="d-state">{d.status === 'accepted' ? 'C\'est noté pour vous deux ✓' : forMe ? `${partner.name} te propose ce rendez-vous` : `En attente de la réponse de ${partner.name}`}</p>
+              {nav === d.id ? (
+                <div className="navapps">
+                  {navApps().map((a, i) => <a key={a.id} className={`btn sm${i ? ' ghost' : ''}`} href={a.url(d)} target="_blank" rel="noreferrer" onClick={() => { store.set('dm_nav', a.id); setNav(null); }}>{a.label}</a>)}
+                </div>
+              ) : (
+                <div className="row tight">
+                  {forMe && <button className="btn ghost sm" disabled={busy} onClick={() => onDate(d, 'decline')}>Pas dispo</button>}
+                  {forMe && <button className="btn sm" disabled={busy} onClick={() => onDate(d, 'accept')}>J'accepte ✓</button>}
+                  {d.status === 'accepted' && <button className="btn ghost sm" onClick={() => setNav(d.id)}>Itinéraire</button>}
+                  {!forMe && <button className="btn ghost sm" disabled={busy} onClick={() => onDate(d, 'cancel')}>Annuler</button>}
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }

@@ -307,6 +307,7 @@ test('cagnotte : un transfert ne compte qu\'une fois confirmé par celui qui re�
   // un intrus ne voit rien et ne peut rien faire
   r = await call('POST', '/api/wallet/credit', { amount: 100 }, intrus); assert.equal(r.status, 409);
   assert.deepEqual((await state(intrus)).wallet, { pots: {}, incoming: {}, tx: [] });
+  assert.deepEqual((await state(intrus)).dates, []);
   r = await call('POST', `/api/wallet/${t1}/sent`, {}, intrus); assert.equal(r.status, 409);
   // mission avec budget : un transfert à faire, rien d'utilisable avant la confirmation
   r = await call('POST', '/api/missions', { title: 'Achète-moi un pull', category: 'courses', points: 250, ...NIC, budget: 6000 }, lucas);
@@ -422,6 +423,115 @@ test('photos d\'un lieu : désactivées sans clé Google ; avec une clé, la cl�
     assert.equal((await get('/api/places/photos?name=&lat=35&lng=33')).status, 400);
     assert.equal((await get('/api/places/photos?name=Bar&lat=999&lng=33')).status, 400);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('missions récurrentes : la suivante se crée à la validation, une semaine plus tard ; on peut arrêter', async () => {
+  const due = new Date(Date.now() + 2 * 3600_000).toISOString();
+  assert.equal((await call('POST', '/api/missions', { title: 'Poubelles', category: 'maison', ...NIC, recur: 'monthly' }, lucas)).status, 400);
+  let r = await call('POST', '/api/missions', { title: 'Sortir les poubelles', category: 'maison', ...NIC, recur: 'weekly', dueAt: due }, lucas);
+  assert.equal(r.status, 201); assert.equal(r.body.recur, 'weekly');
+  const first = r.body;
+  await call('POST', `/api/missions/${first.id}/done`, null, lea);
+  r = await call('POST', `/api/missions/${first.id}/validate`, null, lucas);
+  assert.equal(r.status, 200);
+  const next = r.body.next;
+  assert.ok(next); assert.equal(next.status, 'open'); assert.equal(next.seriesId, first.id); assert.equal(next.toUser, first.toUser);
+  assert.equal(Date.parse(next.dueAt) - Date.parse(due), 7 * 86400_000);
+  // stop: the current one stays, nothing comes after it
+  assert.equal((await call('POST', `/api/missions/${next.id}/stop-repeat`, null, lea)).status, 403);
+  r = await call('POST', `/api/missions/${next.id}/stop-repeat`, null, lucas); assert.equal(r.status, 200); assert.equal(r.body.recur, null);
+  await call('POST', `/api/missions/${next.id}/done`, null, lea);
+  r = await call('POST', `/api/missions/${next.id}/validate`, null, lucas);
+  assert.equal(r.body.next, null);
+  // daily, no due date: next one due tomorrow
+  r = await call('POST', '/api/missions', { title: 'Arroser les plantes', category: 'maison', ...NIC, recur: 'daily' }, lucas);
+  await call('POST', `/api/missions/${r.body.id}/done`, null, lea);
+  const v = await call('POST', `/api/missions/${r.body.id}/validate`, null, lucas);
+  assert.ok(Math.abs(Date.parse(v.body.next.dueAt) - Date.now() - 86400_000) < 60_000);
+  await call('POST', `/api/missions/${v.body.next.id}/cancel`, null, lucas);
+});
+
+test('mission terminée à l\'arrivée : réussie d\'un coup, seulement si demandé, par celle qui la fait', async () => {
+  let r = await call('POST', '/api/missions', { title: 'Passer chez le fleuriste', category: 'romance', ...NIC, autoDone: true }, lucas);
+  assert.equal(r.body.autoDone, true);
+  const id = r.body.id;
+  assert.equal((await call('POST', `/api/missions/${id}/arrive`, null, lucas)).status, 403);
+  const s0 = await state(lea);
+  r = await call('POST', `/api/missions/${id}/arrive`, null, lea);
+  assert.equal(r.status, 200); assert.equal(r.body.status, 'validated'); assert.ok(r.body.autoAt);
+  assert.equal((await state(lea)).balances[s0.me.id].earned, s0.balances[s0.me.id].earned + 1);
+  assert.equal((await call('POST', `/api/missions/${id}/arrive`, null, lea)).status, 409);
+  // recurring + auto: the next one, due in a week, can't be won right away by staying on site
+  r = await call('POST', '/api/missions', { title: 'Boulangerie', category: 'courses', ...NIC, autoDone: true, recur: 'weekly' }, lucas);
+  const w1 = await call('POST', `/api/missions/${r.body.id}/arrive`, null, lea);
+  assert.equal(w1.status, 200); assert.ok(w1.body.next);
+  const w2 = await call('POST', `/api/missions/${w1.body.next.id}/arrive`, null, lea);
+  assert.equal(w2.status, 409); assert.match(w2.body.error, /Trop tôt/);
+  await call('POST', `/api/missions/${w1.body.next.id}/cancel`, null, lucas);
+  r = await call('POST', '/api/missions', { title: 'À la main', category: 'cafe', ...NIC }, lucas);
+  const e = await call('POST', `/api/missions/${r.body.id}/arrive`, null, lea);
+  assert.equal(e.status, 409); assert.match(e.body.error, /à la main/);
+  assert.equal((await call('POST', '/api/missions', { title: 'X', category: 'cafe', ...NIC, autoDone: 'oui' }, lucas)).status, 400);
+  await call('POST', `/api/missions/${r.body.id}/cancel`, null, lucas);
+});
+
+test('réactions et petits mots sur une mission terminée', async () => {
+  let r = await call('POST', '/api/missions', { title: 'Un café', category: 'cafe', ...NIC }, lucas);
+  const id = r.body.id;
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '❤️' }, lucas)).status, 409, 'pas avant la fin');
+  await call('POST', `/api/missions/${id}/done`, null, lea);
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '🍕' }, lucas)).status, 400);
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, {}, lucas)).status, 400);
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '❤️', note: 'x'.repeat(141) }, lucas)).status, 400);
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '❤️', note: 'Merci mon cœur' }, lucas)).status, 200);
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '😂' }, lea)).status, 200);
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '🔥', note: 'Le meilleur' }, lucas)).status, 200, 'modifiable');
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '❤️' }, intrus)).status, 409);
+  let m = (await state(lea)).missions.find(x => x.id === id);
+  assert.equal(m.reactions.length, 2);
+  const mine = m.reactions.find(x => x.note);
+  assert.deepEqual([mine.emoji, mine.note], ['🔥', 'Le meilleur']);
+  assert.equal((await call('DELETE', `/api/missions/${id}/reaction`, null, lea)).status, 200);
+  m = (await state(lucas)).missions.find(x => x.id === id);
+  assert.equal(m.reactions.length, 1);
+});
+
+test('rendez-vous : proposer un lieu et une heure, l\'autre accepte ou refuse ; rappel une heure avant', async () => {
+  const at = new Date(Date.now() + 50 * 60_000).toISOString();
+  const base = { place: 'Bar Le Néon', type: 'bar', lat: 35.1735, lng: 33.3655 };
+  for (const bad of [{ ...base, at: 'demain' }, { ...base, at: new Date(Date.now() - 3600e3).toISOString() }, { ...base, at: new Date(Date.now() + 61 * 86400e3).toISOString() }, { ...base, place: '', at }, { ...base, lat: 999, at }]) {
+    assert.equal((await call('POST', '/api/dates', bad, lucas)).status, 400, JSON.stringify(bad));
+  }
+  let r = await call('POST', '/api/dates', { ...base, at, note: 'Ce soir ?' }, lucas);
+  assert.equal(r.status, 201); assert.equal(r.body.status, 'pending');
+  const id = r.body.id;
+  assert.equal((await call('POST', `/api/dates/${id}/accept`, null, lucas)).status, 403, 'on ne répond pas à sa propre proposition');
+  assert.equal((await call('POST', `/api/dates/${id}/accept`, null, intrus)).status, 409);
+  const both = await Promise.all([call('POST', `/api/dates/${id}/accept`, null, lea), call('POST', `/api/dates/${id}/decline`, null, lea)]);
+  assert.deepEqual(both.map(x => x.status).sort(), [200, 409]);
+  const st = (await state(lucas)).dates.find(d => d.id === id);
+  assert.ok(['accepted', 'declined'].includes(st.status));
+  if (st.status === 'accepted') {
+    pushInbox = [];
+    const n = await app.locals.runReminders();
+    assert.ok(n >= 1);
+    assert.equal(await app.locals.runReminders(), 0, 'un seul rappel');
+  }
+  assert.equal((await call('POST', `/api/dates/${id}/cancel`, null, lea)).status, st.status === 'accepted' ? 200 : 409);
+  r = await call('POST', '/api/dates', { ...base, at }, lea);
+  assert.equal((await call('POST', `/api/dates/${r.body.id}/decline`, null, lucas)).status, 200);
+  assert.equal((await call('POST', `/api/dates/${r.body.id}/cancel`, null, lea)).status, 409);
+  assert.equal((await call('POST', '/api/dates/inconnu/accept', null, lucas)).status, 404);
+});
+
+test('défi du jour : le même pour les deux, et une seule notification le matin', async () => {
+  const a = (await state(lucas)).challenge, b = (await state(lea)).challenge;
+  assert.ok(a.title && a.category && a.day); assert.deepEqual(a, b);
+  assert.equal((await state(intrus)).challenge, null);
+  const run = app.locals.runDailyChallenge;
+  assert.equal(await run(new Date('2026-12-22T05:00:00Z')), 0, '7 h à Nicosie : trop tôt');
+  assert.ok(await run(new Date('2026-12-22T07:30:00Z')) >= 1);
+  assert.equal(await run(new Date('2026-12-22T08:30:00Z')), 0, 'une seule fois par jour');
 });
 
 test('notifications push : abonnement, envoi chiffré, nettoyage', async () => {

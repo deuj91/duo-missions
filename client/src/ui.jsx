@@ -120,3 +120,38 @@ export function Lightbox({ url, onClose }) {
     </div>
   );
 }
+
+/** Voice dictation (Web Speech API, when the phone offers it). Returns null when not available. */
+export function useDictation(onText) {
+  const Rec = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+  const [on, setOn] = useState(false);
+  const [err, setErr] = useState('');
+  const rec = useRef(null);
+  const cbRef = useRef(onText);
+  cbRef.current = onText;
+  useEffect(() => () => { try { rec.current?.abort(); } catch { /* already stopped */ } }, []);
+  if (!Rec) return null;
+  const start = () => {
+    if (on) { try { rec.current?.stop(); } catch { /* */ } return; }
+    setErr('');
+    const r = new Rec();
+    r.lang = 'fr-FR'; r.interimResults = false; r.continuous = false; r.maxAlternatives = 1;
+    r.onresult = e => { const t = Array.from(e.results).map(x => x[0]?.transcript || '').join(' ').trim(); if (t) cbRef.current(t); };
+    r.onerror = e => setErr(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Micro refusé : autorise-le dans les réglages du téléphone.' : e.error === 'no-speech' ? 'Je n\'ai rien entendu, réessaie.' : 'Dictée indisponible pour le moment.');
+    r.onend = () => setOn(false);
+    rec.current = r;
+    try { r.start(); setOn(true); } catch { setErr('Dictée indisponible pour le moment.'); }
+  };
+  return { on, err, start };
+}
+
+export function MicButton({ dict, label = 'Dicter' }) {
+  if (!dict) return null;
+  return (
+    <button type="button" className={`mic${dict.on ? ' on' : ''}`} onClick={dict.start} aria-pressed={dict.on} aria-label={dict.on ? 'Arrêter la dictée' : label}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+      </svg>
+    </button>
+  );
+}

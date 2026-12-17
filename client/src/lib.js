@@ -186,8 +186,14 @@ export const ACHIEVEMENTS = [
   { id: 'generous', title: 'Généreux', desc: 'Offrir 3 récompenses', icon: CATEGORIES.surprise.d, test: c => c.offered >= 3 },
   { id: 'spender', title: 'Flambeur', desc: 'Débloquer 3 récompenses', icon: 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6', test: c => c.bought >= 3 },
   { id: 'legend', title: 'Légende vivante', desc: '50 missions réussies', icon: 'M2 18h20M4 18l2-10 6 5 6-5 2 10', test: c => c.done >= 50 },
+  { id: 'week', title: 'Champion de la semaine', desc: 'Gagner une semaine', icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z', test: c => c.weeksWon >= 1 },
+  { id: 'month', title: 'Champion du mois', desc: 'Gagner une saison (un mois)', icon: 'M2 18h20M4 18l2-10 6 5 6-5 2 10M12 3v2', test: c => c.monthsWon >= 1 },
+  { id: 'dates', title: 'Rendez-vous galant', desc: '3 rendez-vous acceptés', icon: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z', test: c => c.dates >= 3 },
+  { id: 'regular', title: 'Réglé comme une horloge', desc: '5 missions récurrentes réussies', icon: 'M12 8v4l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4', test: c => c.recurDone >= 5 },
+  { id: 'onsite', title: 'Pile sur place', desc: '3 missions réussies dès l\'arrivée', icon: 'M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', test: c => c.onsite >= 3 },
+  { id: 'sweet', title: 'Mots doux', desc: '5 petits mots laissés', icon: 'M4 5h16v11H8l-4 4z', test: c => c.notes >= 5 },
 ];
-export function statsFor(userId, missions, purchases, now = Date.now()) {
+export function statsFor(userId, missions, purchases, now = Date.now(), { dates = [], otherId = null } = {}) {
   const won = missions.filter(m => m.toUser === userId && m.status === 'validated');
   const cat = {};
   for (const m of won) cat[m.category] = (cat[m.category] || 0) + 1;
@@ -201,6 +207,12 @@ export function statsFor(userId, missions, purchases, now = Date.now()) {
     offered: purchases.filter(p => p.seller === userId && p.usedAt).length,
     bought: purchases.filter(p => p.buyer === userId).length,
     given: missions.filter(m => m.fromUser === userId).length,
+    recurDone: won.filter(m => m.recur || m.seriesId).length,
+    onsite: won.filter(m => m.autoAt).length,
+    notes: missions.filter(m => (m.reactions || []).some(r => r.user === userId && r.note)).length,
+    dates: dates.filter(d => d.status === 'accepted' && (d.from === userId || d.to === userId)).length,
+    weeksWon: otherId ? periodsWon(missions, userId, otherId, now, 'week') : 0,
+    monthsWon: otherId ? periodsWon(missions, userId, otherId, now, 'month') : 0,
   };
   return { ...c, unlocked: ACHIEVEMENTS.filter(a => a.test(c)).map(a => a.id) };
 }
@@ -405,4 +417,50 @@ export function meMarkerHtml({ photo, name, color, heading }) {
   const face = photo ? `<img src="${e(photo)}" alt="">` : `<b>${e(initial(name || '?'))}</b>`;
   const dir = heading == null ? '' : `<div class="me-dir" style="transform:rotate(${Math.round(heading)}deg)"><svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><path d="M27 1 34 11H20z" fill="${e(color)}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div>`;
   return `<div class="me-av" style="--c:${e(color)}">${dir}<div class="me-face">${face}</div></div>`;
+}
+
+/* ---------- seasons: one per calendar month ---------- */
+export function periodScore(missions, ids, from, to) { return weekScore(missions, ids, from, to); }
+const monthStart = (y, m) => new Date(y, m, 1).getTime();
+/** Finished weeks or months (before the current one) where `a` did more missions for the other than `b`. */
+export function periodsWon(missions, a, b, now = Date.now(), kind = 'week') {
+  const vals = missions.filter(m => m.status === 'validated' && m.validatedAt).map(m => Date.parse(m.validatedAt));
+  if (!vals.length) return 0;
+  const first = Math.min(...vals);
+  let won = 0;
+  if (kind === 'week') {
+    const cur = weekStartLocal(now);
+    for (let to = cur; to > first; to -= 7 * 86400_000) {
+      const from = weekStartLocal(to - 3 * 86400_000);
+      const s = weekScore(missions, [a, b], from, to);
+      if (s[a] > s[b]) won++;
+      if (from <= first) break;
+    }
+  } else {
+    const d = new Date(now);
+    for (let y = d.getFullYear(), mo = d.getMonth(); ;) {
+      const to = monthStart(y, mo);
+      mo -= 1; if (mo < 0) { mo = 11; y -= 1; }
+      const from = monthStart(y, mo);
+      if (to <= first) break;
+      const s = weekScore(missions, [a, b], from, to);
+      if (s[a] > s[b]) won++;
+    }
+  }
+  return won;
+}
+/** Current season and up to `n` past ones: { label, score, champion (id or null) }. */
+export function seasons(missions, ids, now = Date.now(), n = 6) {
+  const d = new Date(now);
+  const out = [];
+  for (let k = 0; k <= n; k++) {
+    const y = d.getFullYear(), mo = d.getMonth() - k;
+    const from = new Date(y, mo, 1).getTime(), to = new Date(y, mo + 1, 1).getTime();
+    const score = weekScore(missions, ids, from, to);
+    const [a, b] = ids;
+    if (k > 0 && !score[a] && !score[b]) continue;
+    const label = new Date(from).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    out.push({ label: label.charAt(0).toUpperCase() + label.slice(1), score, current: k === 0, champion: score[a] === score[b] ? null : score[a] > score[b] ? a : b });
+  }
+  return out;
 }
