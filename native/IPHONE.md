@@ -1,7 +1,7 @@
 # Loove sur iPhone (appli native)
 
 L'appli native est une coquille Capacitor autour de Loove : elle affiche le site en ligne
-(`https://duo-missions.onrender.com`), donc chaque mise à jour du site arrive aussi dans l'appli,
+(`https://loove.onrender.com`), donc chaque mise à jour du site arrive aussi dans l'appli,
 sans repasser par l'App Store. Elle ajoute ce qu'un site ne peut pas faire : **la position envoyée
 même quand l'appli est fermée** (comme Localiser ou Waze).
 

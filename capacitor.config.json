@@ -3,7 +3,7 @@
   "appName": "Loove",
   "webDir": "dist",
   "server": {
-    "url": "https://duo-missions.onrender.com",
+    "url": "https://loove.onrender.com",
     "cleartext": false
   },
   "ios": {
