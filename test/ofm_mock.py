@@ -13,9 +13,11 @@ TILEJSON = json.dumps({"tilejson": "3.0.0", "tiles": ["https://tiles.openfreemap
 CORS = {"access-control-allow-origin": "*"}
 REQUESTS = []
 
-async def mock_ofm(ctx, mood_banner=False):
+async def mock_ofm(ctx, mood_banner=False, match=False):
     if not mood_banner:  # other screens' tests: no daily mood card in the way
         await ctx.add_init_script("localStorage.setItem('loove_test_nomood', '1')")
+    if not match:
+        await ctx.add_init_script("localStorage.setItem('loove_test_nomatch', '1')")
     async def handle(route):
         url = route.request.url
         REQUESTS.append(url)

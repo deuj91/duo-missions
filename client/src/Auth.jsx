@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { api } from './lib.js';
+import { useEffect, useState } from 'react';
+import { api, store } from './lib.js';
 
 export default function Auth({ onToken }) {
   const [mode, setMode] = useState('register');
@@ -7,6 +7,8 @@ export default function Auth({ onToken }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = k => e => setF({ ...f, [k]: e.target.value });
+  const [inviter, setInviter] = useState('');
+  useEffect(() => { const c = store.get('loove_invite'); if (c) api('GET', `/invite/${c}`).then(d => setInviter(d.name)).catch(() => store.set('loove_invite', null)); }, []);
 
   async function submit(e) {
     e.preventDefault();
@@ -22,6 +24,7 @@ export default function Auth({ onToken }) {
     <main className="gate">
       <form className="card" onSubmit={submit}>
         <div className="brand big">LOOVE</div>
+        {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Loove</p>}
         <p className="lead">Donnez-vous des missions du quotidien sur la vraie carte de votre ville. Chaque mission validée rapporte des points à échanger contre des récompenses.</p>
         <div className="seg wide" role="tablist">
           <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setErr(''); }}>Créer un compte</button>

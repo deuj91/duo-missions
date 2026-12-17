@@ -1,0 +1,475 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, store, seenLabel, fanfare } from './lib.js';
+import { Avatar } from './ui.jsx';
+import { MOODS } from '../../shared/moods.js';
+import Chat from './Chat.jsx';
+
+/* ---------- who is around me: partner, friends, people met in circles ---------- */
+export function useCircle(state) {
+  return useMemo(() => {
+    const c = state?.circle || { friends: [], people: {}, circles: [], convs: [], matches: [], activities: [], mine: {} };
+    const partner = state?.partner ? { ...state.partner, relation: 'couple', mood: c.partnerMood || null } : null;
+    const byId = { ...(c.people || {}) };
+    for (const f of c.friends || []) byId[f.id] = f;
+    if (partner) byId[partner.id] = partner;
+    const names = { [state?.me?.id]: state?.me?.name, ...Object.fromEntries(Object.values(byId).map(p => [p.id, p.name])) };
+    const convs = (c.convs || []).map(v => ({ ...v, person: v.kind !== 'circle' ? byId[v.with[0]] : null, names }));
+    return { ...c, partner, byId, names, convs };
+  }, [state]);
+}
+
+const moodLabel = m => (m ? (m.mood === 'other' ? `✏️ ${m.note}` : `${MOODS[m.mood]?.emoji || ''} ${MOODS[m.mood]?.label || ''}`) : '');
+const when = iso => new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const ago = iso => {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return 'à l\'instant';
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  if (s < 86400) return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+};
+
+/* ---------- discussions: the list, then one conversation ---------- */
+export function ChatHub({ state, reload }) {
+  const c = useCircle(state);
+  const [open, setOpen] = useState(false);
+  const [convId, setConvId] = useState(null);
+  useEffect(() => {
+    const h = e => { setOpen(true); setConvId(e.detail?.conv || null); };
+    window.addEventListener('dm-chat', h);
+    return () => window.removeEventListener('dm-chat', h);
+  }, []);
+  useEffect(() => {
+    if (!open || convId) return undefined;
+    const k = e => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [open, convId]);
+  if (!open) return null;
+  const conv = convId && c.convs.find(v => v.id === convId);
+  if (conv) return <Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} />;
+  const list = [...c.convs].sort((a, b) => (a.kind === 'couple' ? -1 : b.kind === 'couple' ? 1 : (b.last?.at || '').localeCompare(a.last?.at || '')));
+  return (
+    <div className="chat hub" role="dialog" aria-modal="true" aria-label="Discussions">
+      <header className="chat-h">
+        <div className="chat-who" style={{ paddingLeft: 12 }}><b>Discussions</b><small>{list.length ? `${list.length} conversation${list.length > 1 ? 's' : ''}` : 'Invite tes proches pour discuter'}</small></div>
+        <button className="xbtn" onClick={() => setOpen(false)} aria-label="Fermer les discussions">×</button>
+      </header>
+      <ul className="convs">
+        {list.map(v => (
+          <li key={v.id}>
+            <button onClick={() => setConvId(v.id)} data-testid="conv">
+              {v.kind === 'circle' ? <span className="gface" aria-hidden="true">{v.emoji || '👥'}</span> : <Avatar user={v.person} size={42} rel={v.kind === 'couple' ? 'couple' : 'friend'} />}
+              <span className="cv-tx">
+                <b>{v.title}{v.kind === 'couple' && ' 💞'}</b>
+                <small>{v.last ? `${v.last.from === state.me.id ? 'Toi : ' : v.kind === 'circle' ? `${c.names[v.last.from] || ''} : ` : ''}${v.last.body}` : v.kind === 'circle' ? `${v.with.length + 1} membres` : seenLabel(v.person) || 'Écris-lui !'}</small>
+              </span>
+              <span className="cv-side">
+                {v.last && <small>{ago(v.last.at)}</small>}
+                {v.unread > 0 && <span className="badge" aria-label={`${v.unread} non lu${v.unread > 1 ? 's' : ''}`}>{v.unread > 9 ? '9+' : v.unread}</span>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="hub-foot">
+        <button className="btn ghost" onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'circle' } })); }}>Nouveau cercle 👥</button>
+        <button className="btn" onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); }}>Inviter quelqu'un</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- the people menu: opened by the button at the bottom (tap, or swipe up) ---------- */
+export function PeopleDrawer({ state, reload, toast, onCouple }) {
+  const c = useCircle(state);
+  const [open, setOpen] = useState(false);
+  const [pane, setPane] = useState(null); // { kind: 'mood' | 'activity' | 'circle' | 'invite', target }
+  const [drag, setDrag] = useState(0);
+  const start = useRef(null);
+  const btn = useRef(null);
+  const panel = useRef(null);
+  useEffect(() => {
+    const h = e => { setOpen(true); setPane(e.detail?.pane ? { kind: e.detail.pane, target: e.detail.target } : null); };
+    const shut = () => { setOpen(false); setPane(null); setDrag(0); }; // a discussion opens: the menu gets out of the way
+    window.addEventListener('dm-people', h);
+    window.addEventListener('dm-chat', shut);
+    return () => { window.removeEventListener('dm-people', h); window.removeEventListener('dm-chat', shut); };
+  }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const k = e => { if (e.key === 'Escape') close(); };
+    // a tap outside the menu (and outside its button) closes it
+    const out = e => { if (!panel.current?.contains(e.target) && !btn.current?.contains(e.target) && !e.target.closest?.('.toast, .confirm, .chat, .matchfx')) close(); };
+    window.addEventListener('keydown', k);
+    document.addEventListener('pointerdown', out, true);
+    return () => { window.removeEventListener('keydown', k); document.removeEventListener('pointerdown', out, true); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const close = () => { setOpen(false); setPane(null); setDrag(0); };
+  const unread = state.chat?.unread || 0;
+  const pending = (c.activities || []).filter(a => a.status === 'open' && a.by !== state.me.id && !a.answers[state.me.id]).length;
+  const count = (c.partner ? 1 : 0) + c.friends.length;
+
+  const act = async (fn, msg) => { try { const r = await fn(); await reload(); if (msg) toast(...msg); return r || true; } catch (e) { toast(e.message, '', 'bad'); return false; } };
+
+  return (<>
+    <button ref={btn} className={`peoplebtn${open ? ' on' : ''}`} aria-expanded={open} aria-controls="people-menu" data-testid="people-btn"
+      onClick={() => (open ? close() : setOpen(true))}
+      onTouchStart={e => { start.current = e.touches[0].clientY; }}
+      onTouchMove={e => { if (!open && start.current != null && start.current - e.touches[0].clientY > 28) { start.current = null; setOpen(true); } }}>
+      <span className="pb-faces" aria-hidden="true">{c.partner ? '💞' : '👥'}</span>
+      <span>{open ? 'Fermer' : 'Mes proches'}</span>
+      {!open && count > 0 && <small>{count}</small>}
+      {!open && pending + unread > 0 && <span className="badge">{pending + unread > 9 ? '9+' : pending + unread}</span>}
+    </button>
+    <div className={`backdrop people-bd${open ? ' on' : ''}`} aria-hidden="true" />
+    <section id="people-menu" ref={panel} className={`people${open ? ' on' : ''}`} role="dialog" aria-modal="false" aria-label="Mes proches" aria-hidden={!open}
+      style={drag ? { transform: `translateY(${drag}px)`, transition: 'none' } : undefined}>
+      <div className="pp-grab"
+        onTouchStart={e => { start.current = e.touches[0].clientY; }}
+        onTouchMove={e => { if (start.current != null) setDrag(Math.max(0, e.touches[0].clientY - start.current)); }}
+        onTouchEnd={() => { if (drag > 70) close(); else setDrag(0); start.current = null; }}>
+        <span aria-hidden="true" />
+      </div>
+      <header className="pp-h">
+        <h2>{pane ? { mood: 'Mon humeur', activity: 'Proposer une activité', circle: 'Nouveau cercle', invite: 'Inviter des proches' }[pane.kind] : 'Mes proches'}</h2>
+        {pane && <button className="link" onClick={() => setPane(null)}>‹ Retour</button>}
+        <button className="xbtn" onClick={close} aria-label="Fermer le menu">×</button>
+      </header>
+      {open && (
+        <div className="pp-body">
+          {pane?.kind === 'mood' && <MoodFor c={c} target={pane.target} busyAct={act} onDone={() => setPane(null)} />}
+          {pane?.kind === 'activity' && <ActivityForm c={c} target={pane.target} preset={pane.preset} busyAct={act} onDone={() => setPane(null)} />}
+          {pane?.kind === 'circle' && <NewCircle c={c} busyAct={act} onDone={() => setPane(null)} />}
+          {pane?.kind === 'invite' && <Invite me={state.me} busyAct={act} />}
+          {!pane && <PeopleList state={state} c={c} setPane={setPane} act={act} onCouple={onCouple} onChat={conv => { close(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })); }} />}
+        </div>
+      )}
+    </section>
+  </>);
+}
+
+function Row({ p, rel, conv, onChat, setPane, myMood }) {
+  return (
+    <li className="pp-row" data-testid={`person-${rel}`}>
+      <Avatar user={p} size={44} rel={rel} />
+      <span className="pp-tx">
+        <b>{p.name}</b>
+        <small className={p.online ? 'on' : ''}>{seenLabel(p) || (rel === 'couple' ? 'Ton couple' : 'Ami·e')}</small>
+        {p.mood && <small className="pp-mood">{moodLabel(p.mood)}</small>}
+      </span>
+      <span className="pp-acts">
+        <button className="ic" onClick={() => setPane({ kind: 'mood', target: p })} aria-label={`Mon humeur pour ${p.name}`} title="Mon humeur pour lui ou elle">{myMood ? MOODS[myMood.mood]?.emoji || '✏️' : '🙂'}</button>
+        <button className="ic" onClick={() => setPane({ kind: 'activity', target: { kind: 'user', id: p.id, name: p.name } })} aria-label={`Proposer une activité à ${p.name}`}>🎉</button>
+        {conv && <button className="ic" onClick={() => onChat(conv.id)} aria-label={`Écrire à ${p.name}`}>💬{conv.unread > 0 && <i className="dot" />}</button>}
+      </span>
+    </li>
+  );
+}
+
+function PeopleList({ state, c, setPane, act, onChat, onCouple }) {
+  const conv = id => c.convs.find(v => v.kind !== 'circle' && v.with[0] === id);
+  const acts = (c.activities || []).filter(a => a.status === 'open');
+  return (<>
+    <div className="pp-me">
+      <span>Mon humeur du jour : <b>{c.mine?.['*'] ? moodLabel(c.mine['*']) : 'pas encore dite'}</b></span>
+      <button className="btn sm ghost" onClick={() => setPane({ kind: 'mood', target: null })}>Changer</button>
+    </div>
+    {acts.length > 0 && (
+      <section className="pp-sec">
+        <h3>Activités 🎉</h3>
+        <ul className="pp-acts-list">{acts.map(a => <Activity key={a.id} a={a} me={state.me} c={c} act={act} />)}</ul>
+      </section>
+    )}
+    {c.partner ? (
+      <section className="pp-sec">
+        <h3>Mon couple</h3>
+        <ul><Row p={c.partner} rel="couple" conv={conv(c.partner.id)} onChat={onChat} setPane={setPane} myMood={c.mine?.[c.partner.id] || c.mine?.['*']} /></ul>
+      </section>
+    ) : onCouple && (
+      <section className="pp-sec"><button className="btn ghost wide" onClick={onCouple}>💞 Former mon couple</button></section>
+    )}
+    <section className="pp-sec">
+      <h3>Mes amis <span className="count">{c.friends.length}</span></h3>
+      {c.friends.length ? <ul>{c.friends.map(f => <Row key={f.id} p={f} rel="friend" conv={conv(f.id)} onChat={onChat} setPane={setPane} myMood={c.mine?.[f.id] || c.mine?.['*']} />)}</ul>
+        : <p className="muted small">Personne pour l'instant : envoie ton lien d'invitation 👇</p>}
+    </section>
+    <section className="pp-sec">
+      <h3>Mes cercles <span className="count">{c.circles.length}</span></h3>
+      <ul>
+        {c.circles.map(g => {
+          const v = c.convs.find(x => x.id === `circle:${g.id}`);
+          return (
+            <li key={g.id} className="pp-row" data-testid="circle">
+              <span className="gface" aria-hidden="true">{g.emoji || '👥'}</span>
+              <span className="pp-tx"><b>{g.name}</b>
+                <span className="stack">{g.members.filter(id => id !== state.me.id).slice(0, 5).map(id => <Avatar key={id} user={c.byId[id] || { name: c.names[id] }} size={20} />)}<small>{g.members.length} membres</small></span>
+              </span>
+              <span className="pp-acts">
+                <button className="ic" onClick={() => setPane({ kind: 'activity', target: { kind: 'circle', id: g.id, name: g.name } })} aria-label={`Proposer une activité au cercle ${g.name}`}>🎉</button>
+                {v && <button className="ic" onClick={() => onChat(v.id)} aria-label={`Discussion du cercle ${g.name}`}>💬{v.unread > 0 && <i className="dot" />}</button>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <button className="btn ghost sm" disabled={!c.friends.length && !c.partner} onClick={() => setPane({ kind: 'circle' })}>+ Nouveau cercle</button>
+    </section>
+    <section className="pp-sec invite-cta">
+      <button className="btn wide" onClick={() => setPane({ kind: 'invite' })}>Inviter des proches sur Loove 💌</button>
+    </section>
+    <span hidden>{String(!!act)}</span>
+  </>);
+}
+
+function Activity({ a, me, c, act }) {
+  const mine = a.by === me.id;
+  const to = a.to.kind === 'circle' ? c.circles.find(g => g.id === a.to.id)?.name : null;
+  const yes = Object.entries(a.answers).filter(([, v]) => v === 'yes').map(([id]) => (id === me.id ? 'toi' : c.names[id] || '?'));
+  const myAns = a.answers[me.id];
+  return (
+    <li className="pp-activity" data-testid="activity">
+      <span className="pa-emoji" aria-hidden="true">{a.emoji || '🎉'}</span>
+      <span className="pp-tx">
+        <b>{a.title}</b>
+        <small>{mine ? 'Proposée par toi' : `Proposée par ${c.names[a.by] || '?'}`}{to ? ` · ${to}` : ''}{a.at ? ` · ${when(a.at)}` : ''}{a.place ? ` · ${a.place.name}` : ''}</small>
+        <small className="pa-yes">✓ {yes.join(', ')}</small>
+      </span>
+      <span className="pa-btns">
+        {mine ? <button className="btn ghost sm" onClick={() => act(() => api('POST', `/activities/${a.id}/cancel`), ['Activité annulée', a.title])}>Annuler</button> : (<>
+          <button className={`btn sm${myAns === 'yes' ? '' : ' ghost'}`} aria-pressed={myAns === 'yes'} onClick={() => act(() => api('POST', `/activities/${a.id}/rsvp`, { answer: 'yes' }), ['Partant·e ✓', a.title])}>J'en suis</button>
+          <button className={`btn sm${myAns === 'no' ? ' bad' : ' ghost'}`} aria-pressed={myAns === 'no'} onClick={() => act(() => api('POST', `/activities/${a.id}/rsvp`, { answer: 'no' }), ['Réponse envoyée', a.title])}>Pas dispo</button>
+        </>)}
+      </span>
+    </li>
+  );
+}
+
+/* my mood, for everyone or for one person ("content avec Lynoush, triste avec Oujdi") */
+function MoodFor({ c, target, busyAct, onDone }) {
+  const cur = target ? c.mine?.[target.id] : c.mine?.['*'];
+  const [mood, setMood] = useState(cur?.mood || null);
+  const [note, setNote] = useState(cur?.note || '');
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="pp-form" onSubmit={async e => {
+      e.preventDefault(); setBusy(true);
+      const r = await busyAct(() => api('POST', '/mood', { mood, note: note.trim(), ...(target ? { target: target.id } : {}) }), ['Humeur partagée', target ? `Pour ${target.name}` : 'Pour tout le monde']);
+      setBusy(false); if (r) onDone();
+    }}>
+      <p className="state">{target ? `Comment tu te sens avec ${target.name} aujourd'hui ?` : 'Comment tu te sens aujourd\'hui ? (pour tout le monde)'}</p>
+      <div className="moods" role="radiogroup" aria-label="Humeur">
+        {Object.entries(MOODS).map(([k, m]) => (
+          <button type="button" key={k} role="radio" aria-checked={mood === k} className={`mood${mood === k ? ' on' : ''}`} onClick={() => setMood(k)}><span aria-hidden="true">{m.emoji}</span>{m.label}</button>
+        ))}
+      </div>
+      {mood === 'other' && <input className="in" maxLength={80} autoFocus placeholder="Dis ce que tu ressens…" value={note} onChange={e => setNote(e.target.value)} aria-label="Mon humeur, en mots" />}
+      <p className="muted small">Si {target ? target.name : 'l\'un de tes proches'} ressent la même chose, c'est un MATCH ✨</p>
+      <div className="row"><button className="btn" type="submit" disabled={busy || !mood || (mood === 'other' && !note.trim())}>Partager</button></div>
+    </form>
+  );
+}
+
+const ACT_IDEAS = [['Café', '☕'], ['Resto', '🍽️'], ['Ciné', '🎬'], ['Balade', '🚶'], ['Sport', '🏃'], ['Soirée', '🎉'], ['Plage', '🏖️'], ['Jeux', '🎮']];
+const toLocal = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
+/* an activity for one person or for a whole circle */
+function ActivityForm({ c, target, preset, busyAct, onDone }) {
+  const options = [
+    ...(c.partner ? [{ kind: 'user', id: c.partner.id, name: `${c.partner.name} 💞` }] : []),
+    ...c.friends.map(f => ({ kind: 'user', id: f.id, name: f.name })),
+    ...c.circles.map(g => ({ kind: 'circle', id: g.id, name: `${g.emoji || '👥'} ${g.name} (cercle)` })),
+  ];
+  const [to, setTo] = useState(target ? `${target.kind}:${target.id}` : options[0] ? `${options[0].kind}:${options[0].id}` : '');
+  const [title, setTitle] = useState(preset?.title || '');
+  const [emoji, setEmoji] = useState(preset?.emoji || '🎉');
+  const [at, setAt] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!options.length) return <p className="muted">Ajoute d'abord des proches pour leur proposer une activité.</p>;
+  return (
+    <form className="pp-form" onSubmit={async e => {
+      e.preventDefault(); setBusy(true);
+      const [kind, id] = to.split(/:(.+)/);
+      const r = await busyAct(() => api('POST', '/activities', { to: { kind, id }, title: title.trim(), emoji, note: note.trim(), ...(at ? { at: new Date(at).toISOString() } : {}), ...(preset?.matchId ? { matchId: preset.matchId } : {}) }),
+        ['Activité proposée 🎉', title.trim()]);
+      setBusy(false); if (r) onDone();
+    }}>
+      <label className="f" htmlFor="act-to">À qui ?</label>
+      <select id="act-to" className="in" value={to} onChange={e => setTo(e.target.value)}>
+        {options.map(o => <option key={`${o.kind}:${o.id}`} value={`${o.kind}:${o.id}`}>{o.name}</option>)}
+      </select>
+      <div className="opicks" aria-label="Idées">
+        {ACT_IDEAS.map(([t, e]) => <button type="button" key={t} className={`chip${title === t ? ' on' : ''}`} onClick={() => { setTitle(t); setEmoji(e); }}>{e} {t}</button>)}
+      </div>
+      <input className="in" maxLength={80} required placeholder="Quoi ? (ex. : Pizza chez moi)" value={title} onChange={e => setTitle(e.target.value)} aria-label="Activité" />
+      <label className="f" htmlFor="act-at">Quand ? (facultatif)</label>
+      <input id="act-at" className="in" type="datetime-local" min={toLocal(new Date())} value={at} onChange={e => setAt(e.target.value)} />
+      <input className="in" maxLength={140} placeholder="Un petit mot (facultatif)" value={note} onChange={e => setNote(e.target.value)} aria-label="Petit mot" style={{ marginTop: 8 }} />
+      <div className="row"><button className="btn" type="submit" disabled={busy || !title.trim() || !to}>Proposer</button></div>
+    </form>
+  );
+}
+
+function NewCircle({ c, busyAct, onDone }) {
+  const people = [...(c.partner ? [c.partner] : []), ...c.friends];
+  const [name, setName] = useState('');
+  const [emoji, setEmoji] = useState('🌴');
+  const [pick, setPick] = useState([]);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="pp-form" onSubmit={async e => {
+      e.preventDefault(); setBusy(true);
+      const r = await busyAct(() => api('POST', '/circles', { name: name.trim(), emoji, members: pick }), ['Cercle créé 👥', name.trim()]);
+      setBusy(false); if (r) { onDone(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv: r.conv } })); }
+    }}>
+      <div className="inline">
+        <select className="in narrow" value={emoji} onChange={e => setEmoji(e.target.value)} aria-label="Emoji du cercle">
+          {['🌴', '🎉', '⚽', '🍻', '🏖️', '🎮', '👨‍👩‍👧', '💼', '🎓', '❤️'].map(x => <option key={x}>{x}</option>)}
+        </select>
+        <input className="in" maxLength={40} required placeholder="Nom du cercle (ex. : Les potes)" value={name} onChange={e => setName(e.target.value)} aria-label="Nom du cercle" />
+      </div>
+      <p className="state">Qui en fait partie ?</p>
+      <ul className="pick">
+        {people.map(p => (
+          <li key={p.id}><label>
+            <input type="checkbox" checked={pick.includes(p.id)} onChange={e => setPick(l => (e.target.checked ? [...l, p.id] : l.filter(x => x !== p.id)))} />
+            <Avatar user={p} size={32} rel={p.relation === 'couple' ? 'couple' : 'friend'} /> {p.name}
+          </label></li>
+        ))}
+      </ul>
+      <div className="row"><button className="btn" type="submit" disabled={busy || !name.trim() || !pick.length}>Créer le cercle</button></div>
+    </form>
+  );
+}
+
+/* my invitation link: share it, copy it; or add someone with their code */
+function Invite({ me, busyAct }) {
+  const [code, setCode] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [other, setOther] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => { api('GET', '/invite').then(d => setCode(d.code)).catch(e => setErr(e.message)); }, []);
+  const url = code ? `${location.origin}/i/${code}` : '';
+  const text = `${me.name} t'invite sur Loove 💌 Rejoins mon cercle : ${url}`;
+  return (
+    <div className="pp-form invite">
+      <p className="state">Envoie ce lien : en l'ouvrant, la personne crée son compte et rejoint ton cercle d'amis.</p>
+      <div className="linkbox" data-testid="invite-link">{url || '…'}</div>
+      <div className="row">
+        <button className="btn" disabled={!code} onClick={async () => {
+          try { if (navigator.share) await navigator.share({ title: 'Loove', text, url }); else { await navigator.clipboard.writeText(text); setCopied(true); } } catch { /* cancelled */ }
+        }}>Partager le lien</button>
+        <button className="btn ghost" disabled={!code} onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setErr('Copie impossible : sélectionne le lien'); } }}>{copied ? 'Copié ✓' : 'Copier'}</button>
+      </div>
+      <p className="muted small">Ton code : <b className="mono">{code || '…'}</b> · <button className="link" onClick={() => busyAct(() => api('POST', '/invite/reset'), ['Nouveau lien créé', 'L\'ancien ne marche plus']).then(() => api('GET', '/invite').then(d => setCode(d.code)))}>Changer de lien</button></p>
+      <form onSubmit={async e => { e.preventDefault(); setErr(''); const r = await busyAct(() => api('POST', '/friends', { code: other.trim() }), ['Vous êtes amis 🎉', 'Retrouve-le ou la dans Mes proches']); if (r) setOther(''); }}>
+        <label className="f" htmlFor="addcode">On t'a donné un code ?</label>
+        <div className="inline">
+          <input id="addcode" className="in mono" autoCapitalize="characters" autoComplete="off" maxLength={12} placeholder="CODE" value={other} onChange={e => setOther(e.target.value.toUpperCase())} />
+          <button className="btn" type="submit" disabled={other.trim().length < 6}>Ajouter</button>
+        </div>
+      </form>
+      {err && <p className="err small" role="alert">{err}</p>}
+    </div>
+  );
+}
+
+/* ---------- MATCH: same mood today → full-screen animation (hearts for the couple, high five for friends) ---------- */
+export function MatchOverlay({ state, reload, toast }) {
+  const c = useCircle(state);
+  const [seen, setSeen] = useState(() => new Set(store.json('loove_matches_seen', [])));
+  const [busy, setBusy] = useState(false);
+  const m = (c.matches || []).find(x => !seen.has(x.id));
+  useEffect(() => { if (m) fanfare(); }, [m?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!m || store.get('loove_test_nomatch') === '1') return null;
+  const other = c.byId[m.with] || { name: c.names[m.with] || '?' };
+  const done = () => { const s = new Set(seen).add(m.id); store.set('loove_matches_seen', JSON.stringify([...s].slice(-100))); setSeen(s); };
+  const couple = m.relation === 'couple';
+  const conv = c.convs.find(v => v.kind !== 'circle' && v.with[0] === m.with);
+  return (
+    <div className={`matchfx ${couple ? 'couple' : 'friend'}`} role="dialog" aria-modal="true" aria-labelledby="match-t" data-testid="match">
+      <div className="mf-particles" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ '--i': i }}>{couple ? ['💗', '💖', '❤️'][i % 3] : ['🎉', '✨', '🎊'][i % 3]}</i>)}</div>
+      <div className="mf-faces">
+        <span className="mf-l"><Avatar user={state.me} size={96} /></span>
+        <span className="mf-mid" aria-hidden="true">{couple ? '💘' : '🙌'}</span>
+        <span className="mf-r"><Avatar user={other} size={96} /></span>
+      </div>
+      <h2 id="match-t" className="mf-title">{m.title}</h2>
+      <p className="mf-body">{m.body}</p>
+      <p className="mf-sub">{couple ? 'Une idée rien que pour vous deux :' : 'Une idée à faire ensemble :'}</p>
+      <ul className="mf-ideas">
+        {m.ideas.slice(0, 2).map(i => (
+          <li key={i.title}>
+            <span aria-hidden="true">{i.emoji}</span>
+            <span className="pp-tx"><b>{i.title}</b><small>{i.description}</small></span>
+            <button className="btn sm" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { await api('POST', '/activities', { to: { kind: 'user', id: m.with }, title: i.title, emoji: i.emoji, matchId: m.id }); await reload(); toast('Activité proposée 🎉', `${other.name} va répondre`); done(); } catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(false); }
+            }}>Proposer</button>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        {conv && <button className="btn ghost" onClick={() => { done(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv: conv.id } })); }}>Lui écrire 💬</button>}
+        <button className="btn ghost" onClick={done}>Plus tard</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- someone opened an invitation link: become friends after a yes ---------- */
+export function InviteAccept({ state, reload, toast }) {
+  const [inv, setInv] = useState(null);
+  useEffect(() => {
+    const code = store.get('loove_invite');
+    if (!code) return;
+    api('GET', `/invite/${code}`).then(d => {
+      if (d.name === state.me.name && (state.circle?.friends || []).every(f => f.name !== d.name)) { /* could be me: the server says so on accept */ }
+      setInv({ code, name: d.name });
+    }).catch(() => store.set('loove_invite', null));
+  }, [state.me.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!inv) return null;
+  const clear = () => { store.set('loove_invite', null); setInv(null); };
+  return (
+    <div className="confirm" role="alertdialog" aria-modal="true" aria-labelledby="inv-t">
+      <div className="confirm-box invite-box">
+        <h2 id="inv-t">{inv.name} t'invite 💌</h2>
+        <p>Ajouter {inv.name} à tes proches sur Loove ? Vous pourrez discuter, partager vos humeurs et vous proposer des activités.</p>
+        <div className="row">
+          <button className="btn ghost" onClick={clear}>Non merci</button>
+          <button className="btn" onClick={async () => {
+            try { const r = await api('POST', '/friends', { code: inv.code }); await reload(); toast(r.already ? `${r.name} est déjà dans tes proches` : `${r.name} et toi êtes amis 🎉`, 'Retrouve-le ou la dans Mes proches'); } catch (e) { toast(e.message, '', 'bad'); }
+            clear();
+          }}>Ajouter {inv.name}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- without a couple: the circle is the home ---------- */
+export function SoloHome({ state, reload, logout, toast, onCouple }) {
+  const c = useCircle(state);
+  return (
+    <main className="solo">
+      <header className="solo-h">
+        <span className="brand">LOOVE</span>
+        <button className="gear chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-chat'))}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
+          {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
+        </button>
+        <button className="link" onClick={logout}>Déconnexion</button>
+      </header>
+      <section className="solo-hero">
+        <h1>Salut {state.me.name} 👋</h1>
+        <p>Ton cercle : {c.friends.length} ami{c.friends.length > 1 ? 's' : ''}, {c.circles.length} cercle{c.circles.length > 1 ? 's' : ''}.</p>
+        <div className="row">
+          <button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } }))}>Inviter des proches 💌</button>
+          <button className="btn ghost" onClick={() => window.dispatchEvent(new CustomEvent('dm-people'))}>Mes proches</button>
+        </div>
+        <button className="link" onClick={onCouple}>💞 Former mon couple</button>
+      </section>
+      <PeopleDrawer state={state} reload={reload} toast={toast} onCouple={onCouple} />
+    </main>
+  );
+}

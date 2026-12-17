@@ -43,7 +43,7 @@ const ago = iso => {
  */
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
-  follow, mapStyle, tiles, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
+  follow, mapStyle, tiles, satellite = false, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
   showPlaces = true, place = null, onPlace,
 }) {
   const el = useRef(null);
@@ -144,7 +144,11 @@ export default function MapView({
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    const st = styleFor(tiles?.provider, mapStyle, tiles?.key);
+    const st0 = styleFor(tiles?.provider, mapStyle, tiles?.key);
+    // satellite: aerial photos, with the street names of the dark style on top
+    const st = satellite ? { ...st0, base: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', sub: null,
+      attrib: 'Imagerie © Esri, Maxar, Earthstar Geographics', invert: false, tint: 'transparent', blend: 'normal', bg: '#1b2a1b',
+      labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}' } : st0;
     for (const k of ['base', 'labels', 'tint']) { layers.current[k]?.remove(); layers.current[k] = null; }
     layers.current.base = L.tileLayer(st.base, {
       maxZoom: st.zoom, maxNativeZoom: 19, attribution: st.attrib, className: `tiles-base${st.invert ? ' tiles-invert' : ''}`,
@@ -158,7 +162,8 @@ export default function MapView({
     el.current.dataset.tiles = 'osm';
     el.current.dataset.engine = 'lite';
     el.current.dataset.ready = '1';
-  }, [mapStyle, tiles]);
+    el.current.dataset.sat = satellite ? '1' : '0';
+  }, [mapStyle, tiles, satellite]);
 
   /* mission markers */
   useEffect(() => {

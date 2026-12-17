@@ -93,11 +93,20 @@ export function useImage(id) {
 export const useAvatar = useImage;
 
 /** Round avatar: the person's photo, or their initial on their colour. */
-export function Avatar({ user, size = 36 }) {
+export function Avatar({ user, size = 36, rel }) {
   const url = useAvatar(user?.avatarId);
-  return (
-    <span className="avatar" style={{ width: size, height: size, borderColor: COLORS[user?.slot] || '#fff', fontSize: size * 0.45 }}>
+  const face = (
+    <span className="avatar" style={{ width: size, height: size, borderColor: rel ? 'transparent' : COLORS[user?.slot] || '#fff', fontSize: size * 0.45 }}>
       {url ? <img src={url} alt="" /> : initial(user?.name)}
+    </span>
+  );
+  if (!rel) return face;
+  // the frame tells the relation: a heart for the couple, a star for friends, dots for people met in a circle
+  const label = { couple: 'Couple', friend: 'Ami·e', circle: 'Dans un cercle' }[rel];
+  return (
+    <span className={`aframe ${rel}`} style={{ '--s': `${size}px` }} title={label}>
+      {face}
+      <span className="abadge" aria-hidden="true">{rel === 'couple' ? '♥' : rel === 'friend' ? '★' : '●●'}</span>
     </span>
   );
 }

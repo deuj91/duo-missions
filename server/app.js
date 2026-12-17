@@ -6,7 +6,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
 import { challengeFor, dayKey } from '../shared/challenges.js';
-import { MOODS, heartMissions } from '../shared/moods.js';
+import { MOODS, heartMissions, moodKey } from '../shared/moods.js';
+import { matchIdeas, matchText } from '../shared/matches.js';
 import { kindOf, alertFor, KINDS, au } from '../shared/placeAlerts.js';
 import { OFFER_TTL_MIN, offerEmoji, plainWhat } from '../shared/offers.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
@@ -122,7 +123,7 @@ const mapOffer = o => {
     place: o.place_name ? { name: o.place_name, type: o.place_type || null, lat: o.lat, lng: o.lng, menu: o.menu ? cleanMenu(JSON.parse(o.menu)) : null } : null,
     status: stale ? 'expired' : o.status, createdAt: iso(o.created_at), decidedAt: iso(o.decided_at), boughtAt: iso(o.bought_at) };
 };
-const mapMsg = m => ({ id: m.id, from: m.from_user, body: m.body, at: iso(m.created_at), readAt: iso(m.read_at) });
+const mapMsg = m => ({ id: m.id, conv: m.conv || (m.couple_id ? `couple:${m.couple_id}` : null), from: m.from_user, body: m.body, at: iso(m.created_at), readAt: iso(m.read_at) });
 // "now" as a wall clock in a time zone, as a Date whose local fields are those of that zone (for day keys)
 function localNow(tz, now = new Date()) {
   try {
@@ -168,9 +169,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org", // the simple fallback map
+      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org https://server.arcgisonline.com", // the simple fallback map, satellite
       "media-src 'self' blob:",
-      "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org",
+      "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org https://server.arcgisonline.com",
+      "frame-src https://www.google.com", // Street View (Google's own viewer)
       "manifest-src 'self'",
       "worker-src 'self' blob:",
       "child-src 'self' blob:",
@@ -194,12 +196,25 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // lock-screen notification for the partner of whoever acted
     if (push && alert && event.by) {
       db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [coupleId, event.by])
-        .then(rows => Promise.all(rows.map(r => push.sendTo(r.id, { ...alert, kind: event.kind, id: event.kind === 'wallet' ? null : event.id || null, ...(event.place ? { place: event.place } : {}) }))))
+        .then(rows => Promise.all(rows.map(r => push.sendTo(r.id, { ...alert, kind: event.kind, id: event.kind === 'wallet' ? null : event.id || null, ...(event.place ? { place: event.place } : {}), ...(event.conv ? { conv: event.conv } : {}) }))))
         .catch(e => logger.warn?.(`push: ${e.message}`));
     }
   };
   const money = n => `${Number(n)} pt${Math.abs(Number(n)) > 1 ? 's' : ''}`;
-  const userRoom = new Map(); // userId -> Set<res> (for pairing before a couple exists)
+  const userRoom = new Map(); // 'u:'+userId -> Set<res>: every open app of a person (friends, circles, pairing)
+  // live event to some people (friends, a circle), and a lock-screen notification to all of them but the author
+  const notifyUsers = (ids, event, alert) => {
+    const msg = `event: sync\ndata: ${JSON.stringify(event)}\n\n`;
+    for (const id of new Set(ids)) for (const res of userRoom.get(`u:${id}`) || []) res.write(msg);
+    if (push && alert) {
+      Promise.all([...new Set(ids)].filter(id => id !== event.by).map(id => push.sendTo(id, { ...alert, kind: event.kind, id: event.id || null, ...(event.conv ? { conv: event.conv } : {}) })))
+        .catch(e => logger.warn?.(`push: ${e.message}`));
+    }
+  };
+  // people linked to someone outside the couple: friends, and everyone in their circles
+  const relatedIds = async uid => (await db.query(
+    `SELECT CASE WHEN user_a=$1 THEN user_b ELSE user_a END AS id FROM friendships WHERE user_a=$1 OR user_b=$1
+     UNION SELECT cm2.user_id FROM circle_members cm JOIN circle_members cm2 ON cm2.circle_id=cm.circle_id WHERE cm.user_id=$1 AND cm2.user_id<>$1`, [uid])).map(r => r.id);
 
   /* ---------- presence: "en ligne" while the app is open and in front, else "vu il y a x min" ---------- */
   const presence = new Map(); // userId -> Map<connId, { active }>
@@ -214,7 +229,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (now === was) return;
     seen.set(user.id, Date.now());
     await db.query('UPDATE users SET seen_at=now() WHERE id=$1', [user.id]).catch(() => {});
-    if (user.couple_id) notify(user.couple_id, { kind: 'presence', by: user.id, online: now, seenAt: new Date().toISOString() });
+    const ev = { kind: 'presence', by: user.id, online: now, seenAt: new Date().toISOString() };
+    if (user.couple_id) notify(user.couple_id, ev);
+    notifyUsers(await relatedIds(user.id).catch(() => []), ev);
   };
 
   /* ---------- auth ---------- */
@@ -225,7 +242,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub;
     try { ({ sub } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     req.user = u;
     next();
@@ -248,7 +265,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (exists) fail(409, 'Un compte existe déjà avec cet email');
     const u = { id: crypto.randomUUID(), email, name };
     try {
-      await db.query('INSERT INTO users(id,email,name,pass_hash) VALUES($1,$2,$3,$4)', [u.id, email, name, await hashPassword(b.password)]);
+      await db.query('INSERT INTO users(id,email,name,pass_hash,share_loc) VALUES($1,$2,$3,$4,true)', [u.id, email, name, await hashPassword(b.password)]);
     } catch (e) {
       if (e.code === '23505') fail(409, 'Un compte existe déjà avec cet email');
       throw e;
@@ -270,7 +287,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
-    if (!user.couple_id) return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], offers: [], chat: { unread: 0 }, challenge: null };
+    if (!user.couple_id) {
+      const circle = await circleFor(user, null);
+      return { me, couple: null, partner: null, missions: [], rewards: [], purchases: [], balances: {}, wallet: { pots: {}, incoming: {}, tx: [] }, dates: [], offers: [], circle, chat: { unread: circle.unread }, challenge: null };
+    }
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target FROM couples WHERE id=$1', [cid]),
@@ -286,7 +306,6 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       db.query(`SELECT DISTINCT ON (user_id) * FROM moods WHERE couple_id=$1 ORDER BY user_id, day DESC`, [cid]),
       db.query(`SELECT * FROM offers WHERE couple_id=$1 AND created_at > now() - interval '24 hours' ORDER BY created_at DESC LIMIT 30`, [cid]),
     ]);
-    const [unread] = await db.query(`SELECT COUNT(*) AS n FROM messages WHERE couple_id=$1 AND from_user<>$2 AND read_at IS NULL`, [cid, user.id]);
     const byMission = {};
     for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
     const pub = m => (m ? {
@@ -296,6 +315,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
     } : null);
     const partner = pub(members.find(m => m.id !== user.id));
+    const circle = await circleFor(user, partner);
     const meRow = members.find(m => m.id === user.id);
     me.avatarId = meRow?.avatar_id || null;
     const balances = {};
@@ -312,7 +332,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       missions: missions.map(m => ({ ...mapMission(m), reactions: byMission[m.id] || [] })),
       dates: dates.map(mapDate),
       offers: offers.map(mapOffer),
-      chat: { unread: Number(unread.n) },
+      circle, chat: { unread: circle.unread },
       moods: Object.fromEntries(moods.map(m => [m.user_id, { mood: m.mood, note: m.note, day: m.day, missionId: m.mission_id || null, at: iso(m.created_at) }])),
       challenge: challengeFor(cid, dayKey(localNow(user.tz))), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
       wallet: { pots, incoming, tx: txs.map(mapTx) },
@@ -648,28 +668,207 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ ok: true });
   });
 
-  /* ---------- chat ---------- */
+  /* ---------- chat: one conversation per couple, per pair of friends, per circle ---------- */
   const chatLimit = limiter({ windowMs: 60_000, max: 40 }); // 40 messages a minute, more is a runaway
-  app.get('/api/messages', auth, needCouple, async (req, res) => {
+  const dmId = (a, b) => `dm:${[a, b].sort().join(':')}`;
+  const areFriends = async (a, b) => (await db.query('SELECT 1 FROM friendships WHERE user_a=$1 AND user_b=$2', [a < b ? a : b, a < b ? b : a])).length > 0;
+  // who is in a conversation, if this person may use it
+  async function convOf(user, raw) {
+    const conv = String(raw || (user.couple_id ? `couple:${user.couple_id}` : ''));
+    let m;
+    if ((m = /^couple:([\w-]{1,64})$/.exec(conv))) {
+      if (m[1] !== user.couple_id) fail(404, 'Discussion introuvable');
+      const ids = (await db.query('SELECT id FROM users WHERE couple_id=$1', [m[1]])).map(r => r.id);
+      if (ids.length < 2) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+      return { conv, kind: 'couple', ids, coupleId: m[1] };
+    }
+    if ((m = /^dm:([\w-]{1,64}):([\w-]{1,64})$/.exec(conv))) {
+      if (m[1] >= m[2] || (user.id !== m[1] && user.id !== m[2]) || !(await areFriends(m[1], m[2]))) fail(404, 'Discussion introuvable');
+      return { conv, kind: 'dm', ids: [m[1], m[2]] };
+    }
+    if ((m = /^circle:([\w-]{1,64})$/.exec(conv))) {
+      const rows = await db.query('SELECT cm.user_id, c.name FROM circle_members cm JOIN circles c ON c.id=cm.circle_id WHERE cm.circle_id=$1', [m[1]]);
+      if (!rows.some(r => r.user_id === user.id)) fail(404, 'Discussion introuvable');
+      return { conv, kind: 'circle', ids: rows.map(r => r.user_id), circleId: m[1], name: rows[0].name };
+    }
+    fail(404, 'Discussion introuvable');
+  }
+  app.get('/api/messages', auth, async (req, res) => {
+    const c = await convOf(req.user, req.query.conv);
     const before = req.query.before ? Date.parse(req.query.before) : NaN;
-    const rows = await db.query(`SELECT * FROM messages WHERE couple_id=$1 ${Number.isFinite(before) ? 'AND created_at < $2' : ''} ORDER BY created_at DESC, id DESC LIMIT 50`,
-      Number.isFinite(before) ? [req.user.couple_id, new Date(before).toISOString()] : [req.user.couple_id]);
+    const rows = await db.query(`SELECT * FROM messages WHERE conv=$1 ${Number.isFinite(before) ? 'AND created_at < $2' : ''} ORDER BY created_at DESC, id DESC LIMIT 50`,
+      Number.isFinite(before) ? [c.conv, new Date(before).toISOString()] : [c.conv]);
     res.json({ messages: rows.reverse().map(mapMsg), more: rows.length === 50 });
   });
-  app.post('/api/messages', auth, needCouple, chatLimit, async (req, res) => {
+  app.post('/api/messages', auth, chatLimit, async (req, res) => {
+    const c = await convOf(req.user, req.body?.conv);
     const body = text(req.body?.body, 'Message', 1, 1000);
-    const [m] = await db.query('INSERT INTO messages(id,couple_id,from_user,body) VALUES($1,$2,$3,$4) RETURNING *', [crypto.randomUUID(), req.user.couple_id, req.user.id, body]);
+    const [m] = await db.query('INSERT INTO messages(id,couple_id,conv,from_user,body) VALUES($1,$2,$3,$4,$5) RETURNING *', [crypto.randomUUID(), c.coupleId || null, c.conv, req.user.id, body]);
     const msg = mapMsg(m);
-    notify(req.user.couple_id, { kind: 'message', id: m.id, by: req.user.id, message: msg },
-      { title: `${req.user.name} 💬`, body: body.length > 140 ? `${body.slice(0, 137)}…` : body });
+    const short = body.length > 140 ? `${body.slice(0, 137)}…` : body;
+    const ev = { kind: 'message', id: m.id, by: req.user.id, conv: c.conv, message: msg };
+    if (c.kind === 'couple') notify(c.coupleId, ev, { title: `${req.user.name} 💬`, body: short });
+    else notifyUsers(c.ids, ev, { title: c.kind === 'circle' ? `${c.name} · ${req.user.name}` : `${req.user.name} 💬`, body: short });
     res.status(201).json(msg);
   });
-  // "vu": everything the other sent until now is read
-  app.post('/api/messages/read', auth, needCouple, async (req, res) => {
-    const rows = await db.query(`UPDATE messages SET read_at=now() WHERE couple_id=$1 AND from_user<>$2 AND read_at IS NULL RETURNING id`, [req.user.couple_id, req.user.id]);
-    if (rows.length) notify(req.user.couple_id, { kind: 'message_read', by: req.user.id, at: new Date().toISOString() });
-    res.json({ read: rows.length });
+  // "vu": everything the others sent until now is read
+  app.post('/api/messages/read', auth, async (req, res) => {
+    const c = await convOf(req.user, req.body?.conv);
+    let n = 0;
+    if (c.kind === 'circle') n = (await db.query('UPDATE circle_members SET last_read_at=now() WHERE circle_id=$1 AND user_id=$2 RETURNING 1', [c.circleId, req.user.id])).length;
+    else n = (await db.query(`UPDATE messages SET read_at=now() WHERE conv=$1 AND from_user<>$2 AND read_at IS NULL RETURNING id`, [c.conv, req.user.id])).length;
+    const ev = { kind: 'message_read', by: req.user.id, conv: c.conv, at: new Date().toISOString() };
+    if (n && c.kind === 'couple') notify(c.coupleId, ev);
+    else if (n) notifyUsers(c.ids, ev);
+    res.json({ read: n });
   });
+
+  /* ---------- friends: an invitation link, then a circle of friends ---------- */
+  const inviteLimit = limiter({ windowMs: 60_000, max: 30 });
+  const newInviteCode = () => Array.from(crypto.randomBytes(8), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+  async function inviteCode(user, reset = false) {
+    if (user.invite_code && !reset) return user.invite_code;
+    for (let i = 0; i < 5; i++) {
+      const code = newInviteCode();
+      const ok = await db.query('UPDATE users SET invite_code=$1 WHERE id=$2 AND NOT EXISTS (SELECT 1 FROM users WHERE invite_code=$1) RETURNING id', [code, user.id]);
+      if (ok.length) { user.invite_code = code; return code; }
+    }
+    fail(500, 'Réessaie dans un instant');
+  }
+  app.get('/api/invite', auth, async (req, res) => res.json({ code: await inviteCode(req.user) }));
+  app.post('/api/invite/reset', auth, async (req, res) => res.json({ code: await inviteCode(req.user, true) }));
+  // public: who invites (first name only), for the welcome screen of someone without an account
+  app.get('/api/invite/:code', inviteLimit, async (req, res) => {
+    const code = String(req.params.code || '').toUpperCase();
+    const [u] = /^[A-Z0-9]{6,12}$/.test(code) ? await db.query('SELECT name FROM users WHERE invite_code=$1', [code]) : [];
+    if (!u) fail(404, 'Lien d\'invitation invalide ou remplacé');
+    res.json({ name: u.name });
+  });
+  app.post('/api/friends', auth, inviteLimit, async (req, res) => {
+    const code = String(req.body?.code || '').trim().toUpperCase();
+    const [u] = /^[A-Z0-9]{6,12}$/.test(code) ? await db.query('SELECT id, name, couple_id FROM users WHERE invite_code=$1', [code]) : [];
+    if (!u) fail(404, 'Lien d\'invitation invalide ou remplacé');
+    if (u.id === req.user.id) fail(400, 'C\'est ton propre lien 😄');
+    if (req.user.couple_id && u.couple_id === req.user.couple_id) fail(409, `${u.name} est déjà ton couple 💞`);
+    const [a, b] = [req.user.id, u.id].sort();
+    const added = await db.query('INSERT INTO friendships(user_a,user_b) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [a, b]);
+    if (added.length) {
+      notifyUsers([u.id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a rejoint ton cercle 🎉`, body: 'Vous êtes amis sur Loove : écris-lui !' });
+    }
+    res.status(added.length ? 201 : 200).json({ id: u.id, name: u.name, already: !added.length });
+  });
+  app.delete('/api/friends/:id', auth, async (req, res) => {
+    const [a, b] = [req.user.id, String(req.params.id)].sort();
+    const n = await db.query('DELETE FROM friendships WHERE user_a=$1 AND user_b=$2 RETURNING 1', [a, b]);
+    if (!n.length) fail(404, 'Ami introuvable');
+    notifyUsers([req.params.id, req.user.id], { kind: 'friend', by: req.user.id });
+    res.json({ ok: true });
+  });
+
+  /* ---------- circles: a group of friends, with its own chat ---------- */
+  const EMOJI = /^\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*$/u;
+  // people someone may bring into a circle: their friends and their partner
+  const reachable = async user => new Set([
+    ...(await db.query('SELECT CASE WHEN user_a=$1 THEN user_b ELSE user_a END AS id FROM friendships WHERE user_a=$1 OR user_b=$1', [user.id])).map(r => r.id),
+    ...(user.couple_id ? (await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id])).map(r => r.id) : []),
+  ]);
+  const circleIds = async id => (await db.query('SELECT user_id FROM circle_members WHERE circle_id=$1', [id])).map(r => r.user_id);
+  app.post('/api/circles', auth, async (req, res) => {
+    const name = text(req.body?.name, 'Nom du cercle', 1, 40);
+    const emoji = req.body?.emoji ? String(req.body.emoji) : null;
+    if (emoji && (emoji.length > 16 || !EMOJI.test(emoji))) fail(400, 'Emoji invalide');
+    const ids = Array.isArray(req.body?.members) ? [...new Set(req.body.members.map(String))] : [];
+    if (!ids.length) fail(400, 'Choisis au moins une personne');
+    if (ids.length > 29) fail(400, '30 personnes maximum dans un cercle');
+    const ok = await reachable(req.user);
+    if (ids.some(id => !ok.has(id))) fail(403, 'Tu ne peux ajouter que tes amis ou ton couple');
+    const [{ n }] = await db.query('SELECT COUNT(*) AS n FROM circle_members WHERE user_id=$1', [req.user.id]);
+    if (Number(n) >= 20) fail(409, 'Tu es déjà dans 20 cercles');
+    const id = crypto.randomUUID();
+    await db.tx(async q => {
+      await q('INSERT INTO circles(id,name,emoji,created_by) VALUES($1,$2,$3,$4)', [id, name, emoji, req.user.id]);
+      for (const uid of [req.user.id, ...ids]) await q('INSERT INTO circle_members(circle_id,user_id,last_read_at) VALUES($1,$2,$3)', [id, uid, uid === req.user.id ? new Date().toISOString() : null]);
+    });
+    notifyUsers([req.user.id, ...ids], { kind: 'circle', id, by: req.user.id }, { title: `${req.user.name} t'a ajouté·e à « ${name} » ${emoji || '👥'}`, body: 'Un nouveau cercle, avec sa discussion' });
+    res.status(201).json({ id, conv: `circle:${id}` });
+  });
+  app.post('/api/circles/:id/members', auth, async (req, res) => {
+    const members = await circleIds(req.params.id);
+    if (!members.includes(req.user.id)) fail(404, 'Cercle introuvable');
+    const ids = Array.isArray(req.body?.members) ? [...new Set(req.body.members.map(String))].filter(id => !members.includes(id)) : [];
+    if (!ids.length) fail(400, 'Personne de nouveau à ajouter');
+    if (members.length + ids.length > 30) fail(400, '30 personnes maximum dans un cercle');
+    const ok = await reachable(req.user);
+    if (ids.some(id => !ok.has(id))) fail(403, 'Tu ne peux ajouter que tes amis ou ton couple');
+    for (const uid of ids) await db.query('INSERT INTO circle_members(circle_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.params.id, uid]);
+    const [c] = await db.query('SELECT name, emoji FROM circles WHERE id=$1', [req.params.id]);
+    notifyUsers([...members, ...ids], { kind: 'circle', id: req.params.id, by: req.user.id }, null);
+    notifyUsers(ids, { kind: 'circle', id: req.params.id, by: req.user.id }, { title: `${req.user.name} t'a ajouté·e à « ${c.name} » ${c.emoji || '👥'}`, body: 'Viens dire bonjour !' });
+    res.json({ added: ids.length });
+  });
+  app.patch('/api/circles/:id', auth, async (req, res) => {
+    const members = await circleIds(req.params.id);
+    if (!members.includes(req.user.id)) fail(404, 'Cercle introuvable');
+    const name = text(req.body?.name, 'Nom du cercle', 1, 40);
+    const emoji = req.body?.emoji ? String(req.body.emoji) : null;
+    if (emoji && (emoji.length > 16 || !EMOJI.test(emoji))) fail(400, 'Emoji invalide');
+    await db.query('UPDATE circles SET name=$2, emoji=$3 WHERE id=$1', [req.params.id, name, emoji]);
+    notifyUsers(members, { kind: 'circle', id: req.params.id, by: req.user.id });
+    res.json({ ok: true });
+  });
+  app.post('/api/circles/:id/leave', auth, async (req, res) => {
+    const members = await circleIds(req.params.id);
+    if (!members.includes(req.user.id)) fail(404, 'Cercle introuvable');
+    await db.query('DELETE FROM circle_members WHERE circle_id=$1 AND user_id=$2', [req.params.id, req.user.id]);
+    if (members.length <= 1) await db.query('DELETE FROM circles WHERE id=$1', [req.params.id]);
+    notifyUsers(members, { kind: 'circle', id: req.params.id, by: req.user.id });
+    res.json({ ok: true });
+  });
+
+  // everything about the people around someone: partner, friends, circles, and every conversation with its unread count
+  async function circleFor(user, partner) {
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.seen_at, f.created_at AS since FROM friendships f
+      JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE (f.user_a=$1 OR f.user_b=$1) ORDER BY u.name`, [user.id]);
+    const circles = await db.query(`SELECT c.id, c.name, c.emoji, c.created_at, cm.joined_at, cm.last_read_at FROM circles c JOIN circle_members cm ON cm.circle_id=c.id AND cm.user_id=$1 ORDER BY c.created_at`, [user.id]);
+    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
+    const person = (u, relation) => ({ id: u.id, name: u.name, avatarId: u.avatar_id || null, relation, online: isOnline(u.id),
+      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null });
+    const friendIds = new Set(friends.map(f => f.id));
+    const rel = id => (partner && id === partner.id ? 'couple' : friendIds.has(id) ? 'friend' : 'circle');
+    const convs = [];
+    if (partner) convs.push({ id: `couple:${user.couple_id}`, kind: 'couple', title: partner.name, with: [partner.id] });
+    for (const f of friends) if (!partner || f.id !== partner.id) convs.push({ id: dmId(user.id, f.id), kind: 'dm', title: f.name, with: [f.id] });
+    for (const c of circles) convs.push({ id: `circle:${c.id}`, kind: 'circle', title: c.name, emoji: c.emoji || null, with: members.filter(m => m.circle_id === c.id && m.id !== user.id).map(m => m.id), since: iso(c.joined_at) });
+    const ids = convs.map(c => c.id);
+    if (ids.length) {
+      const last = await db.query(`SELECT DISTINCT ON (conv) conv, from_user, body, created_at FROM messages WHERE conv = ANY($1) ORDER BY conv, created_at DESC, id DESC`, [ids]);
+      const unread = await db.query(`SELECT conv, COUNT(*) AS n FROM messages WHERE conv = ANY($1) AND conv NOT LIKE 'circle:%' AND from_user<>$2 AND read_at IS NULL GROUP BY conv`, [ids, user.id]);
+      const unreadC = await db.query(`SELECT m.conv, COUNT(*) AS n FROM messages m JOIN circle_members cm ON m.conv = 'circle:' || cm.circle_id AND cm.user_id=$1
+        WHERE m.from_user<>$1 AND m.created_at > COALESCE(cm.last_read_at, cm.joined_at) GROUP BY m.conv`, [user.id]);
+      const L = new Map(last.map(r => [r.conv, { from: r.from_user, body: r.body.length > 90 ? `${r.body.slice(0, 89)}…` : r.body, at: iso(r.created_at) }]));
+      const U = new Map([...unread, ...unreadC].map(r => [r.conv, Number(r.n)]));
+      for (const c of convs) { c.last = L.get(c.id) || null; c.unread = U.get(c.id) || 0; }
+    }
+    const people = new Map();
+    for (const f of friends) if (!partner || f.id !== partner.id) people.set(f.id, person(f, 'friend'));
+    for (const m of members) if (m.id !== user.id && !people.has(m.id) && !(partner && m.id === partner.id)) people.set(m.id, person(m, rel(m.id)));
+    // how each of my people feels toward me today, and my moods per person
+    const day = dayKey(localNow(user.tz));
+    const feels = await db.query(`SELECT user_id, target, mood, note FROM feelings WHERE day=$1 AND (user_id=$2 OR target IN ($2, ''))`, [day, user.id]);
+    const toward = id => { const r = feels.find(f => f.user_id === id && f.target === user.id) || feels.find(f => f.user_id === id && f.target === ''); return r ? { mood: r.mood, note: r.note } : null; };
+    for (const p of people.values()) p.mood = toward(p.id);
+    const mine = Object.fromEntries(feels.filter(f => f.user_id === user.id).map(f => [f.target || '*', { mood: f.mood, note: f.note }]));
+    const names = Object.fromEntries([...friends, ...members].map(u => [u.id, u.name]).concat(partner ? [[partner.id, partner.name]] : []));
+    const matches = (await db.query(`SELECT * FROM mood_matches WHERE day=$1 AND (user_a=$2 OR user_b=$2) ORDER BY created_at`, [day, user.id])).map(m => mapMatch(m, user.id, names));
+    return {
+      day, mine, matches, activities: await activitiesFor(user), partnerMood: partner ? toward(partner.id) : null,
+      friends: friends.filter(f => !partner || f.id !== partner.id).map(f => ({ ...person(f, 'friend'), mood: toward(f.id) })),
+      people: Object.fromEntries(people),
+      circles: circles.map(c => ({ id: c.id, name: c.name, emoji: c.emoji || null, members: members.filter(m => m.circle_id === c.id).map(m => m.id) })),
+      convs,
+      unread: convs.reduce((n, c) => n + (c.unread || 0), 0),
+    };
+  }
 
   /* ---------- services: "je passe au café, je t'en prends un ?" → yes (with the order) or no ---------- */
   const pron = u => (u.gender === 'f' ? 'Elle' : u.gender === 'm' ? 'Il' : 'On');
@@ -1029,14 +1228,24 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- mood of the day → "mission du cœur" for the other ---------- */
-  app.post('/api/mood', auth, needCouple, async (req, res) => {
+  app.post('/api/mood', auth, async (req, res) => {
     const b = req.body || {};
     if (!Object.hasOwn(MOODS, b.mood)) fail(400, 'Humeur invalide');
     const note = optText(b.note, 'Humeur', 80);
     if (b.mood === 'other' && !note) fail(400, 'Écris ce que tu ressens');
     const day = dayKey(localNow(req.user.tz));
-    const partner = await partnerOf(db.query, req.user);
-    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const partner = req.user.couple_id ? await partnerOf(db.query, req.user) : null;
+    // for whom: everyone (''), or one person (my partner or a friend): "content avec Lynoush, triste avec Oujdi"
+    const target = b.target ? String(b.target) : '';
+    if (target && target !== partner?.id && !(await areFriends(req.user.id, target))) fail(403, 'Tu ne peux choisir ton humeur que pour tes proches');
+    await db.query(`INSERT INTO feelings(user_id,target,day,mood,note) VALUES($1,$2,$3,$4,$5)
+      ON CONFLICT (user_id,target,day) DO UPDATE SET mood=EXCLUDED.mood, note=EXCLUDED.note, created_at=now()`, [req.user.id, target, day, b.mood, note]);
+    const matches = await findMatches(req.user, partner, day);
+    if (target && target !== partner?.id) { // a mood for a friend: no couple mission, the friend sees it
+      notifyUsers([target, req.user.id], { kind: 'mood', by: req.user.id });
+      return res.json({ day, ideas: [], mission: null, matches });
+    }
+    if (!partner) { notifyUsers(await relatedIds(req.user.id), { kind: 'mood', by: req.user.id }); return res.json({ day, ideas: [], mission: null, matches }); }
     const ideas = heartMissions(b.mood, note, req.user.name);
     let mission = null;
     if (b.send) {
@@ -1067,8 +1276,106 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     notify(req.user.couple_id, { kind: mission ? 'mission_new' : 'mood', id: mission?.id || null, by: req.user.id },
       mission ? { title: `${req.user.name} : ${label}`, body: `Mission du cœur 💗 ${mission.title}` }
         : { title: `Humeur de ${req.user.name} aujourd'hui`, body: label });
-    res.json({ day, ideas, mission: mission ? mapMission(mission) : null });
+    if (!target) notifyUsers(await relatedIds(req.user.id), { kind: 'mood', by: req.user.id });
+    res.json({ day, ideas, mission: mission ? mapMission(mission) : null, matches });
   });
+
+  // what A feels toward B today: the mood chosen for B, else the one for everyone
+  const feelingOf = async (a, b, day) => (await db.query(`SELECT mood, note, target FROM feelings WHERE user_id=$1 AND day=$3 AND target IN ($2, '') ORDER BY (target=$2) DESC LIMIT 1`, [a, b, day]))[0] || null;
+  // same mood today between me and one of my people → a MATCH, once a day per pair
+  async function findMatches(user, partner, day) {
+    const friends = (await db.query('SELECT CASE WHEN user_a=$1 THEN user_b ELSE user_a END AS id, (SELECT name FROM users WHERE id = CASE WHEN user_a=$1 THEN user_b ELSE user_a END) AS name FROM friendships WHERE user_a=$1 OR user_b=$1', [user.id]));
+    const people = [...(partner ? [{ id: partner.id, name: partner.name, relation: 'couple' }] : []), ...friends.filter(f => f.id !== partner?.id).map(f => ({ ...f, relation: 'friend' }))];
+    const out = [];
+    for (const p of people) {
+      const [mine, theirs] = [await feelingOf(user.id, p.id, day), await feelingOf(p.id, user.id, day)];
+      if (!mine || !theirs) continue;
+      const k = moodKey(mine.mood, mine.note);
+      if (k === 'other' || k !== moodKey(theirs.mood, theirs.note)) continue;
+      const [a, b2] = [user.id, p.id].sort();
+      const [m] = await db.query(`INSERT INTO mood_matches(id,day,user_a,user_b,mood,relation) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (day,user_a,user_b) DO NOTHING RETURNING *`,
+        [crypto.randomUUID(), day, a, b2, k, p.relation]);
+      if (!m) continue;
+      out.push(m.id);
+      const tMe = matchText(k, p.relation, p.name), tThem = matchText(k, p.relation, user.name);
+      notifyUsers([user.id], { kind: 'match', id: m.id, by: p.id });
+      notifyUsers([p.id], { kind: 'match', id: m.id, by: user.id }, { title: tThem.title, body: tThem.body });
+      void tMe;
+    }
+    return out;
+  }
+  const mapMatch = (m, me, names) => {
+    const other = m.user_a === me ? m.user_b : m.user_a;
+    return { id: m.id, day: m.day, with: other, mood: m.mood, relation: m.relation, ...matchText(m.mood, m.relation, names[other] || ''),
+      ideas: matchIdeas(m.mood, m.relation), at: iso(m.created_at) };
+  };
+
+  /* ---------- activities: proposed to one person or to a whole circle ---------- */
+  async function activityPeople(a) {
+    if (a.target_kind === 'circle') return (await db.query('SELECT user_id FROM circle_members WHERE circle_id=$1', [a.target_id])).map(r => r.user_id);
+    return [a.by_user, a.target_id];
+  }
+  app.post('/api/activities', auth, async (req, res) => {
+    const b = req.body || {};
+    const title = text(b.title, 'Activité', 1, 80);
+    const emoji = b.emoji && /^\p{Extended_Pictographic}/u.test(String(b.emoji)) ? String(b.emoji).slice(0, 8) : null;
+    const note = optText(b.note, 'Petit mot', 140);
+    const kind = b.to?.kind, tid = String(b.to?.id || '');
+    let people, label;
+    if (kind === 'circle') {
+      const rows = await db.query('SELECT cm.user_id, c.name FROM circle_members cm JOIN circles c ON c.id=cm.circle_id WHERE cm.circle_id=$1', [tid]);
+      if (!rows.some(r => r.user_id === req.user.id)) fail(404, 'Cercle introuvable');
+      people = rows.map(r => r.user_id); label = rows[0].name;
+    } else if (kind === 'user') {
+      const partner = req.user.couple_id ? await partnerOf(db.query, req.user) : null;
+      if (tid !== partner?.id && !(await areFriends(req.user.id, tid))) fail(403, 'Tu ne peux proposer qu\'à tes proches');
+      people = [req.user.id, tid]; label = null;
+    } else fail(400, 'Choisis à qui proposer l\'activité');
+    let at = null;
+    if (b.at) { const t = Date.parse(b.at); if (!Number.isFinite(t) || t < Date.now() - 60_000 || t > Date.now() + 90 * 86400_000) fail(400, 'Heure invalide'); at = new Date(t).toISOString(); }
+    let place = null;
+    if (b.place) place = { name: text(b.place.name, 'Lieu', 1, 80), lat: coord(b.place.lat, 'Latitude', 90), lng: coord(b.place.lng, 'Longitude', 180) };
+    const [{ n }] = await db.query(`SELECT COUNT(*) AS n FROM activities WHERE by_user=$1 AND created_at > now() - interval '1 day'`, [req.user.id]);
+    if (Number(n) >= 20) fail(429, 'Déjà 20 activités proposées aujourd\'hui');
+    const matchId = b.matchId ? String(b.matchId).slice(0, 64) : null;
+    const [a] = await db.query(`INSERT INTO activities(id,by_user,target_kind,target_id,title,emoji,note,place_name,lat,lng,at,match_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [crypto.randomUUID(), req.user.id, kind, tid, title, emoji, note, place?.name || null, place?.lat ?? null, place?.lng ?? null, at, matchId]);
+    await db.query(`INSERT INTO activity_rsvps(activity_id,user_id,answer) VALUES($1,$2,'yes')`, [a.id, req.user.id]);
+    const when = at ? ` · ${new Date(at).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: req.user.tz || 'Europe/Nicosia' })}` : '';
+    notifyUsers(people, { kind: 'activity', id: a.id, by: req.user.id },
+      { title: label ? `${label} · ${req.user.name} propose ${emoji || '🎉'}` : `${req.user.name} te propose ${emoji || '🎉'}`, body: `${title}${place ? ` · ${place.name}` : ''}${when}` });
+    res.status(201).json({ id: a.id });
+  });
+  app.post('/api/activities/:id/rsvp', auth, async (req, res) => {
+    const answer = req.body?.answer;
+    if (answer !== 'yes' && answer !== 'no') fail(400, 'Réponse invalide');
+    const [a] = await db.query('SELECT * FROM activities WHERE id=$1', [req.params.id]);
+    const people = a ? await activityPeople(a) : [];
+    if (!a || !people.includes(req.user.id)) fail(404, 'Activité introuvable');
+    if (a.status !== 'open') fail(409, 'Cette activité a été annulée');
+    if (a.by_user === req.user.id) fail(409, 'C\'est toi qui proposes 😉');
+    await db.query(`INSERT INTO activity_rsvps(activity_id,user_id,answer) VALUES($1,$2,$3) ON CONFLICT (activity_id,user_id) DO UPDATE SET answer=EXCLUDED.answer, at=now()`, [a.id, req.user.id, answer]);
+    notifyUsers(people, { kind: 'activity', id: a.id, by: req.user.id }, null);
+    notifyUsers([a.by_user], { kind: 'activity', id: a.id, by: req.user.id },
+      { title: answer === 'yes' ? `${req.user.name} est partant·e ✓` : `${req.user.name} ne peut pas`, body: a.title });
+    res.json({ ok: true });
+  });
+  app.post('/api/activities/:id/cancel', auth, async (req, res) => {
+    const [a] = await db.query(`UPDATE activities SET status='cancelled' WHERE id=$1 AND by_user=$2 AND status='open' RETURNING *`, [req.params.id, req.user.id]);
+    if (!a) fail(404, 'Activité introuvable');
+    notifyUsers(await activityPeople(a), { kind: 'activity', id: a.id, by: req.user.id }, { title: `${req.user.name} a annulé`, body: a.title });
+    res.json({ ok: true });
+  });
+  async function activitiesFor(user) {
+    const rows = await db.query(`SELECT a.* FROM activities a WHERE (a.by_user=$1 OR (a.target_kind='user' AND a.target_id=$1)
+      OR (a.target_kind='circle' AND a.target_id IN (SELECT circle_id FROM circle_members WHERE user_id=$1)))
+      AND a.created_at > now() - interval '14 days' AND (a.at IS NULL OR a.at > now() - interval '6 hours') ORDER BY COALESCE(a.at, a.created_at) LIMIT 40`, [user.id]);
+    if (!rows.length) return [];
+    const rs = await db.query('SELECT * FROM activity_rsvps WHERE activity_id = ANY($1)', [rows.map(r => r.id)]);
+    return rows.map(a => ({ id: a.id, by: a.by_user, to: { kind: a.target_kind, id: a.target_id }, title: a.title, emoji: a.emoji || null, note: a.note,
+      place: a.place_name ? { name: a.place_name, lat: a.lat, lng: a.lng } : null, at: iso(a.at), status: a.status, matchId: a.match_id || null, createdAt: iso(a.created_at),
+      answers: Object.fromEntries(rs.filter(r => r.activity_id === a.id).map(r => [r.user_id, r.answer])) }));
+  }
 
   /* ---------- couple goal ---------- */
   app.patch('/api/couple', auth, needCouple, async (req, res) => {
@@ -1104,6 +1411,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       await db.query('UPDATE users SET avatar_id=$1 WHERE id=$2', [id, req.user.id]);
       if (old) await db.query('DELETE FROM images WHERE id=$1 AND owner=$2', [old, req.user.id]);
       if (req.user.couple_id) notify(req.user.couple_id, { kind: 'profile', by: req.user.id });
+      notifyUsers(await relatedIds(req.user.id), { kind: 'profile', by: req.user.id });
     }
     res.status(201).json({ id });
   });
@@ -1111,7 +1419,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.get('/api/images/:id', auth, async (req, res) => {
     const [img] = await db.query('SELECT owner, couple_id, mime, data FROM images WHERE id=$1', [req.params.id]);
     const allowed = img && (img.owner === req.user.id || (img.couple_id && img.couple_id === req.user.couple_id)
-      || (req.user.couple_id && (await db.query('SELECT 1 FROM users WHERE id=$1 AND couple_id=$2 AND avatar_id=$3', [img.owner, req.user.couple_id, req.params.id])).length));
+      || (req.user.couple_id && (await db.query('SELECT 1 FROM users WHERE id=$1 AND couple_id=$2 AND avatar_id=$3', [img.owner, req.user.couple_id, req.params.id])).length)
+      || ((await db.query('SELECT 1 FROM users WHERE id=$1 AND avatar_id=$2', [img.owner, req.params.id])).length && (await relatedIds(req.user.id)).includes(img.owner)));
     if (!allowed) fail(404, 'Photo introuvable');
     res.setHeader('Content-Type', img.mime);
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
@@ -1293,18 +1602,21 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       'X-Accel-Buffering': 'no',
     });
     res.write('retry: 3000\n\n');
-    const key = req.user.couple_id || `u:${req.user.id}`;
-    const map = req.user.couple_id ? rooms : userRoom;
-    if (!map.has(key)) map.set(key, new Set());
-    map.get(key).add(res);
+    const ukey = `u:${req.user.id}`;
+    if (!userRoom.has(ukey)) userRoom.set(ukey, new Set());
+    userRoom.get(ukey).add(res);
+    const key = req.user.couple_id;
+    if (key) { if (!rooms.has(key)) rooms.set(key, new Set()); rooms.get(key).add(res); }
     const connId = String(req.query.c || '').slice(0, 40) || crypto.randomUUID();
     setPresence(req.user, connId, req.query.hidden !== '1').catch(() => {});
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
     req.on('close', () => {
       setPresence(req.user, connId, null).catch(() => {});
       clearInterval(ping);
-      const set = map.get(key);
-      if (set) { set.delete(res); if (!set.size) map.delete(key); }
+      const us = userRoom.get(ukey);
+      if (us) { us.delete(res); if (!us.size) userRoom.delete(ukey); }
+      const set = key && rooms.get(key);
+      if (set) { set.delete(res); if (!set.size) rooms.delete(key); }
     });
   });
 
@@ -1313,7 +1625,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   try { build = JSON.parse(fs.readFileSync(path.join(staticDir || '', 'build.json'), 'utf8')).build; } catch { /* dev or tests */ }
   app.get('/api/config', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ map: { provider: 'openfreemap' }, build });
+    // the Street View key is a browser key (Maps Embed API only, limited to this site): it is meant to be public
+    res.json({ map: { provider: 'openfreemap' }, build, streetView: process.env.GOOGLE_EMBED_KEY ? { key: process.env.GOOGLE_EMBED_KEY } : null });
   });
 
   // errors that happen on a phone end up in the server logs (truncated, no personal data)

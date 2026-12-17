@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from './lib.js';
 
-export default function Pair({ state, reload, logout }) {
+export default function Pair({ state, reload, logout, onSolo }) {
   const [code, setCode] = useState(() => (new URLSearchParams(location.search).get('code') || '').toUpperCase().slice(0, 8));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,6 +45,7 @@ export default function Pair({ state, reload, logout }) {
           </form>
         </>)}
         {err && <p className="err" role="alert">{err}</p>}
+        {onSolo && <div className="row"><button className="btn ghost" onClick={onSolo}>Continuer sans couple : amis et cercles 👋</button></div>}
         <div className="row"><button className="link" onClick={logout}>Se déconnecter</button></div>
       </div>
     </main>

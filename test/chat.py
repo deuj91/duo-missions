@@ -76,6 +76,7 @@ async def main():
 
             step("Moi ouvre le chat : vide, avec l'état de Léa")
             await moi.get_by_role("button", name=re.compile("^Messages")).click()
+            await moi.get_by_role("dialog", name="Discussions").get_by_test_id("conv").filter(has_text="Léa (test)").click()
             dlg = moi.get_by_role("dialog", name="Messages avec Léa (test)")
             await expect(dlg).to_be_visible()
             await expect(dlg).to_contain_text("Pas encore de message")
@@ -94,6 +95,9 @@ async def main():
 
             step("Léa ouvre : les messages sont là, le badge disparaît, Moi voit « Vu »")
             await lea.get_by_role("button", name=re.compile("^Messages, 2 non lus")).click()
+            lh = lea.get_by_role("dialog", name="Discussions")
+            await expect(lh.get_by_test_id("conv").first.locator(".badge")).to_have_text("2")
+            await lh.get_by_test_id("conv").filter(has_text="Moi").click()
             dl = lea.get_by_role("dialog", name="Messages avec Moi")
             await expect(dl.get_by_test_id("msg-them")).to_have_count(2)
             await expect(dl.get_by_test_id("msg-them").first).to_contain_text("Tu rentres à quelle heure ? 😘")
@@ -115,9 +119,12 @@ async def main():
             await lea.screenshot(path=str(SHOTS / "ch2-lea.png"))
 
             step("Fermer, rouvrir : l'historique est gardé ; un lien de notification rouvre le chat")
-            await dlg.get_by_role("button", name="Fermer les messages").click()
+            await dlg.get_by_role("button", name="Retour aux discussions").click()
             await expect(dlg).to_have_count(0)
-            await moi.goto(f"{URL}/?chat=1")
+            await moi.get_by_role("button", name="Fermer les discussions").click()
+            await expect(moi.get_by_role("dialog", name="Discussions")).to_have_count(0)
+            conv = await moi.evaluate("JSON.parse(localStorage.getItem('dm_state')).circle.convs[0].id")
+            await moi.goto(f"{URL}/?chat=1&conv={conv}")
             await expect(moi.get_by_role("dialog", name="Messages avec Léa (test)").locator(".msg")).to_have_count(3, timeout=10000)
             assert moi.url.rstrip("/") == URL
 

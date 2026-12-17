@@ -269,11 +269,11 @@ async def main():
 
             step("Léa partage sa position : Lucas la voit bouger en direct")
             await tab(lea, "Carte")
-            await lea.locator(".askshare").get_by_role("button", name="Partager").click()
-            await toast(lea, "Position partagée")
+            await expect(lea.locator(".askshare")).to_have_count(0)  # the location is on by default for every account
+            assert (await (await lea.request.get(f"{URL}/api/state", headers={"authorization": f"Bearer {await lea.evaluate('localStorage.dm_token')}"})).json())["me"]["shareLocation"]
             await tab(lucas, "Carte")
             if await lucas.locator(".mcard .x").count(): await lucas.locator(".mcard .x").click()
-            await lucas.locator(".askshare").get_by_role("button", name="Plus tard").click()
+            await expect(lucas.locator(".askshare")).to_have_count(0)
             await expect(lucas.locator(".mate")).to_be_visible(timeout=8000)
             await expect(lucas.locator(".mate-tag")).to_contain_text("Léa · à l'instant")
             await expect(lucas.locator(".mate-face img")).to_be_visible()

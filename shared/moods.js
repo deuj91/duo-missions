@@ -78,7 +78,7 @@ export const HEART_MISSIONS = {
 const WORDS = [
   ['headache', /t[eê]te|migraine|c[eé]phal/],
   ['sick', /malade|fi[eè]vre|rhume|grippe|ventre|naus[ée]e|r[eè]gles|douleur|mal au|toux|crev[eé] de mal/],
-  ['sad', /triste|d[ée]prim|moral|pleur|seul|nul|d[ée]gout|chagrin|d[ée][çc]u/],
+  ['sad', /triste|d[ée]prim|moral|pleur|seul|nul|d[ée]gout|chagrin|d[ée][çc]u|\bmal\b|pas bien/],
   ['stressed', /stress|angoiss|anxi|boulot|travail|examen|press[ée]|d[ée]bord|charg[ée]/],
   ['tired', /fatigu|crev[ée]|[ée]puis|dormi|sommeil|ko\b|vann[ée]/],
   ['bored', /ennui|m'ennuie|rien [àa] faire|bof/],
@@ -99,3 +99,6 @@ export function heartMissions(mood, note, name) {
   const list = HEART_MISSIONS[key] || HEART_MISSIONS.other;
   return list.map(([t, c, d]) => ({ title: t.replaceAll('{n}', name).slice(0, 60), category: c, description: d.replaceAll('{n}', name), basis: key }));
 }
+
+/** The mood used to compare two people: the chosen one, or what the free text says. */
+export const moodKey = (mood, note) => (mood === 'other' ? moodFromText(note) : mood);

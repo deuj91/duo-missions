@@ -569,7 +569,8 @@ test('humeur du jour : partagée, modifiable, et mission du cœur envoyée à l\
   for (const bad of [{ mood: 'nope' }, { mood: 'other' }, { mood: 'other', note: 'x'.repeat(81) }, {}]) {
     assert.equal((await call('POST', '/api/mood', bad, lea)).status, 400, JSON.stringify(bad));
   }
-  assert.equal((await call('POST', '/api/mood', { mood: 'happy' }, intrus)).status, 409);
+  assert.equal((await call('POST', '/api/mood', { mood: 'happy' }, intrus)).status, 200, 'sans couple : humeur partagée avec ses amis');
+  assert.equal((await call('POST', '/api/mood', { mood: 'happy', target: idLea }, intrus)).status, 403, 'pas pour une inconnue');
   // just share the mood
   let r = await call('POST', '/api/mood', { mood: 'tired' }, lea);
   assert.equal(r.status, 200); assert.equal(r.body.mission, null); assert.ok(r.body.ideas.length >= 2);
@@ -801,13 +802,118 @@ test('chat : messages, non lus, « vu », pagination, annoncés en direct', asyn
   l = (await call('GET', '/api/messages', null, lucas)).body;
   assert.ok(l.messages.at(-1).readAt, 'vu');
   // older pages
-  for (let i = 0; i < 52; i++) await db.query(`INSERT INTO messages(id,couple_id,from_user,body,created_at) VALUES($1,$2,$3,$4, now() - ($5 || ' minutes')::interval)`,
+  for (let i = 0; i < 52; i++) await db.query(`INSERT INTO messages(id,couple_id,conv,from_user,body,created_at) VALUES($1,$2,'couple:' || $2,$3,$4, now() - ($5 || ' minutes')::interval)`,
     [`old${i}`, (await state(lea)).couple.id, (await state(lea)).me.id, `ancien ${i}`, String(1000 + i)]);
   l = (await call('GET', '/api/messages', null, lucas)).body;
   assert.equal(l.messages.length, 50); assert.equal(l.more, true);
   const older = (await call('GET', `/api/messages?before=${encodeURIComponent(l.messages[0].at)}`, null, lucas)).body;
   assert.ok(older.messages.length > 0 && older.messages.every(m => m.at < l.messages[0].at));
   await call('POST', '/api/messages/read', {}, lucas);
+});
+
+test('amis et cercles : lien d\'invitation, discussions séparées, humeur par personne, MATCH, activités', async () => {
+  const reg = async (email, name) => (await call('POST', '/api/auth/register', { email, password: 'motdepasse1', name })).body.token;
+  const oujdi = await reg('oujdi@test.fr', 'Oujdi');
+  const sam = await reg('sam@test.fr', 'Sam');
+  const [L, E, O, S] = await Promise.all([lucas, lea, oujdi, sam].map(state));
+  // invitation link: stable, public first name only, can be replaced
+  const inv = (await call('GET', '/api/invite', null, lucas)).body.code;
+  assert.match(inv, /^[A-Z0-9]{8}$/);
+  assert.equal((await call('GET', '/api/invite', null, lucas)).body.code, inv);
+  assert.deepEqual((await call('GET', `/api/invite/${inv}`)).body, { name: 'Lucas' });
+  assert.equal((await call('GET', '/api/invite/NOPE1234')).status, 404);
+  assert.equal((await call('POST', '/api/friends', { code: inv }, lucas)).status, 400, 'pas soi-même');
+  assert.equal((await call('POST', '/api/friends', { code: inv }, lea)).status, 409, 'déjà son couple');
+  assert.equal((await call('POST', '/api/friends', { code: inv }, oujdi)).status, 201);
+  assert.equal((await call('POST', '/api/friends', { code: inv }, oujdi)).body.already, true);
+  const samInv = (await call('GET', '/api/invite', null, sam)).body.code;
+  assert.equal((await call('POST', '/api/friends', { code: samInv }, lucas)).status, 201);
+  let st = await state(lucas);
+  assert.deepEqual(st.circle.friends.map(f => f.name).sort(), ['Oujdi', 'Sam']);
+  assert.ok(st.circle.friends.every(f => f.relation === 'friend'));
+  assert.equal(st.circle.convs[0].kind, 'couple', 'le couple en premier');
+  const newInv = (await call('POST', '/api/invite/reset', null, lucas)).body.code;
+  assert.notEqual(newInv, inv);
+  assert.equal((await call('GET', `/api/invite/${inv}`)).status, 404, 'ancien lien remplacé');
+  // a private chat with a friend, separate from the couple's
+  const dm = st.circle.convs.find(c => c.kind === 'dm' && c.with[0] === O.me.id).id;
+  assert.equal((await call('POST', '/api/messages', { conv: dm, body: 'Salut Oujdi !' }, lucas)).status, 201);
+  assert.equal((await call('GET', `/api/messages?conv=${dm}`, null, lea)).status, 404, 'Léa ne lit pas cette discussion');
+  assert.equal((await call('POST', '/api/messages', { conv: dm, body: 'x' }, sam)).status, 404);
+  assert.equal((await call('POST', '/api/messages', { conv: `dm:${[L.me.id, E.me.id].sort().join(':')}`, body: 'x' }, lucas)).status, 404, 'pas de dm sans amitié');
+  st = await state(oujdi);
+  assert.equal(st.chat.unread, 1); assert.equal(st.circle.convs.find(c => c.id === dm).last.body, 'Salut Oujdi !');
+  const couple = (await call('GET', '/api/messages', null, lucas)).body.messages;
+  assert.ok(!couple.some(m => m.body === 'Salut Oujdi !'), 'pas dans la discussion du couple');
+  await call('POST', '/api/messages/read', { conv: dm }, oujdi);
+  assert.equal((await state(oujdi)).chat.unread, 0);
+  assert.ok((await call('GET', `/api/messages?conv=${dm}`, null, lucas)).body.messages.at(-1).readAt);
+  // a circle: only friends or partner can be added; its own chat with unread per member
+  assert.equal((await call('POST', '/api/circles', { name: 'Les potes', members: [E.me.id] }, oujdi)).status, 403, 'Léa n\'est pas son amie');
+  assert.equal((await call('POST', '/api/circles', { name: '', members: [L.me.id] }, oujdi)).status, 400);
+  let r = await call('POST', '/api/circles', { name: 'Team Nicosie', emoji: '🌴', members: [O.me.id, S.me.id, E.me.id] }, lucas);
+  assert.equal(r.status, 201);
+  const conv = r.body.conv;
+  assert.equal((await call('POST', '/api/messages', { conv, body: 'Ce soir ?' }, lucas)).status, 201);
+  st = await state(sam);
+  const cs = st.circle.convs.find(c => c.id === conv);
+  assert.equal(cs.title, 'Team Nicosie'); assert.equal(cs.unread, 1); assert.equal(cs.with.length, 3);
+  assert.equal(st.circle.people[E.me.id].relation, 'circle', 'Léa : dans le cercle, pas amie de Sam');
+  assert.equal((await call('POST', `/api/circles/${conv.slice(7)}/members`, { members: [L.me.id] }, sam)).status, 400, 'déjà dedans');
+  await call('POST', '/api/messages/read', { conv }, sam);
+  assert.equal((await state(sam)).circle.convs.find(c => c.id === conv).unread, 0);
+  assert.equal((await state(oujdi)).circle.convs.find(c => c.id === conv).unread, 1);
+  // friends can see each other's avatar
+  // mood toward each person: happy with Léa, sad with Oujdi; Oujdi sad too → MATCH (friends), Léa happy → MATCH (couple)
+  const day = (await state(lucas)).circle.day;
+  assert.equal((await call('POST', '/api/mood', { mood: 'sad', target: O.me.id }, lucas)).status, 200);
+  r = await call('POST', '/api/mood', { mood: 'other', note: 'je suis mal', target: L.me.id }, oujdi);
+  assert.equal(r.body.matches.length, 1, 'même humeur (texte libre compris) → match');
+  st = await state(lucas);
+  const mo = st.circle.matches.find(m => m.with === O.me.id);
+  assert.equal(mo.relation, 'friend'); assert.match(mo.title, /Même vibe/); assert.ok(mo.ideas.length);
+  assert.equal(st.circle.friends.find(f => f.id === O.me.id).mood.mood, 'other');
+  assert.equal(st.circle.mine[O.me.id].mood, 'sad');
+  await call('POST', '/api/mood', { mood: 'happy', target: E.me.id }, lucas);
+  r = await call('POST', '/api/mood', { mood: 'happy' }, lea);
+  assert.equal(r.body.matches.length, 1);
+  const mc = (await state(lea)).circle.matches.find(m => m.with === L.me.id);
+  assert.equal(mc.relation, 'couple'); assert.match(mc.title, /match/);
+  r = await call('POST', '/api/mood', { mood: 'happy' }, lea);
+  assert.equal(r.body.matches.length, 0, 'un seul match par jour');
+  assert.equal(day, (await state(lea)).circle.day);
+  // an activity for a person (from a match) and for a circle
+  assert.equal((await call('POST', '/api/activities', { to: { kind: 'user', id: E.me.id }, title: 'Ciné' }, oujdi)).status, 403);
+  r = await call('POST', '/api/activities', { to: { kind: 'user', id: O.me.id }, title: mo.ideas[0].title, emoji: mo.ideas[0].emoji, matchId: mo.id }, lucas);
+  assert.equal(r.status, 201);
+  const a1 = r.body.id;
+  assert.equal((await call('POST', `/api/activities/${a1}/rsvp`, { answer: 'yes' }, sam)).status, 404);
+  assert.equal((await call('POST', `/api/activities/${a1}/rsvp`, { answer: 'yes' }, oujdi)).status, 200);
+  r = await call('POST', '/api/activities', { to: { kind: 'circle', id: conv.slice(7) }, title: 'Plage dimanche', emoji: '🏖️', at: new Date(Date.now() + 86400_000).toISOString(),
+    place: { name: 'Larnaca', lat: 34.9, lng: 33.6 } }, sam);
+  const a2 = r.body.id;
+  await call('POST', `/api/activities/${a2}/rsvp`, { answer: 'no' }, lea);
+  st = await state(lucas);
+  const x2 = st.circle.activities.find(a => a.id === a2);
+  assert.equal(x2.answers[S.me.id], 'yes'); assert.equal(x2.answers[E.me.id], 'no'); assert.equal(x2.place.name, 'Larnaca');
+  assert.equal(st.circle.activities.find(a => a.id === a1).answers[O.me.id], 'yes');
+  assert.equal((await call('POST', `/api/activities/${a2}/cancel`, null, lucas)).status, 404, 'seul celui qui propose annule');
+  assert.equal((await call('POST', `/api/activities/${a2}/cancel`, null, sam)).status, 200);
+  assert.equal((await call('POST', `/api/activities/${a2}/rsvp`, { answer: 'yes' }, lucas)).status, 409);
+  // leaving the circle; unfriending closes the private chat
+  assert.equal((await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, sam)).status, 200);
+  assert.ok(!(await state(sam)).circle.convs.some(c => c.id === conv));
+  assert.equal((await call('DELETE', `/api/friends/${O.me.id}`, null, lucas)).status, 200);
+  assert.equal((await call('GET', `/api/messages?conv=${dm}`, null, oujdi)).status, 404);
+  // a person without a couple still has a state with their circle
+  st = await state(sam);
+  assert.equal(st.couple, null); assert.ok(st.circle.friends.some(f => f.name === 'Lucas'));
+  // clean up for the next tests
+  await call('DELETE', `/api/friends/${S.me.id}`, null, lucas);
+  await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, lucas);
+  await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, lea);
+  await call('POST', `/api/circles/${conv.slice(7)}/leave`, null, oujdi);
+  await db.query('DELETE FROM feelings'); await db.query('DELETE FROM mood_matches');
 });
 
 test('présence : en ligne tant que l\'app est ouverte, sinon « vu il y a… », annoncé en direct', async () => {

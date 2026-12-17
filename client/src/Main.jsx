@@ -23,8 +23,9 @@ import PlaceCard from './PlaceCard.jsx';
 import MoodBanner from './MoodBanner.jsx';
 import { useSwipeTabs } from './swipe.js';
 import MapSearch from './MapSearch.jsx';
+import StreetView from './StreetView.jsx';
 import { OfferPrompt } from './Offers.jsx';
-import Chat from './Chat.jsx';
+import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
@@ -43,9 +44,9 @@ function useGeo() {
         const moving = Number.isFinite(p.coords.heading) && (p.coords.speed || 0) > 0.6;
         const heading = moving ? p.coords.heading : null;
         if (prev.pos && distanceKm(prev.pos, pos) < 0.005 && Math.abs((prev.acc || 0) - p.coords.accuracy) < 5 && (heading == null) === (prev.heading == null)) return prev;
-        return { pos, acc: p.coords.accuracy, heading, err: '' };
+        return { pos, acc: p.coords.accuracy, heading, err: '', denied: false };
       }),
-      e => setG(x => ({ ...x, err: e.code === 1 ? 'Localisation refusée : autorise-la dans les réglages pour voir ta position et les distances.' : 'Position introuvable pour le moment.' })),
+      e => setG(x => ({ ...x, denied: e.code === 1, err: e.code === 1 ? 'Localisation refusée : autorise-la dans les réglages pour voir ta position et les distances.' : 'Position introuvable pour le moment.' })),
       { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
     );
     return () => navigator.geolocation.clearWatch(id);
@@ -76,9 +77,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [photo, setPhoto] = useState(null);
   const [place, setPlace] = useState(null); // a good address tapped on the map
   const [searching, setSearching] = useState(false); // "je cherche une pharmacie"
-  const [chat, setChat] = useState(false);
   const [showPlaces, setShowPlaces] = useState(() => store.get('dm_places') !== 'off');
   const [view3d, setView3d] = useState(() => store.get('dm_view') !== '2d');
+  const [satellite, setSatellite] = useState(() => store.get('dm_sat') === '1'); // real aerial photos
+  const [svPick, setSvPick] = useState(false); // next tap on the map opens Street View there
+  const [sv, setSv] = useState(null); // { pos, name }
   const walletTodo = myTodo(state.wallet, me, partner);
   const [now, setNow] = useState(Date.now());
   const [follow, setFollow] = useState(true);
@@ -217,8 +220,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
     sent.current = { at: 0, pos: null };
     toast(on ? 'Position partagée' : 'Position masquée', on ? `${partner.name} te voit sur sa carte quand ton app est ouverte` : `${partner.name} ne te voit plus`);
   });
-  const [askShare, setAskShare] = useState(() => !store.get(`dm_askshare_${me.id}`));
-  const closeAskShare = () => { setAskShare(false); store.set(`dm_askshare_${me.id}`, '1'); };
+  // the location must stay on: asked again at every opening until it is
+  const [askShare, setAskShare] = useState(true);
+  const closeAskShare = () => setAskShare(false);
+  const [locHelp, setLocHelp] = useState(false);
 
   /* arriving at one of my missions */
   const arrived = useRef(new Set());
@@ -290,7 +295,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
     const w = () => { setSelected(null); setTab('duo'); setSheet('wallet'); };
     const b = () => { setSelected(null); setSheet(null); setTab('brief'); };
-    const c = () => { setSelected(null); setSheet(null); setChat(true); };
+    const c = () => { setSelected(null); setSheet(null); };
     window.addEventListener('dm-brief', b);
     window.addEventListener('dm-open', h);
     window.addEventListener('dm-wallet', w);
@@ -330,7 +335,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           ))}
         </nav>
         {partner && (
-          <button className="gear chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => setChat(true)}>
+          <button className="gear chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-chat'))}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z" /></svg>
             {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
           </button>
@@ -344,6 +349,18 @@ export default function Main({ state: raw, reload, logout, fb }) {
         onSend={b => act(() => api('POST', '/mood', { ...b, ...(b.send && geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }),
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />
       <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />
+      {geo.denied && (
+        <div className="locwarn" role="alert">
+          <button className="lw-h" aria-expanded={locHelp} onClick={() => setLocHelp(v => !v)}>📍 <b>Localisation désactivée</b> · Loove en a besoin <span aria-hidden="true">{locHelp ? '▴' : '▾'}</span></button>
+          {locHelp && (
+            <ol>
+              <li>Ouvre <b>Réglages</b> sur ton iPhone → <b>Confidentialité et sécurité</b> → <b>Service de localisation</b> : activé.</li>
+              <li>Plus bas, <b>Sites web Safari</b> (ou l'appli Loove) → <b>Lorsque l'app est active</b>, et <b>Position exacte</b> activée.</li>
+              <li>Reviens ici et touche <button className="link" onClick={() => location.reload()}>Recharger</button>.</li>
+            </ol>
+          )}
+        </div>
+      )}
       <main className="views" ref={viewsRef}>
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
           <MapBoundary key={engine} onError={mapFailed}>
@@ -353,12 +370,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
             partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={mapStyle}
             follow={follow && !sel && !picking}
-            picking={picking} draftPos={(sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
+            picking={picking || svPick} satellite={satellite} draftPos={(sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
             onSelect={select}
             onUserMove={() => setFollow(false)}
             onPartner={() => partner.location && (setFollow(false), setFocus({ ...partner.location, zoom: 16, k: Date.now() }))}
-            onPick={pos => { setPicking(false); placeDraft(pos); setSheet('create'); }}
+            onPick={pos => { if (svPick) { setSvPick(false); setSv({ pos }); return; } setPicking(false); placeDraft(pos); setSheet('create'); }}
             onMove={onMove}
             showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d}
             onPlace={p => { setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
@@ -377,6 +394,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
                 ))}
               </div>
               <div className="hud" aria-label={`Tes points : ${money(bal(me.id).balance)}`}>{money(bal(me.id).balance)}</div>
+            </div>
+          )}
+          {svPick && (
+            <div className="pickbar" role="status">
+              Touche la carte là où tu veux voir la rue 👀
+              <button onClick={() => setSvPick(false)}>Annuler</button>
             </div>
           )}
           {picking && (
@@ -410,6 +433,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             <PlaceCard place={place} myPos={geo.pos} partner={partner} onClose={() => setPlace(null)} busy={busy}
               onDate={d => act(() => api('POST', '/dates', d), () => { toast('Proposition envoyée 💘', `${partner.name} va répondre`); setPlace(null); })}
               onOffer={sendOffer}
+              onStreet={pl => setSv({ pos: { lat: pl.lat, lng: pl.lng }, name: pl.name })}
               onMission={pl => {
                 const t = PLACE_TYPES[pl.type] || PLACE_TYPES.restaurant;
                 setDraft({ ...emptyDraft(), title: pl.name ? t.title(pl.name).slice(0, 60) : '', category: t.mission, pos: { lat: pl.lat, lng: pl.lng }, address: pl.name || t.label });
@@ -424,6 +448,14 @@ export default function Main({ state: raw, reload, logout, fb }) {
           )}
           {geo.err && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
           <div className="mapctl">
+            <button className={`ctl sat${satellite ? ' on' : ''}`} aria-pressed={satellite} aria-label={satellite ? 'Vue satellite (revenir au plan)' : 'Vue satellite'}
+              onClick={() => { const v = !satellite; setSatellite(v); store.set('dm_sat', v ? '1' : null); toast(v ? 'Vue satellite 🛰️' : 'Vue plan', ''); }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m13 7 4-4 4 4-4 4zM3 17l4-4 4 4-4 4zM9.5 9.5l5 5M15 19a4 4 0 0 0 4-4M15 22a7 7 0 0 0 7-7" /></svg>
+            </button>
+            <button className={`ctl svbtn${svPick ? ' on' : ''}`} aria-pressed={svPick} aria-label="Vue de la rue (Street View) : touche la carte"
+              onClick={() => { setSelected(null); setPlace(null); setSvPick(v => !v); }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="5" r="2.4" /><path d="M9.5 21v-6l-1.5-1v-4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4l-1.5 1v6" /></svg>
+            </button>
             <button className={`ctl find${searching ? ' on' : ''}`} aria-pressed={searching} aria-label="Rechercher un lieu autour de moi" onClick={() => { setSearching(v => !v); setSelected(null); }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
             </button>
@@ -449,13 +481,13 @@ export default function Main({ state: raw, reload, logout, fb }) {
               <svg width="22" height="22" viewBox="0 0 24 24" fill={follow ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z" /></svg>
             </button>
           </div>
-          {askShare && !me.shareLocation && !picking && !sel && !place && missions.length > 0 && (
+          {askShare && !me.shareLocation && !picking && !sel && !place && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
-              <b>Partager ta position avec {partner.name} ?</b>
-              <p>{partner.name} te verra en direct sur sa carte pendant que ton app est ouverte. Tu peux arrêter quand tu veux dans les réglages.</p>
+              <b>📍 Active ta position</b>
+              <p>Loove a besoin de ta localisation : {partner.name} te voit en direct sur sa carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
               <div className="row tight">
                 <button className="btn ghost sm" onClick={closeAskShare}>Plus tard</button>
-                <button className="btn sm" onClick={() => { closeAskShare(); setSharing(true); }}>Partager</button>
+                <button className="btn sm" onClick={() => { closeAskShare(); setSharing(true); }}>Activer</button>
               </div>
             </div>
           )}
@@ -527,7 +559,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
       </Sheet>
 
       <Confirm ask={ask} onClose={() => setAsk(null)} />
-      {partner && <Chat open={chat} onClose={() => setChat(false)} me={me} partner={partner} onRead={reload} />}
+      <PeopleDrawer state={state} reload={reload} toast={toast} />
+      {sv && <StreetView pos={sv.pos} name={sv.name} onClose={() => setSv(null)} />}
       <Lightbox url={photo} onClose={() => setPhoto(null)} />
     </div>
   );

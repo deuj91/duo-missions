@@ -148,6 +148,8 @@ async def main():
 
             # a place with no Google photos: free photos taken around it, labelled as such (maps, plans and SVG left out)
             zpt = await p.evaluate("(() => { const m = document.querySelector('.mapview .map')._map; const r = m.getContainer().getBoundingClientRect(); const q = m.project([33.3640,35.1695]); return {x: r.left + q.x, y: r.top + q.y}; })()")
+            await p.mouse.click(empty["x"], empty["y"]); await expect(card).to_have_count(0)  # the card is tall: close it first
+            if await p.locator(".askshare").count(): await p.locator(".askshare").get_by_role("button", name="Plus tard").click()  # the location reminder sits there
             await p.mouse.click(zpt["x"], zpt["y"])
             await expect(card).to_contain_text("Zara Ledra")
             await expect(card.locator(".gphotos")).to_have_attribute("data-source", "commons")

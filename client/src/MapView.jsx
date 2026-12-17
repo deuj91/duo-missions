@@ -62,7 +62,7 @@ function useMarker(mapRef, readyRef) {
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
-  showPlaces = true, place = null, onPlace, view3d = true,
+  showPlaces = true, place = null, onPlace, view3d = true, satellite = false,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -75,7 +75,8 @@ export default function MapView({
   const draft = useMarker(map, ready);
   const pending = useRef([]);
   const latest = useRef({});
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d };
+  const satHidden = useRef(null), satText = useRef(null);
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite };
   const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
@@ -207,6 +208,7 @@ export default function MapView({
         ready.current = true;
         el.current.dataset.ready = '1';
         drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace();
+        if (latest.current.satellite) applySat();
         flush();
       });
       m.on('click', e => {
@@ -243,6 +245,34 @@ export default function MapView({
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawRoute, [myPos, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawPlace, [place]); // eslint-disable-line react-hooks/exhaustive-deps
+  // satellite: real aerial photos under the street names and the game layers
+  const applySat = () => {
+    const m = map.current;
+    if (!m || !ready.current) return;
+    const on = latest.current.satellite;
+    if (el.current) el.current.dataset.sat = on ? '1' : '0';
+    const mine = new Set(['sat', 'place-sel', 'place-sel-ico', 'route-casing', 'route-line', 'places', 'places-label']);
+    if (on && !m.getSource('sat')) {
+      m.addSource('sat', { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar Geographics',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] });
+      const firstSymbol = m.getStyle().layers.find(l => l.type === 'symbol' && !mine.has(l.id))?.id;
+      m.addLayer({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } }, firstSymbol);
+    }
+    if (m.getLayer('sat')) m.setLayoutProperty('sat', 'visibility', on ? 'visible' : 'none');
+    for (const l of m.getStyle().layers) {
+      if (mine.has(l.id)) continue;
+      if (['fill', 'fill-extrusion', 'line', 'background'].includes(l.type)) {
+        if (on) { if (l.layout?.visibility !== 'none') { (satHidden.current ||= new Set()).add(l.id); m.setLayoutProperty(l.id, 'visibility', 'none'); } }
+        else if (satHidden.current?.has(l.id)) m.setLayoutProperty(l.id, 'visibility', l.id === 'building-3d' && !latest.current.view3d ? 'none' : 'visible');
+      } else if (l.type === 'symbol' && l.paint?.['text-color'] !== undefined) {
+        if (on) { (satText.current ||= {})[l.id] ??= [l.paint['text-color'], l.paint['text-halo-color'], l.paint['text-halo-width']];
+          m.setPaintProperty(l.id, 'text-color', '#ffffff'); m.setPaintProperty(l.id, 'text-halo-color', 'rgba(0,0,0,.85)'); m.setPaintProperty(l.id, 'text-halo-width', 1.6); }
+        else if (satText.current?.[l.id]) { const [c, hc, hw] = satText.current[l.id]; m.setPaintProperty(l.id, 'text-color', c); m.setPaintProperty(l.id, 'text-halo-color', hc ?? null); m.setPaintProperty(l.id, 'text-halo-width', hw ?? null); }
+      }
+    }
+    if (!on) { satHidden.current = null; satText.current = null; }
+  };
+  useEffect(applySat, [satellite]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (el.current) el.current.dataset.view = view3d ? '3d' : '2d';
     const m = map.current;
@@ -257,8 +287,12 @@ export default function MapView({
   }, [showPlaces]);
   useEffect(() => {
     if (el.current) el.current.dataset.style = mapStyle;
-    if (map.current && ready.current) applyMode(map.current, mapStyle);
-  }, [mapStyle]);
+    if (map.current && ready.current) {
+      if (latest.current.satellite) { latest.current.satellite = false; applySat(); latest.current.satellite = true; }
+      applyMode(map.current, mapStyle);
+      if (latest.current.satellite) applySat();
+    }
+  }, [mapStyle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* follow me: the camera glides along when I move (not for GPS jitter, and not over a framing just made) */
   const followed = useRef(null);

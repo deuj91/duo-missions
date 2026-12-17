@@ -3,10 +3,17 @@ import { MOODS } from '../../shared/moods.js';
 import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from './lib.js';
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
+import { ChatHub, MatchOverlay, InviteAccept, SoloHome } from './Circle.jsx';
 import Main from './Main.jsx';
 import { useFeedback } from './ui.jsx';
 
 const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
+
+// an invitation link (/i/CODE): kept until the person is signed in, then they are asked
+if (typeof location !== 'undefined') {
+  const m = /^\/i\/([A-Za-z0-9]{6,12})\/?$/.exec(location.pathname);
+  if (m) { store.set('loove_invite', m[1].toUpperCase()); history.replaceState(null, '', '/'); }
+}
 
 // identifies this app's live connection, so going to the background is told apart from another open tab
 const CONN = Math.random().toString(36).slice(2, 12);
@@ -18,6 +25,7 @@ export default function App() {
   const [fresh, setFresh] = useState(false);
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
+  const [solo, setSolo] = useState(() => store.get('loove_solo') === '1' || !!store.get('loove_invite'));
   const fb = useFeedback();
   const { toast, banner } = fb;
   const inflight = useRef(null);
@@ -64,7 +72,7 @@ export default function App() {
   useEffect(() => {
     const h = e => {
       if (e.data?.type !== 'open') return;
-      if (e.data.kind === 'message') window.dispatchEvent(new Event('dm-chat'));
+      if (e.data.kind === 'message') window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv: e.data.conv } }));
       else window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind, place: e.data.place } }));
     };
     navigator.serviceWorker?.addEventListener('message', h);
@@ -132,19 +140,31 @@ export default function App() {
         if (ev.kind === 'message' && ev.message) { // chat: no full reload
           const st = stateRef.current;
           window.dispatchEvent(new CustomEvent('dm-msg', { detail: ev.message }));
-          if (!st?.partner || ev.by === st.me.id) return;
-          if (!window.__looveChatOpen) {
-            setState(s => (s ? { ...s, chat: { unread: (s.chat?.unread || 0) + 1 } } : s));
-            toast(`${st.partner.name} 💬`, ev.message.body.length > 90 ? `${ev.message.body.slice(0, 88)}…` : ev.message.body, '', () => window.dispatchEvent(new Event('dm-chat')));
+          if (!st || ev.by === st.me.id) return;
+          const conv = ev.conv || ev.message.conv;
+          if (window.__looveChatOpen !== conv) {
+            const c = st.circle || {};
+            const v = (c.convs || []).find(x => x.id === conv);
+            const who = (st.partner?.id === ev.by ? st.partner.name : null) || (c.friends || []).find(f => f.id === ev.by)?.name || c.people?.[ev.by]?.name || '';
+            setState(s => (s ? { ...s, chat: { unread: (s.chat?.unread || 0) + 1 },
+              circle: s.circle ? { ...s.circle, convs: (s.circle.convs || []).map(x => (x.id === conv ? { ...x, unread: (x.unread || 0) + 1, last: { from: ev.by, body: ev.message.body, at: ev.message.at } } : x)) } : s.circle } : s));
+            toast(v?.kind === 'circle' ? `${v.emoji || '👥'} ${v.title} · ${who}` : `${who || v?.title || ''} 💬`, ev.message.body.length > 90 ? `${ev.message.body.slice(0, 88)}…` : ev.message.body, '',
+              () => window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })));
           }
           return;
         }
         if (ev.kind === 'message_read') {
-          if (ev.by !== stateRef.current?.me.id) window.dispatchEvent(new CustomEvent('dm-msg-read', { detail: { at: ev.at } }));
+          if (ev.by !== stateRef.current?.me.id) window.dispatchEvent(new CustomEvent('dm-msg-read', { detail: { at: ev.at, conv: ev.conv } }));
           return;
         }
         if (ev.kind === 'presence') { // "en ligne" / "vu il y a…": patched in place
-          setState(st => (st?.partner && ev.by === st.partner.id ? { ...st, partner: { ...st.partner, online: !!ev.online, seenAt: ev.seenAt || st.partner.seenAt } } : st));
+          setState(st => {
+            if (!st) return st;
+            const up = p => (p && p.id === ev.by ? { ...p, online: !!ev.online, seenAt: ev.seenAt || p.seenAt } : p);
+            const c = st.circle;
+            return { ...st, partner: up(st.partner),
+              circle: c ? { ...c, friends: (c.friends || []).map(up), people: Object.fromEntries(Object.entries(c.people || {}).map(([k, p]) => [k, up(p)])) } : c };
+          });
           return;
         }
         if (ev.kind === 'place_alert') { // someone stayed 5 min somewhere: tell the partner, reassure the one who is there
@@ -182,6 +202,11 @@ export default function App() {
   }, [token, room, reload, toast]);
 
   /* opened from a notification link (/?m=<mission>) */
+  useEffect(() => {
+    if (!state) return;
+    const q = new URLSearchParams(location.search);
+    if (q.get('chat') === '1') { const conv = q.get('conv') || undefined; history.replaceState(null, '', '/'); setTimeout(() => window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })), 80); }
+  }, [!!state]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = !!state?.partner;
   useEffect(() => {
     if (!ready) return;
@@ -189,13 +214,35 @@ export default function App() {
     const id = q.get('m');
     let place = null;
     try { const p = JSON.parse(q.get('pl') || 'null'); if (p && Number.isFinite(p.lat) && Number.isFinite(p.lng)) place = { name: String(p.name || '').slice(0, 120), kind: String(p.kind || ''), lat: p.lat, lng: p.lng }; } catch { /* bad link */ }
-    if (q.get('chat') === '1') { history.replaceState(null, '', '/'); setTimeout(() => window.dispatchEvent(new Event('dm-chat')), 50); return; }
     if (!id && !place) return;
     history.replaceState(null, '', '/');
     setTimeout(() => window.dispatchEvent(new CustomEvent('dm-open', { detail: place ? { kind: 'place_alert', place } : { id } })), 50);
   }, [ready]);
 
   /* notifications from what the partner did */
+  // friends, circles and activities: for everyone, with or without a couple
+  const prevC = useRef(null);
+  useEffect(() => {
+    const before = prevC.current;
+    prevC.current = state;
+    if (!state?.circle || !before?.circle || before.me.id !== state.me.id) return;
+    const me = state.me.id, c = state.circle, o = before.circle;
+    const name = id => (state.partner?.id === id ? state.partner.name : null) || c.friends.find(f => f.id === id)?.name || c.people?.[id]?.name || 'Quelqu\'un';
+    const openPeople = () => window.dispatchEvent(new CustomEvent('dm-people'));
+    const oldF = new Set(o.friends.map(f => f.id));
+    for (const f of c.friends) if (!oldF.has(f.id)) toast(`${f.name} a rejoint ton cercle 🎉`, 'Vous êtes amis sur Loove : écris-lui !', '', openPeople);
+    const oldG = new Set(o.circles.map(g => g.id));
+    for (const g of c.circles) if (!oldG.has(g.id)) toast(`Nouveau cercle ${g.emoji || '👥'} ${g.name}`, `${g.members.length} membres`, '', openPeople);
+    const oldA = new Map((o.activities || []).map(a => [a.id, a]));
+    for (const a of c.activities || []) {
+      const p = oldA.get(a.id);
+      const where = a.to.kind === 'circle' ? `${c.circles.find(g => g.id === a.to.id)?.name || 'Cercle'} · ` : '';
+      if (!p && a.by !== me) toast(`${where}${name(a.by)} te propose ${a.emoji || '🎉'}`, a.title, '', openPeople);
+      else if (p && a.by === me) for (const [id, v] of Object.entries(a.answers)) if (id !== me && p.answers[id] !== v) toast(v === 'yes' ? `${name(id)} est partant·e ✓` : `${name(id)} ne peut pas`, a.title, v === 'yes' ? '' : 'bad');
+      if (p && p.status === 'open' && a.status === 'cancelled' && a.by !== me) toast(`${name(a.by)} a annulé`, a.title, 'bad');
+    }
+  }, [state, toast]);
+
   const prev = useRef(null);
   useEffect(() => {
     if (!state?.partner) { prev.current = null; return; }
@@ -276,12 +323,19 @@ export default function App() {
           : <p className="muted"><span className="dotpulse" /> {waking ? 'Réveil du serveur… (jusqu\'à une minute après une longue pause)' : 'Chargement…'}</p>}
       </div></main>
     );
-  } else if (!state.couple || !state.partner) screen = <Pair state={state} reload={reload} logout={logout} />;
-  else screen = <Main state={state} reload={reload} logout={logout} fb={fb} />;
+  } else if (!state.couple || !state.partner) {
+    // no couple (yet): the circle of friends is the home; forming a couple stays one tap away
+    screen = solo
+      ? <SoloHome state={state} reload={reload} logout={logout} toast={toast} onCouple={() => { store.set('loove_solo', null); setSolo(false); }} />
+      : <Pair state={state} reload={reload} logout={logout} onSolo={() => { store.set('loove_solo', '1'); setSolo(true); }} />;
+  } else screen = <Main state={state} reload={reload} logout={logout} fb={fb} />;
 
   return (
     <>
       {screen}
+      {state && <ChatHub state={state} reload={reload} />}
+      {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
+      {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && waking && !fresh && <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>}
       {fb.view}
     </>

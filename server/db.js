@@ -223,6 +223,87 @@ CREATE TABLE IF NOT EXISTS messages (
   read_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS messages_couple ON messages(couple_id, created_at);
+-- V13: friends, circles of friends, one chat per conversation
+ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_code TEXT UNIQUE;
+CREATE TABLE IF NOT EXISTS friendships (
+  user_a TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_a, user_b),
+  CHECK (user_a < user_b)
+);
+CREATE INDEX IF NOT EXISTS friendships_b ON friendships(user_b);
+CREATE TABLE IF NOT EXISTS circles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  emoji TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS circle_members (
+  circle_id TEXT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_read_at TIMESTAMPTZ,
+  PRIMARY KEY (circle_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS circle_members_user ON circle_members(user_id);
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS conv TEXT;
+ALTER TABLE messages ALTER COLUMN couple_id DROP NOT NULL;
+UPDATE messages SET conv = 'couple:' || couple_id WHERE conv IS NULL;
+CREATE INDEX IF NOT EXISTS messages_conv ON messages(conv, created_at);
+-- V14: mood toward each person, mood matches, activities for a person or a circle
+CREATE TABLE IF NOT EXISTS feelings (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target TEXT NOT NULL DEFAULT '',
+  day TEXT NOT NULL,
+  mood TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, target, day)
+);
+CREATE TABLE IF NOT EXISTS mood_matches (
+  id TEXT PRIMARY KEY,
+  day TEXT NOT NULL,
+  user_a TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mood TEXT NOT NULL,
+  relation TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (day, user_a, user_b)
+);
+CREATE TABLE IF NOT EXISTS activities (
+  id TEXT PRIMARY KEY,
+  by_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_kind TEXT NOT NULL CHECK (target_kind IN ('user','circle')),
+  target_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  emoji TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  place_name TEXT,
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION,
+  at TIMESTAMPTZ,
+  match_id TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS activities_target ON activities(target_id, created_at);
+CREATE INDEX IF NOT EXISTS activities_by ON activities(by_user, created_at);
+CREATE TABLE IF NOT EXISTS activity_rsvps (
+  activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  answer TEXT NOT NULL CHECK (answer IN ('yes','no')),
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (activity_id, user_id)
+);
+-- location on for everyone (once): partners always see each other while the app is open
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN
+    UPDATE users SET share_loc = true;
+    INSERT INTO settings(key, value) VALUES ('loc_on_v1', '1');
+  END IF;
+END $$;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'points_v6') THEN
     UPDATE missions  SET points = 1;
