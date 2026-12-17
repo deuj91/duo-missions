@@ -49,38 +49,57 @@ function kuwahara(src, w, h, r) {
 
 /** The whole effect on raw RGBA pixels (exported for tests). */
 export function stylizePixels(px, w, h) {
-  const flat = kuwahara(px, w, h, Math.max(2, Math.round(Math.min(w, h) / 110)));
-  // luminance of the painted image, for the outlines
+  // two painting passes: smooth flat areas like a painted key art, edges kept
+  const r = Math.max(2, Math.round(Math.min(w, h) / 120));
+  const k1 = kuwahara(px, w, h, r);
+  // soften the little square blocks the filter leaves: light 3×3 blur, half strength
+  const flat = new Uint8ClampedArray(k1.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    for (let c = 0; c < 3; c++) {
+      let sum = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h) { sum += k1[(yy * w + xx) * 4 + c]; n++; }
+      }
+      flat[i + c] = k1[i + c] * 0.5 + (sum / n) * 0.5;
+    }
+    flat[i + 3] = 255;
+  }
   const lum = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) lum[i] = 0.299 * flat[i * 4] + 0.587 * flat[i * 4 + 1] + 0.114 * flat[i * 4 + 2];
   const out = new Uint8ClampedArray(px.length);
   const cx = w / 2, cy = h / 2, maxd = Math.hypot(cx, cy);
+  const curve = v => 255 / (1 + Math.exp(-(v / 255 - 0.5) * 4.6));
+  const post = v => { const s = 255 / 7; return v * 0.7 + Math.round(v / s) * s * 0.3; };
   for (let y = 0; y < h; y++) {
+    // Vice-City sunset: pink-orange glow from the top of the picture
+    const glow = Math.max(0, 1 - y / (h * 0.55)) * 0.26;
+    const gR = 255, gG = 120 + 60 * (y / h), gB = 170 - 90 * (y / h);
     for (let x = 0; x < w; x++) {
       const p = y * w + x, i = p * 4;
-      let r = flat[i], g = flat[i + 1], b = flat[i + 2];
-      // punchier colours: saturation + S-curve contrast
-      const l = 0.299 * r + 0.587 * g + 0.114 * b;
-      r = l + (r - l) * 1.45; g = l + (g - l) * 1.45; b = l + (b - l) * 1.45;
-      const curve = v => 255 / (1 + Math.exp(-(v / 255 - 0.5) * 5.5));
-      r = curve(clamp(r)); g = curve(clamp(g)); b = curve(clamp(b));
-      // cel shading: soft posterisation
-      const post = v => { const s = 255 / 6; const q = Math.round(v / s) * s; return v * 0.45 + q * 0.55; };
-      r = post(r); g = post(g); b = post(b);
-      // sunset grading: purple shadows, peach highlights
-      const t = clamp(0.299 * r + 0.587 * g + 0.114 * b) / 255;
-      r = r * 0.8 + (59 + (255 - 59) * t) * 0.2; g = g * 0.8 + (29 + (178 - 29) * t) * 0.2; b = b * 0.8 + (110 + (122 - 110) * t) * 0.2;
-      // ink outlines (Sobel)
+      let R = flat[i], G = flat[i + 1], B = flat[i + 2];
+      const l = 0.299 * R + 0.587 * G + 0.114 * B;
+      R = l + (R - l) * 1.42; G = l + (G - l) * 1.42; B = l + (B - l) * 1.42;
+      R = post(curve(clamp(R))); G = post(curve(clamp(G))); B = post(curve(clamp(B)));
+      // split toning: violet shadows, peach highlights
+      const t = clamp(0.299 * R + 0.587 * G + 0.114 * B) / 255;
+      const tr = 90 + (255 - 90) * t, tg = 40 + (175 - 40) * t, tb = 140 + (130 - 140) * t;
+      R = R * 0.78 + tr * 0.22; G = G * 0.78 + tg * 0.22; B = B * 0.78 + tb * 0.22;
+      // screen blend of the sunset glow
+      if (glow > 0) {
+        R = R + (255 - R) * (gR / 255) * glow; G = G + (255 - G) * (gG / 255) * glow; B = B + (255 - B) * (gB / 255) * glow;
+      }
+      // fine ink outlines
       if (x > 0 && y > 0 && x < w - 1 && y < h - 1) {
         const L = (dx, dy) => lum[(y + dy) * w + x + dx];
         const gx = -L(-1, -1) - 2 * L(-1, 0) - L(-1, 1) + L(1, -1) + 2 * L(1, 0) + L(1, 1);
         const gy = -L(-1, -1) - 2 * L(0, -1) - L(1, -1) + L(-1, 1) + 2 * L(0, 1) + L(1, 1);
         const e = Math.hypot(gx, gy);
-        if (e > 70) { const k = Math.max(0.25, 1 - (e - 70) / 160); r *= k; g *= k; b *= k * 1.05; }
+        if (e > 90) { const k = Math.max(0.45, 1 - (e - 90) / 220); R *= k; G *= k * 0.97; B *= k * 1.04; }
       }
-      // vignette
-      const v = 1 - 0.28 * Math.pow(Math.hypot(x - cx, y - cy) / maxd, 2);
-      out[i] = clamp(r * v); out[i + 1] = clamp(g * v); out[i + 2] = clamp(b * v); out[i + 3] = 255;
+      const v = 1 - 0.22 * Math.pow(Math.hypot(x - cx, y - cy) / maxd, 2);
+      out[i] = clamp(R * v); out[i + 1] = clamp(G * v); out[i + 2] = clamp(B * v); out[i + 3] = 255;
     }
   }
   return out;
