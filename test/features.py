@@ -1,7 +1,7 @@
 """V7 features on two phones (demo couple): voice dictation, recurring mission won on arrival, reactions,
 a date proposed from a place and accepted, the daily challenge, seasons and trophies.
 Run after `npm run build`:  python3 test/features.py   (SHOTS=dir for screenshots)"""
-import asyncio, os, re, subprocess, tempfile, time, urllib.request
+import asyncio, json, os, re, subprocess, tempfile, time, urllib.request
 from pathlib import Path
 from playwright.async_api import async_playwright, expect
 from ofm_mock import mock_ofm
@@ -14,6 +14,13 @@ VOICE = """window.webkitSpeechRecognition = class { start() { setTimeout(() => {
   stop() { this.onend && this.onend(); } abort() {} };
 window.SpeechRecognition = window.webkitSpeechRecognition;"""
 errors = []
+
+def api(method, path, body=None, token=None):
+    req = urllib.request.Request(URL + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"content-type": "application/json", **({"authorization": f"Bearer {token}"} if token else {})})
+    try:
+        with urllib.request.urlopen(req) as r: return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b"{}")
 
 async def toast(page, text): await expect(page.locator(".toast", has_text=text).first).to_be_visible(timeout=8000)
 async def tab(page, name):
@@ -171,20 +178,33 @@ async def main():
             assert len(await moi.get_by_test_id("date").locator(".navapps a").all()) == 3
             await lea.screenshot(path=str(SHOTS / "f5-rdv-brief.png"))
 
-            step("Défi du jour : proposé en un geste")
+            step("Défi du jour : je le relève en un geste, Moi valide, puis je peux aussi l'envoyer")
             ch = lea.locator(".challenge")
+            mtok = await moi.evaluate("localStorage.dm_token"); ltok = await lea.evaluate("localStorage.dm_token")
+            lea_id = api("GET", "/api/state", None, ltok)[1]["me"]["id"]
             await expect(ch).to_contain_text("Défi du jour")
             title = (await ch.locator("h3").inner_text()).strip()
-            await ch.get_by_role("button", name="Le proposer à Moi").click()
-            await expect(lea.locator("#mt")).to_have_value(re.compile(re.escape(title), re.I))
-            await lea.get_by_role("button", name="Ma position").click()
-            await lea.get_by_role("button", name=re.compile("Envoyer la mission")).click()
+            await expect(ch.get_by_role("button", name=re.compile("Le proposer"))).to_have_count(0)
+            await ch.get_by_role("button", name="💪 Je relève le défi").click()
+            await expect(lea.locator("#mt")).to_have_count(0)  # no form to fill
+            await toast(lea, "Défi relevé")
+            await toast(moi, "relève le défi du jour")
             await tab(lea, "Brief")
-            await expect(lea.locator(".challenge-done")).to_contain_text("Défi du jour envoyé")
+            await expect(ch).to_contain_text("à toi de jouer")
+            mid = next(m["id"] for m in api("GET", "/api/state", None, ltok)[1]["missions"] if m.get("challengeDay") and m["toUser"] == lea_id)
+            assert api("POST", f"/api/missions/{mid}/done", {}, ltok)[0] == 200
+            await expect(ch).to_contain_text("doit valider")
+            assert api("POST", f"/api/missions/{mid}/validate", {}, mtok)[0] == 200
+            await expect(ch).to_contain_text("Défi réussi 🎉")
+            await lea.screenshot(path=str(SHOTS / "f6-defi.png"))
+            await ch.get_by_role("button", name="ou l'envoyer à Moi").click()
+            await toast(lea, "Défi envoyé")
+            await expect(ch).to_contain_text("Aussi envoyé à Moi")
+            assert any(m["title"].lower() == title.lower() and m["toUser"] != lea_id for m in api("GET", "/api/state", None, mtok)[1]["missions"])
 
             step("Saison du mois et nouveaux trophées")
             await tab(lea, "Progr")
-            await expect(lea.get_by_test_id("season")).to_contain_text("1")
+            await expect(lea.get_by_test_id("season")).to_contain_text("2")  # the mission + the daily challenge
             await expect(lea.locator(".season")).to_contain_text("Saison de")
             names = await lea.locator(".ach b").all_inner_texts()
             for n in ("Champion de la semaine", "Champion du mois", "Rendez-vous galant", "Pile sur place", "Mots doux"):

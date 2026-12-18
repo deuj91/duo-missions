@@ -254,7 +254,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       const d = distanceKm(geo.pos, m);
       const cameFromAway = wasFar.current.get(m.id) === true;
       wasFar.current.set(m.id, d > radius * 1.5);
-      if (arrived.current.has(m.id)) continue;
+      if (arrived.current.has(m.id) || m.challengeDay) continue; // a daily challenge has no real place to reach
       if (d <= radius) {
         // "won on arrival" needs a real arrival: being away, then here (not a mission set up where I already stand)
         if (m.autoDone && !cameFromAway) continue;
@@ -524,7 +524,9 @@ export default function Main({ state: raw, reload, logout, fb }) {
         {tab === 'brief' && <BriefView missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
           busy={busy} challenge={state.challenge} dates={state.dates || []}
           offers={state.offers || []} onOffer={offerAct} onNewOffer={sendOffer}
-          onChallenge={() => { const c = state.challenge; setDraft({ ...emptyDraft(), title: c.title, description: c.description || '', category: c.category, pos: geo.pos || null }); setSheet('create'); }}
+          onChallenge={how => act(() => api('POST', '/challenge', { action: how, ...(geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }), m => {
+            if (how === 'take') { toast('Défi relevé 💪', `Fais-le, puis « C'est fait » : ${partner.name} validera`); if (m?.id) openMission(m); } else toast('Défi envoyé 🎯', `${partner.name} l'a dans ses missions`);
+          })}
           onDate={(d, a) => (a === 'cancel'
             ? setAsk({ text: `Annuler le rendez-vous « ${d.place} » ? ${partner.name} sera prévenu·e.`, yes: 'Annuler le rendez-vous', no: 'Garder', onYes: () => act(() => api('POST', `/dates/${d.id}/cancel`), () => toast('Rendez-vous annulé', d.place)) })
             : act(() => api('POST', `/dates/${d.id}/${a}`), () => (a === 'accept' ? (banner('Rendez-vous accepté 💘', d.place), fanfare()) : toast('Réponse envoyée', `${partner.name} est prévenu·e`))))} />}

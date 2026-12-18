@@ -1078,3 +1078,13 @@ html[data-theme=light] .tabs button[aria-selected=true] { color: var(--pink-text
 .solo-sos .btn.sos { flex: 1; min-height: 52px; }
 .batt { font-size: 12px; font-weight: 800; color: var(--mute); }
 .batt.low { color: var(--badt); }
+.wp-status { margin: 8px 0 4px; font-size: 13px; color: var(--mute); text-align: center; min-height: 18px; }
+.pp-places { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: -2px 0 12px; padding: 10px 14px; border-radius: 14px; background: rgb(var(--fg) / .06); border: 1px solid var(--line); text-align: left; font-weight: 800; font-size: 15px; }
+.pp-places small { font-weight: 600; font-size: 12.5px; color: var(--mute); }
+.pp-zone { color: var(--okt) !important; font-weight: 700; }
+.zone-form .wide { width: 100%; margin-bottom: 8px; }
+.zones .members li { gap: 6px; }
+.challenge .ch-state { margin: 10px 0 0; font-weight: 800; color: var(--okt); }
+.challenge .ch-send { display: block; margin: 10px auto 0; }
+.challenge .ch-sent { margin: 8px 0 0; text-align: center; }
+.challenge.won { border-color: rgba(90, 209, 122, .55); }

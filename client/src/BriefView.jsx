@@ -29,6 +29,27 @@ function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
   );
 }
 
+/* the daily challenge: I take it up myself (my partner validates it), or I send it in one tap */
+function Challenge({ challenge, missions, me, partner, busy, onChallenge, onOpen }) {
+  const today = m => m.challengeDay === challenge.day;
+  const mine = missions.find(m => today(m) && m.toUser === me.id);
+  const sent = missions.find(m => today(m) && m.toUser === partner.id);
+  const state = !mine ? null : mine.status === 'validated' ? 'won' : mine.status === 'done' ? 'wait' : mine.status === 'open' ? 'todo' : 'other';
+  return (
+    <section className={`challenge${state === 'won' ? ' won' : ''}`} aria-label="Défi du jour">
+      <div className="ch-top"><span className="ch-tag">Défi du jour 🎯</span><i dangerouslySetInnerHTML={{ __html: catIcon(challenge.category, 18, 'currentColor') }} /></div>
+      <h3>{challenge.title}</h3>
+      {challenge.description && <p className="muted">{challenge.description}</p>}
+      {!mine && <button className="btn" disabled={busy} onClick={() => onChallenge('take')}>💪 Je relève le défi</button>}
+      {state === 'todo' && <><p className="ch-state">Défi relevé : à toi de jouer 💪</p><button className="btn" onClick={() => onOpen(mine.id)}>C'est fait ✓</button></>}
+      {state === 'wait' && <p className="ch-state">Bravo ! {partner.name} doit valider pour ton point ✓</p>}
+      {state === 'won' && <p className="ch-state">Défi réussi 🎉 +{mine.points} point{mine.points > 1 ? 's' : ''}</p>}
+      {!sent ? <button className="link ch-send" disabled={busy} onClick={() => onChallenge('send')}>ou l'envoyer à {partner.name}</button>
+        : <p className="muted small ch-sent">{sent.status === 'validated' ? `${partner.name} a réussi ce défi 🎉` : `Aussi envoyé à ${partner.name} ✓`}</p>}
+    </section>
+  );
+}
+
 export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy }) {
   const byDue = (a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || b.createdAt.localeCompare(a.createdAt);
   const toValidate = missions.filter(m => m.fromUser === me.id && m.status === 'done');
@@ -48,17 +69,7 @@ export default function BriefView({ missions, me, partner, newIds, myPos, now, o
         <h2 className="title">Brief</h2>
         <button className="btn sm" onClick={onCreate}>+ Nouvelle mission</button>
       </div>
-      {challenge && (() => {
-        const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
-        return missions.some(m => m.fromUser === me.id && m.title === challenge.title && Date.parse(m.createdAt) >= t0.getTime());
-      })() ? <p className="challenge-done">Défi du jour envoyé à {partner.name} ✓</p> : challenge && (
-        <section className="challenge" aria-label="Défi du jour">
-          <div className="ch-top"><span className="ch-tag">Défi du jour 🎯</span><i dangerouslySetInnerHTML={{ __html: catIcon(challenge.category, 18, 'currentColor') }} /></div>
-          <h3>{challenge.title}</h3>
-          {challenge.description && <p className="muted">{challenge.description}</p>}
-          <button className="btn" onClick={onChallenge}>Le proposer à {partner.name}</button>
-        </section>
-      )}
+      {challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
       <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />
       <Dates dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
       {toValidate.length > 0 && <Section title="À valider par toi" list={toValidate} />}

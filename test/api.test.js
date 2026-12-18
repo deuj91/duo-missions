@@ -553,6 +553,26 @@ test('rendez-vous : proposer un lieu et une heure, l\'autre accepte ou refuse ; 
   assert.equal((await call('POST', '/api/dates/inconnu/accept', null, lucas)).status, 404);
 });
 
+test('défi du jour : je le relève (mon couple valide) ou je l\'envoie en un geste', async () => {
+  const L = await state(lucas), E = await state(lea);
+  const day = L.challenge.day;
+  assert.equal((await call('POST', '/api/challenge', { action: 'autre' }, lucas)).status, 400);
+  assert.equal((await call('POST', '/api/challenge', { action: 'take' }, intrus)).status, 409);
+  let r = await call('POST', '/api/challenge', { action: 'take', lat: 35.1, lng: 33.3 }, lucas);
+  assert.equal(r.status, 201);
+  assert.deepEqual([r.body.title, r.body.toUser, r.body.fromUser, r.body.challengeDay, r.body.lat], [L.challenge.title, L.me.id, E.me.id, day, 35.1]);
+  assert.equal((await call('POST', '/api/challenge', { action: 'take' }, lucas)).status, 409, 'une fois par jour');
+  // done by him, validated by her: his point
+  assert.equal((await call('POST', `/api/missions/${r.body.id}/done`, {}, lucas)).status, 200);
+  assert.equal((await call('POST', `/api/missions/${r.body.id}/validate`, {}, lucas)).status, 403, 'pas lui-même');
+  assert.equal((await call('POST', `/api/missions/${r.body.id}/validate`, {}, lea)).status, 200);
+  // sent to her in one tap (no form), once
+  r = await call('POST', '/api/challenge', { action: 'send', lat: 35.2, lng: 33.4 }, lucas);
+  assert.equal(r.status, 201); assert.equal(r.body.toUser, E.me.id);
+  assert.equal((await call('POST', '/api/challenge', { action: 'send' }, lucas)).status, 409);
+  assert.equal((await call('POST', '/api/challenge', { action: 'take' }, lea)).status, 409, 'elle l\'a déjà');
+});
+
 test('défi du jour : le même pour les deux, et une seule notification le matin', async () => {
   const a = (await state(lucas)).challenge, b = (await state(lea)).challenge;
   assert.ok(a.title && a.category && a.day); assert.deepEqual(a, b);
@@ -1303,6 +1323,69 @@ test('batterie partagée et bouton SOS', async () => {
     await c2('PUT', '/api/me/sos-contacts', { people: [L.me.id] }, lea);
     assert.deepEqual((await st2(lea)).me.sosContacts, [L.me.id]);
     void E;
+  } finally { srv2.close(); }
+});
+
+test('zones favorites : arrivée et départ automatiques, sans trajet', async () => {
+  const sent = [];
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (to, p) => { sent.push({ ...p, id: to }); } } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  const st2 = async t => (await c2('GET', '/api/state', null, t)).body;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const at = async (lat, lng, acc = 10) => { await wait(4100); await c2('PUT', '/api/location', { lat, lng, acc }, lea); await app2.locals.zoneJob; await wait(30); };
+  try {
+    const L = await st2(lucas);
+    await c2('PATCH', '/api/me', { shareLocation: true, gender: 'f' }, lea);
+    // validation
+    assert.equal((await c2('POST', '/api/zones', { kind: 'travail', name: 'Bureau', lat: 35.2, lng: 33.4, radius: 10, people: [L.me.id] }, lea)).status, 400);
+    assert.equal((await c2('POST', '/api/zones', { kind: 'travail', name: 'Bureau', lat: 35.2, lng: 33.4, people: [(await st2(intrus)).me.id] }, lea)).status, 403);
+    let r = await c2('POST', '/api/zones', { kind: 'travail', name: 'Bureau', lat: 35.2, lng: 33.4, radius: 150, people: [L.me.id], arrive: true, leave: true }, lea);
+    assert.equal(r.status, 201); const zid = r.body.id;
+    assert.equal(r.body.emoji, '💼');
+    // first fix: only sets where she is (not an "arrival")
+    sent.length = 0;
+    await at(35.25, 33.4);
+    assert.equal(sent.length, 0);
+    // she comes in: "Léa est arrivée au travail"
+    await at(35.2005, 33.4);
+    assert.equal(sent.find(x => x.id === L.me.id)?.title, '💼 Léa est arrivée au travail');
+    let o = (await st2(lucas)).circle.zones.others.find(z => z.id === zid);
+    assert.equal(o.inside, true); assert.equal(o.lat, undefined, 'il ne voit pas l\'emplacement exact');
+    // GPS wobble at the edge: nothing
+    sent.length = 0;
+    await at(35.2017, 33.4); // ~190 m: between the radius and the exit margin
+    assert.equal(sent.length, 0);
+    // she leaves, but less than 5 min later: not told yet (no ping-pong)
+    await at(35.21, 33.4);
+    assert.equal(sent.length, 0);
+    await db.query(`UPDATE zones SET changed_at=now() - interval '6 minutes' WHERE id=$1`, [zid]);
+    await at(35.21, 33.4);
+    assert.equal(sent.find(x => x.id === L.me.id)?.title, 'Léa a quitté le travail 💼');
+    // an imprecise position never counts
+    sent.length = 0;
+    await db.query(`UPDATE zones SET changed_at=now() - interval '6 minutes' WHERE id=$1`, [zid]);
+    await at(35.2, 33.4, 900);
+    assert.equal(sent.length, 0);
+    // "maison" becomes the home of "je rentre"; arriving at the end of a trip home is told once (by the trip)
+    r = await c2('POST', '/api/zones', { kind: 'maison', name: 'Maison', lat: 35.3, lng: 33.5, radius: 120, people: [L.me.id] }, lea);
+    assert.equal(r.body.emoji, '🏠');
+    assert.deepEqual((await st2(lea)).circle.home, { lat: 35.3, lng: 33.5 });
+    await at(35.31, 33.5);
+    const trip = await c2('POST', '/api/trips', { dest: 'home', people: [L.me.id], from: { lat: 35.31, lng: 33.5 } }, lea);
+    assert.equal(trip.status, 201);
+    await db.query(`UPDATE trips SET last_at=now() - interval '10 minutes' WHERE id=$1`, [trip.body.id]);
+    sent.length = 0;
+    await at(35.3002, 33.5);
+    const titles = sent.filter(x => x.id === L.me.id).map(x => x.title);
+    assert.deepEqual(titles, ['Léa est bien arrivée 🏠'], titles);
+    // edit (no departure alerts), then a friend removed from the people is not told
+    assert.equal((await c2('PATCH', `/api/zones/${zid}`, { leave: false, people: [] }, lea)).body.leave, false);
+    assert.equal((await st2(lucas)).circle.zones.others.find(z => z.id === zid), undefined);
+    assert.equal((await c2('DELETE', `/api/zones/${zid}`, null, lucas)).status, 404);
+    assert.equal((await c2('DELETE', `/api/zones/${zid}`, null, lea)).body.ok, true);
+    assert.equal((await st2(lea)).circle.zones.mine.length, 1);
   } finally { srv2.close(); }
 });
 

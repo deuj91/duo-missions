@@ -76,7 +76,7 @@ function limiter({ windowMs, max }) {
 const iso = d => (d ? new Date(d).toISOString() : null);
 const mapMission = r => ({
   id: r.id, fromUser: r.from_user, toUser: r.to_user, title: r.title, description: r.description,
-  category: r.category, points: r.points, lat: r.lat, lng: r.lng, address: r.address, status: r.status,
+  category: r.category, points: r.points, challengeDay: r.challenge_day || null, challengeTaken: !!r.challenge_taken, lat: r.lat, lng: r.lng, address: r.address, status: r.status,
   createdAt: iso(r.created_at), doneAt: iso(r.done_at), validatedAt: iso(r.validated_at),
   dueAt: iso(r.due_at), proofId: r.proof_id || null, budget: r.budget_cents || 0, spent: r.spent_cents ?? null,
   cancelledBy: r.cancelled_by || null, cancelledAt: iso(r.cancelled_at),
@@ -423,7 +423,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       offers: offers.map(mapOffer),
       circle, chat: { unread: circle.unread },
       moods: Object.fromEntries(moods.map(m => [m.user_id, { mood: m.mood, note: m.note, day: m.day, missionId: m.mission_id || null, at: iso(m.created_at) }])),
-      challenge: challengeFor(cid, dayKey(localNow(user.tz))), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
+      challenge: (() => { const day = dayKey(localNow(user.tz)); return { ...challengeFor(cid, day), day }; })(), rewards: rewards.map(mapReward), purchases: purchases.map(mapPurchase), balances,
       wallet: { pots, incoming, tx: txs.map(mapTx) },
     };
   }
@@ -603,6 +603,112 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return rows.map(t => ({ ...mapTrip(t, user.id), battery: t.status === 'active' ? batteryOf(t) : null }));
   }
 
+  /* ---------- favourite zones: "Lyna est arrivée au travail 💼", without starting a trip ---------- */
+  const ZONE_KINDS = {
+    maison: { emoji: '🏠', at: 'à la maison', from: 'la maison' },
+    travail: { emoji: '💼', at: 'au travail', from: 'le travail' },
+    sport: { emoji: '🏋️', at: 'à la salle de sport', from: 'la salle de sport' },
+    ecole: { emoji: '🎓', at: 'à l\'école', from: 'l\'école' },
+    famille: { emoji: '👨‍👩‍👧', at: 'chez sa famille', from: 'chez sa famille' },
+    autre: { emoji: '📍', at: null, from: null },
+  };
+  const zoneAt = z => ZONE_KINDS[z.kind]?.at || `à ${z.name}`;
+  const zoneFrom = z => ZONE_KINDS[z.kind]?.from || z.name;
+  const ZONE_GAP = Number(process.env.ZONE_GAP_MS) || 5 * 60_000; // a new event for the same zone at least 5 min after the last one (no ping-pong at the edge)
+  const mapZone = (z, me) => ({ id: z.id, by: z.user_id, name: z.name, kind: z.kind, emoji: z.emoji, inside: z.inside, since: iso(z.changed_at),
+    ...(z.user_id === me ? { lat: z.lat, lng: z.lng, radius: z.radius, people: JSON.parse(z.people || '[]'), arrive: z.on_arrive, leave: z.on_leave } : {}) });
+  async function zoneAudience(user, people) {
+    if (!Array.isArray(people)) fail(400, 'Choisis qui prévenir');
+    return people.length ? audience(user, people.map(String), []) : [];
+  }
+  async function trackZones(user, lat, lng, acc) {
+    if (acc == null || acc > 250) return; // too vague to say "arrived" or "left"
+    const zones = await db.query('SELECT * FROM zones WHERE user_id=$1', [user.id]);
+    if (!zones.length) return;
+    // only people still close to them (a removed friend is not told any more)
+    const partner = user.couple_id ? await partnerOf(db.query, user) : null;
+    const still = new Set([...(await relatedIds(user.id)), ...(partner ? [partner.id] : [])]);
+    for (const z of zones) {
+      const d = metres(lat, lng, z.lat, z.lng);
+      // inside: within the radius (with a little of the GPS margin); outside: clearly beyond it, so the edge doesn't flicker
+      const now = d <= z.radius + Math.min(acc, 50) ? true : d > z.radius + 100 + Math.min(acc, 100) ? false : null;
+      if (now === null || now === z.inside) continue;
+      const first = z.inside === null || z.inside === undefined;
+      const recent = z.changed_at && Date.now() - new Date(z.changed_at).getTime() < ZONE_GAP;
+      if (!first && recent) continue;
+      // the first fix only says where the person is: no time is known, and it doesn't hold back the next real arrival
+      const [y] = await db.query(`UPDATE zones SET inside=$2, changed_at=${first ? 'NULL' : 'now()'} WHERE id=$1 AND inside IS DISTINCT FROM $2 RETURNING *`, [z.id, now]);
+      if (!y) continue;
+      const ids = JSON.parse(y.people || '[]').filter(id => still.has(id));
+      notifyUsers([user.id, ...ids], { kind: 'zone', id: y.id, by: user.id, zone: mapZone(y, null) }, null);
+      if (first || !ids.length) continue; // the first fix only sets where the person is, it isn't an arrival
+      if (now && !y.on_arrive) continue;
+      if (!now && !y.on_leave) continue;
+      // coming home at the end of a trip home: the trip already told it
+      if (now) {
+        const ended = await db.query(`SELECT dest_lat, dest_lng FROM trips WHERE user_id=$1 AND status='arrived' AND ended_at > now() - interval '3 minutes'`, [user.id]);
+        if (ended.some(t => metres(t.dest_lat, t.dest_lng, y.lat, y.lng) <= y.radius + ARRIVE_M)) continue;
+      }
+      const hh = hhmmIn(new Date(), user.tz);
+      notifyUsers(ids, { kind: 'zone', id: y.id, by: user.id }, now
+        ? { title: `${y.emoji} ${user.name} est ${arrivedWord(user)} ${zoneAt(y)}`, body: `À ${hh} · position GPS` }
+        : { title: `${user.name} a quitté ${zoneFrom(y)} ${y.emoji}`, body: `À ${hh}` });
+    }
+  }
+  app.locals.trackZones = trackZones;
+  // the zones of the people who tell me where they are (only "at home", never the place itself)
+  async function zonesFor(user) {
+    const mine = await db.query('SELECT * FROM zones WHERE user_id=$1 ORDER BY created_at', [user.id]);
+    const theirs = await db.query('SELECT * FROM zones WHERE people LIKE $1 AND user_id<>$2', [`%"${user.id}"%`, user.id]);
+    return { mine: mine.map(z => mapZone(z, user.id)), others: theirs.filter(z => JSON.parse(z.people || '[]').includes(user.id)).map(z => mapZone(z, user.id)) };
+  }
+  const zoneBody = async (user, b, z = {}) => {
+    const kind = b.kind !== undefined ? String(b.kind) : z.kind || 'autre';
+    if (!ZONE_KINDS[kind]) fail(400, 'Type de lieu inconnu');
+    const name = b.name !== undefined ? optText(b.name, 'Nom', 30) : z.name;
+    if (!name) fail(400, 'Donne un nom à ce lieu');
+    const lat = b.lat !== undefined ? coord(b.lat, 'Latitude', 90) : z.lat, lng = b.lng !== undefined ? coord(b.lng, 'Longitude', 180) : z.lng;
+    if (lat == null || lng == null) fail(400, 'Choisis l\'emplacement');
+    const radius = b.radius !== undefined ? Math.round(Number(b.radius)) : z.radius ?? 150;
+    if (!Number.isFinite(radius) || radius < 50 || radius > 2000) fail(400, 'Rayon entre 50 m et 2 km');
+    const people = b.people !== undefined ? await zoneAudience(user, b.people) : JSON.parse(z.people || '[]');
+    const arrive = b.arrive !== undefined ? !!b.arrive : z.on_arrive ?? true, leave = b.leave !== undefined ? !!b.leave : z.on_leave ?? false;
+    return { kind, name, emoji: ZONE_KINDS[kind].emoji, lat, lng, radius, people, arrive, leave };
+  };
+  app.post('/api/zones', auth, async (req, res) => {
+    const [{ n }] = await db.query('SELECT count(*)::int AS n FROM zones WHERE user_id=$1', [req.user.id]);
+    if (n >= 10) fail(400, '10 lieux au maximum');
+    const z = await zoneBody(req.user, req.body || {});
+    // where is the person now? "j'y suis" (added at their own position) says it; else their last position of the past 10 min, if any
+    let inside = req.body?.here === true ? true : null;
+    if (inside === null) {
+      const [u] = await db.query(`SELECT loc_lat, loc_lng FROM users WHERE id=$1 AND loc_at > now() - interval '10 minutes'`, [req.user.id]);
+      if (u?.loc_lat != null) inside = metres(u.loc_lat, u.loc_lng, z.lat, z.lng) <= z.radius;
+    }
+    const [y] = await db.query(`INSERT INTO zones(id, user_id, name, kind, emoji, lat, lng, radius, people, on_arrive, on_leave, inside) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [crypto.randomUUID(), req.user.id, z.name, z.kind, z.emoji, z.lat, z.lng, z.radius, JSON.stringify(z.people), z.arrive, z.leave, inside]);
+    if (z.kind === 'maison') await db.query('UPDATE users SET home_lat=$2, home_lng=$3 WHERE id=$1', [req.user.id, z.lat, z.lng]); // "je rentre" goes there too
+    notifyUsers([req.user.id, ...z.people], { kind: 'zone', id: y.id, by: req.user.id }, null);
+    res.status(201).json(mapZone(y, req.user.id));
+  });
+  app.patch('/api/zones/:id', auth, async (req, res) => {
+    const [z] = await db.query('SELECT * FROM zones WHERE id=$1 AND user_id=$2', [req.params.id, req.user.id]);
+    if (!z) fail(404, 'Lieu introuvable');
+    const n = await zoneBody(req.user, req.body || {}, z);
+    const moved = n.lat !== z.lat || n.lng !== z.lng || n.radius !== z.radius;
+    const [y] = await db.query(`UPDATE zones SET name=$2, kind=$3, emoji=$4, lat=$5, lng=$6, radius=$7, people=$8, on_arrive=$9, on_leave=$10${moved ? ', inside=NULL, changed_at=NULL' : ''} WHERE id=$1 RETURNING *`,
+      [z.id, n.name, n.kind, n.emoji, n.lat, n.lng, n.radius, JSON.stringify(n.people), n.arrive, n.leave]);
+    if (n.kind === 'maison' && moved) await db.query('UPDATE users SET home_lat=$2, home_lng=$3 WHERE id=$1', [req.user.id, n.lat, n.lng]);
+    notifyUsers([...new Set([req.user.id, ...n.people, ...JSON.parse(z.people || '[]')])], { kind: 'zone', id: y.id, by: req.user.id }, null);
+    res.json(mapZone(y, req.user.id));
+  });
+  app.delete('/api/zones/:id', auth, async (req, res) => {
+    const [z] = await db.query('DELETE FROM zones WHERE id=$1 AND user_id=$2 RETURNING people', [req.params.id, req.user.id]);
+    if (!z) fail(404, 'Lieu introuvable');
+    notifyUsers([req.user.id, ...JSON.parse(z.people || '[]')], { kind: 'zone', id: req.params.id, by: req.user.id }, null);
+    res.json({ ok: true });
+  });
+
   /* ---------- shared battery: sent with the position, seen by the partner and the people following a trip or an SOS ---------- */
   async function batteryWatchers(user) {
     const ids = new Set();
@@ -717,6 +823,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     app.locals.sosJob = trackSos(req.user, lat, lng, acc).catch(e => logger.warn?.(`sos: ${e.message}`));
     // a trip in progress ("je rentre") follows the person even when the map sharing is off: it was shared on purpose
     app.locals.tripJob = trackTrip(req.user, lat, lng, acc).catch(e => logger.warn?.(`trajet: ${e.message}`));
+    // favourite zones: arriving home, leaving work… (after the trip: a trip home that just ended is not told twice)
+    app.locals.zoneJob = app.locals.tripJob.then(() => trackZones(req.user, lat, lng, acc)).catch(e => logger.warn?.(`zones: ${e.message}`));
     if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
     lastLoc.set(req.user.id, now);
     const [row] = await db.query('UPDATE users SET loc_lat=$1, loc_lng=$2, loc_acc=$3, loc_heading=$4, loc_at=now() WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at',
@@ -822,6 +930,39 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [p] = await q('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id]);
     return p;
   };
+
+  /* ---------- daily challenge: "je le relève" (it becomes my mission, my partner validates it) or "je te l'envoie" in one tap ---------- */
+  app.post('/api/challenge', auth, needCouple, async (req, res) => {
+    const how = req.body?.action;
+    if (how !== 'take' && how !== 'send') fail(400, 'Action invalide');
+    const partner = await partnerOf(db.query, req.user);
+    if (!partner) fail(409, 'Ton ou ta partenaire doit d\'abord rejoindre le couple');
+    const day = dayKey(localNow(req.user.tz));
+    const ch = challengeFor(req.user.couple_id, day);
+    // take: from my partner to me (they confirm I did it); send: from me to my partner
+    const [from, to] = how === 'take' ? [partner.id, req.user.id] : [req.user.id, partner.id];
+    const [already] = await db.query('SELECT id FROM missions WHERE couple_id=$1 AND challenge_day=$2 AND to_user=$3', [req.user.couple_id, day, to]);
+    if (already) fail(409, how === 'take' ? 'Tu as déjà relevé le défi du jour' : `Le défi du jour est déjà chez ${partner.name}`);
+    // a mission sits on the map: where the person who will do it is (sent by the phone), else their home or last position
+    let lat = null, lng = null;
+    if (how === 'take' && req.body?.lat != null && req.body?.lng != null) { lat = coord(req.body.lat, 'Latitude', 90); lng = coord(req.body.lng, 'Longitude', 180); }
+    if (lat == null) {
+      const [u] = await db.query('SELECT home_lat, home_lng, loc_lat, loc_lng FROM users WHERE id=$1', [to]);
+      [lat, lng] = u?.loc_lat != null ? [u.loc_lat, u.loc_lng] : u?.home_lat != null ? [u.home_lat, u.home_lng] : [null, null];
+    }
+    if (lat == null && req.body?.lat != null && req.body?.lng != null) { lat = coord(req.body.lat, 'Latitude', 90); lng = coord(req.body.lng, 'Longitude', 180); }
+    if (lat == null) {
+      const [u] = await db.query('SELECT home_lat, home_lng, loc_lat, loc_lng FROM users WHERE id=$1', [req.user.id]);
+      [lat, lng] = u?.loc_lat != null ? [u.loc_lat, u.loc_lng] : u?.home_lat != null ? [u.home_lat, u.home_lng] : [null, null];
+    }
+    if (lat == null) fail(400, 'Active ta position pour relever le défi');
+    const [r] = await db.query(`INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,challenge_day,challenge_taken,lat,lng)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [crypto.randomUUID(), req.user.couple_id, from, to, ch.title, ch.description || null, ch.category, POINT, day, how === 'take', lat, lng]);
+    notify(req.user.couple_id, { kind: 'mission_new', id: r.id, by: req.user.id }, how === 'take'
+      ? { title: `${req.user.name} relève le défi du jour 🎯`, body: `${ch.title} · tu valideras quand c'est fait` }
+      : { title: `Défi du jour de ${req.user.name} 🎯`, body: `${ch.title} · ${money(POINT)}` });
+    res.status(201).json(mapMission(r));
+  });
 
   app.post('/api/missions', auth, needCouple, async (req, res) => {
     const b = req.body || {};
@@ -1579,7 +1720,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       activityId: p.activity_id, at: iso(p.created_at), votes: Object.fromEntries(pv.filter(v => v.poll_id === p.id).map(v => [v.user_id, v.choice])) }));
     const [hm] = await db.query('SELECT home_lat, home_lng FROM users WHERE id=$1', [user.id]);
     return {
-      walls: await wallsFor(user), sos: await sosFor(user),
+      walls: await wallsFor(user), sos: await sosFor(user), zones: await zonesFor(user),
       day, mine, matches, board, polls, trips: await tripsFor(user), home: hm?.home_lat != null ? { lat: hm.home_lat, lng: hm.home_lng } : null,
       blocked: blocked.map(b => ({ id: b.id, name: b.name })),
       requests: incoming.map(u => ({ id: u.id, name: u.name, avatarId: null })), asked: outgoing, // photos stay private until friends
@@ -2115,6 +2256,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- chat wallpapers: a ready-made theme or a photo from the phone, per conversation or for all ---------- */
+  const wallPushAt = new Map();
   const WALLS = new Set(['vice', 'nuit', 'coeurs', 'ocean', 'aurore', 'neon', 'pastel', 'galaxie', 'montagnes', 'motifs', 'plage', 'confettis']);
   async function wallsFor(user) {
     const rows = await db.query('SELECT conv, wall, dim, image_id FROM chat_walls WHERE user_id=$1', [user.id]);
@@ -2151,7 +2293,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     if (both) {
       const other = c.ids.filter(id => id !== req.user.id);
-      notifyUsers([req.user.id, ...other], { kind: 'wall', conv: c.conv, by: req.user.id }, { title: `${req.user.name} a changé le fond de votre discussion 🎨`, body: wall === 'none' ? 'Fond par défaut' : 'Ouvre la discussion pour le voir' });
+      // trying several themes in a row: one notification on the phone (2 min apart), the rest only refreshes the app
+      const k = `${req.user.id}|${c.conv}`, quiet = Date.now() - (wallPushAt.get(k) || 0) < 120_000;
+      if (!quiet) wallPushAt.set(k, Date.now());
+      notifyUsers([req.user.id, ...other], { kind: 'wall', conv: c.conv, by: req.user.id }, quiet ? null : { title: `${req.user.name} a changé le fond de votre discussion 🎨`, body: wall === 'none' ? 'Fond par défaut' : 'Ouvre la discussion pour le voir' });
     } else notifyUsers([req.user.id], { kind: 'wall', conv, by: req.user.id }, null);
     res.json({ walls: await wallsFor(req.user) });
   });

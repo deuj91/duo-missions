@@ -199,7 +199,8 @@ export default function App() {
           const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || st?.circle?.people?.[ev.by]?.name || 'Quelqu\'un';
           toast('Nouveau surnom ✏️', `${who} vous a renommé${st?.me?.gender === 'f' ? 'e' : ''} en ${ev.name}`);
         }
-        if (ev.kind === 'wall' && ev.by !== stateRef.current?.me.id) {
+        if (ev.kind === 'wall' && ev.by !== stateRef.current?.me.id && Date.now() - (window.__looveWallToast?.[ev.conv] || 0) > 120_000) {
+          window.__looveWallToast = { ...(window.__looveWallToast || {}), [ev.conv]: Date.now() }; // one toast while they try several themes
           const st = stateRef.current;
           const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || 'Ton proche';
           toast(`${who} a changé le fond de votre discussion 🎨`, 'Ouvre la discussion pour le voir');
@@ -310,6 +311,14 @@ export default function App() {
       else if (pt && pt.status === 'active' && t.status === 'expired') toast('Ton trajet a expiré', 'Ton arrivée n\'a pas pu être confirmée', 'bad');
       else if (pt && !pt.lost && t.lost) toast('Position non reçue 📡', 'Garde Loove ouverte jusqu\'à l\'arrivée');
     }
+    const oldZ = new Map(((o.zones || {}).others || []).map(z => [z.id, z]));
+    for (const z of (c.zones || {}).others || []) {
+      const pz = oldZ.get(z.id);
+      if (!pz || pz.inside === z.inside || pz.inside == null || z.since == null) continue;
+      const at = { maison: 'à la maison', travail: 'au travail', sport: 'à la salle de sport', ecole: 'à l\'école', famille: 'chez sa famille' }[z.kind] || `à ${z.name}`;
+      const from = { maison: 'la maison', travail: 'le travail', sport: 'la salle de sport', ecole: 'l\'école', famille: 'chez sa famille' }[z.kind] || z.name;
+      toast(z.inside ? `${z.emoji} ${name(z.by)} est arrivé·e ${at}` : `${name(z.by)} a quitté ${from} ${z.emoji}`, 'Position GPS');
+    }
     const oldS = new Map((o.sos || []).map(x => [x.id, x]));
     for (const x of c.sos || []) {
       const px = oldS.get(x.id);
@@ -337,7 +346,10 @@ export default function App() {
     const old = new Map(before.missions.map(m => [m.id, m]));
     for (const m of state.missions) {
       const o = old.get(m.id);
-      if (!o && m.toUser === me) toast(m.fromMood ? `Mission du cœur de ${pName} 💗` : `Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
+      // the daily challenge taken up by my partner (I'll validate it); one I took myself is not a "new mission"
+      if (!o && m.challengeTaken && m.fromUser === me) toast(`${pName} relève le défi du jour 🎯`, `${m.title} : tu valideras quand c'est fait`);
+      else if (!o && m.challengeTaken && m.toUser === me) { /* mine */ }
+      else if (!o && m.toUser === me) toast(m.fromMood ? `Mission du cœur de ${pName} 💗` : `Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
       else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `${m.autoAt ? 'Arrivé·e sur place · ' : ''}+${money(m.points)} · ${m.title}`); fanfare(); }
       else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
       else if (o && o.status === 'done' && m.status === 'open' && m.toUser === me) toast(`${pName} n'a pas validé`, `${m.title} : encore un effort !`);

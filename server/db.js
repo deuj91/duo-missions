@@ -451,6 +451,26 @@ CREATE TABLE IF NOT EXISTS sos (
   last_lat DOUBLE PRECISION, last_lng DOUBLE PRECISION, last_acc REAL, last_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS sos_user ON sos(user_id, status);
+-- V21: favourite zones (home, work…): arrival and departure told automatically
+CREATE TABLE IF NOT EXISTS zones (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'autre',
+  emoji TEXT NOT NULL DEFAULT '📍',
+  lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL,
+  radius INT NOT NULL DEFAULT 150,
+  people TEXT,
+  on_arrive BOOLEAN NOT NULL DEFAULT true,
+  on_leave BOOLEAN NOT NULL DEFAULT false,
+  inside BOOLEAN,
+  changed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS zones_user ON zones(user_id);
+-- V22: the daily challenge, taken up by oneself (validated by the partner) or sent in one tap
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

@@ -10,6 +10,7 @@ import { ReportForm } from './Report.jsx';
 import { TripForm, ArrivedForm, TripBar, useTripSender } from './Trip.jsx';
 import ShopList from './ShopList.jsx';
 import { SosButton, SosBars, SosSettings } from './Sos.jsx';
+import { ZonesPane, zoneLine } from './Zones.jsx';
 import { batteryLabel } from './battery.js';
 import Polls from './Polls.jsx';
 
@@ -140,7 +141,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
         <span aria-hidden="true" />
       </div>
       <header className="pp-h">
-        <h2>{pane ? { mood: 'Mon humeur', activity: 'Proposer une activité', circle: 'Nouveau cercle', invite: 'Inviter des proches', person: pane.target?.name, board: 'Classement', album: 'Souvenirs', cset: 'Réglages du cercle', trip: 'Je rentre', arrived: 'Bien arrivé·e', polls: 'Sondages', list: 'Liste partagée' }[pane.kind] : 'Mes proches'}</h2>
+        <h2>{pane ? { mood: 'Mon humeur', activity: 'Proposer une activité', circle: 'Nouveau cercle', invite: 'Inviter des proches', person: pane.target?.name, board: 'Classement', album: 'Souvenirs', cset: 'Réglages du cercle', trip: 'Je rentre', zones: 'Mes lieux', arrived: 'Bien arrivé·e', polls: 'Sondages', list: 'Liste partagée' }[pane.kind] : 'Mes proches'}</h2>
         {pane && <button className="link" onClick={() => setPane(null)}>‹ Retour</button>}
         <button className="xbtn" onClick={close} aria-label="Fermer le menu">×</button>
       </header>
@@ -152,6 +153,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
           {pane?.kind === 'invite' && <Invite me={state.me} busyAct={act} />}
           {pane?.kind === 'person' && <PersonActions p={pane.target} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'trip' && <TripForm c={c} busyAct={act} onDone={close} />}
+          {pane?.kind === 'zones' && <ZonesPane c={c} busyAct={act} />}
           {pane?.kind === 'arrived' && <ArrivedForm c={c} busyAct={act} onDone={close} />}
           {pane?.kind === 'polls' && <Polls g={c.circles.find(x => x.id === pane.target.id) || pane.target} c={c} me={state.me} busyAct={act} />}
           {pane?.kind === 'list' && <ShopList scope={pane.target.scope} title={pane.target.title} me={state.me} names={c.names} toast={toast} />}
@@ -165,13 +167,14 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
   </>);
 }
 
-function Row({ p, rel, conv, onChat, setPane, myMood }) {
+function Row({ p, rel, conv, onChat, setPane, myMood, where }) {
   return (
     <li className="pp-row" data-testid={`person-${rel}`}>
       <Avatar user={p} size={44} rel={rel} />
       <span className="pp-tx">
         <b>{p.name}{p.realName && <span className="realname"> ({p.realName})</span>}</b>
         <small className={p.online ? 'on' : ''}>{seenLabel(p) || (rel === 'couple' ? 'Ton couple' : 'Ami·e')}{p.battery && <span className={`batt${p.battery.level <= 15 && !p.battery.charging ? ' low' : ''}`}> · {batteryLabel(p.battery)}</span>}</small>
+        {where && <small className="pp-zone">{where}</small>}
         {p.mood && <small className="pp-mood">{moodLabel(p.mood)}</small>}
       </span>
       <span className="pp-acts">
@@ -194,6 +197,7 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast })
       <button className="btn ghost" onClick={() => setPane({ kind: 'arrived' })}>✅ Bien arrivé·e</button>
       <SosButton state={state} reload={reload} toast={toast} />
     </div>
+    <button className="pp-places" onClick={() => setPane({ kind: 'zones' })}>📍 Mes lieux <small>{(c.zones?.mine || []).length ? `${c.zones.mine.length} lieu${c.zones.mine.length > 1 ? 'x' : ''} · arrivées automatiques` : 'Maison, travail… : tes proches prévenus tout seuls'}</small></button>
     <div className="pp-me">
       <span>Mon humeur du jour : <b>{c.mine?.['*'] ? moodLabel(c.mine['*']) : 'pas encore dite'}</b></span>
       <button className="btn sm ghost" onClick={() => setPane({ kind: 'mood', target: null })}>Changer</button>
@@ -222,14 +226,14 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast })
     {c.partner ? (
       <section className="pp-sec">
         <h3>Mon couple</h3>
-        <ul><Row p={c.partner} rel="couple" conv={conv(c.partner.id)} onChat={onChat} setPane={setPane} myMood={c.mine?.[c.partner.id] || c.mine?.['*']} /></ul>
+        <ul><Row p={c.partner} rel="couple" conv={conv(c.partner.id)} onChat={onChat} setPane={setPane} myMood={c.mine?.[c.partner.id] || c.mine?.['*']} where={zoneLine(c.zones, c.partner.id)} /></ul>
       </section>
     ) : onCouple && (
       <section className="pp-sec"><button className="btn ghost wide" onClick={onCouple}>💞 Former mon couple</button></section>
     )}
     <section className="pp-sec">
       <h3>Mes amis <span className="count">{c.friends.length}</span></h3>
-      {c.friends.length ? <ul>{c.friends.map(f => <Row key={f.id} p={f} rel="friend" conv={conv(f.id)} onChat={onChat} setPane={setPane} myMood={c.mine?.[f.id] || c.mine?.['*']} />)}</ul>
+      {c.friends.length ? <ul>{c.friends.map(f => <Row key={f.id} p={f} rel="friend" conv={conv(f.id)} onChat={onChat} setPane={setPane} myMood={c.mine?.[f.id] || c.mine?.['*']} where={zoneLine(c.zones, f.id)} />)}</ul>
         : <p className="muted small">Personne pour l'instant : envoie ton lien d'invitation 👇</p>}
     </section>
     <section className="pp-sec">

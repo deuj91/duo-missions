@@ -36,31 +36,47 @@ export function WallPicker({ conv, current, partnerName, onClose, onPreview, toa
   const [all, setAll] = useState(false);
   const [both, setBoth] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState(''); // "Appliqué ✓" once saved
   const file = useRef(null);
-  const set = p => { const n = { ...pick, ...p }; setPick(n); onPreview(n); };
   const canBoth = conv.kind === 'couple' || conv.kind === 'dm';
+  // every choice is applied at once: saved a moment later (a quick series of taps sends only the last one)
+  const latest = useRef({ pick, all, both });
+  const timer = useRef(null), job = useRef(Promise.resolve());
+  const push = async () => {
+    timer.current = null;
+    const { pick: p, all: a, both: b } = latest.current;
+    setStatus('…');
+    try {
+      await api('PUT', '/walls', { conv: a ? '*' : conv.id, wall: p.wall, dim: p.dim, imageId: p.image, both: !a && b });
+      if (a) await api('PUT', '/walls', { conv: conv.id, wall: 'none' }).catch(() => {}); // this chat follows the one for all
+      await reload?.();
+      setStatus(a ? 'Appliqué à toutes tes discussions ✓' : b ? `Appliqué, aussi chez ${partnerName} ✓` : 'Appliqué ✓');
+    } catch (e) { setStatus(''); toast(e.message, '', 'bad'); }
+  };
+  const schedule = next => {
+    latest.current = { ...latest.current, ...next };
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => { job.current = job.current.then(push); }, 450);
+  };
+  const set = p => { const n = { ...latest.current.pick, ...p }; setPick(n); onPreview(n); schedule({ pick: n }); };
+  const close = async () => {
+    if (timer.current) { clearTimeout(timer.current); job.current = job.current.then(push); }
+    await job.current;
+    onClose(true);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
   const fromPhone = async f => {
     if (!f) return;
     setBusy(true);
     try {
       const data = await compressImage(f, 1600, 1_100_000);
       const { id } = await api('POST', '/images', { kind: 'wall', data });
-      set({ wall: 'photo', image: id, dim: Math.max(pick.dim, 25) });
+      set({ wall: 'photo', image: id, dim: Math.max(latest.current.pick.dim, 25) });
     } catch (e) { toast(e.message || 'Photo illisible', 'Essaie une autre photo', 'bad'); } finally { setBusy(false); }
-  };
-  const save = async () => {
-    setBusy(true);
-    try {
-      await api('PUT', '/walls', { conv: all ? '*' : conv.id, wall: pick.wall, dim: pick.dim, imageId: pick.image, both: !all && both });
-      if (all) await api('PUT', '/walls', { conv: conv.id, wall: 'none' }).catch(() => {}); // this chat follows the one for all
-      await reload?.();
-      toast('Fond d\'écran enregistré 🎨', all ? 'Pour toutes tes discussions' : both ? `Aussi chez ${partnerName}` : '');
-      onClose(true);
-    } catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(false); }
   };
   return (
     <div className="wallpick" role="dialog" aria-label="Fond d'écran de la discussion">
-      <div className="wp-h"><b>Fond d'écran</b><button className="xbtn sm" onClick={() => onClose(false)} aria-label="Fermer le choix du fond">×</button></div>
+      <div className="wp-h"><b>Fond d'écran</b><button className="xbtn sm" onClick={close} aria-label="Fermer le choix du fond">×</button></div>
       <div className="wp-grid" role="radiogroup" aria-label="Thèmes">
         <button role="radio" aria-checked={pick.wall === 'none'} className="wp-t none" onClick={() => set({ wall: 'none', image: null })}><span>Par défaut</span></button>
         <button className={`wp-t photo${pick.wall === 'photo' ? ' on' : ''}`} role="radio" aria-checked={pick.wall === 'photo'} disabled={busy} onClick={() => file.current?.click()}>
@@ -75,9 +91,10 @@ export function WallPicker({ conv, current, partnerName, onClose, onPreview, toa
       {pick.wall !== 'none' && (
         <label className="wp-dim">Assombrir <input type="range" min="0" max="70" step="5" value={pick.dim} onChange={e => set({ dim: Number(e.target.value) })} aria-label="Assombrir le fond" /> <small>{pick.dim} %</small></label>
       )}
-      <label className="wp-opt"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Pour toutes mes discussions</label>
-      {canBoth && !all && <label className="wp-opt"><input type="checkbox" checked={both} onChange={e => setBoth(e.target.checked)} /> Aussi chez {partnerName} 💞</label>}
-      <button className="btn wide" disabled={busy} onClick={save}>Enregistrer</button>
+      <label className="wp-opt"><input type="checkbox" checked={all} onChange={e => { setAll(e.target.checked); schedule({ all: e.target.checked }); }} /> Pour toutes mes discussions</label>
+      {canBoth && !all && <label className="wp-opt"><input type="checkbox" checked={both} onChange={e => { setBoth(e.target.checked); schedule({ both: e.target.checked }); }} /> Aussi chez {partnerName} 💞</label>}
+      <p className="wp-status" role="status" aria-live="polite">{status === '…' ? 'Application…' : status || 'Touche un thème : il s\'applique tout de suite.'}</p>
+      <button className="btn wide ghost" onClick={close}>Terminé</button>
     </div>
   );
 }

@@ -64,6 +64,7 @@ async def main():
             oid = api("GET", "/api/state", None, otok)[1]["me"]["id"]
             st, g = api("POST", "/api/circles", {"name": "Potes", "emoji": "🍻", "members": [lea_id, oid]}, mtok); assert st == 201, g
             menu = moi.locator("#people-menu"); lm = lea.locator("#people-menu")
+            cid = api("GET", "/api/state", None, mtok)[1]["couple"]["id"]
 
             step("Je rentre : Moi partage son trajet vers la maison, Léa le voit en direct puis « bien arrivé »")
             assert api("PUT", "/api/me/home", {"lat": 35.185, "lng": 33.37}, mtok)[0] == 200
@@ -150,26 +151,32 @@ async def main():
             await moi.get_by_role("dialog", name="Discussions").get_by_test_id("conv").filter(has_text="Léa (test)").click()
             dlg = moi.get_by_role("dialog", name="Messages avec Léa (test)")
             await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
-            # the crash seen on iPhone: pick a theme, then close with × without saving
+            # touching a theme applies it at once: no "Enregistrer" button any more
+            await expect(dlg.locator(".wallpick").get_by_role("button", name="Enregistrer")).to_have_count(0)
             await dlg.get_by_role("radio", name="Galaxie").click()
+            await expect(dlg.get_by_role("status")).to_contain_text("Appliqué")
             await dlg.get_by_role("button", name="Fermer le choix du fond").click()
-            await expect(dlg.locator(".chat-in")).to_be_visible()
-            assert await dlg.evaluate("e => e.style.backgroundImage") == "", "pas de fond enregistré : retour au fond par défaut"
-            await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
-            await dlg.get_by_role("radio", name="Nuit étoilée").click()
-            assert "nuit.svg" in await dlg.evaluate("e => e.style.backgroundImage")  # live preview
-            await dlg.get_by_label("Assombrir le fond").fill("40")
-            await dlg.get_by_role("button", name="Enregistrer", exact=True).click()
-            await toast(moi, "Fond d'écran enregistré")
             await expect(dlg.locator(".wallpick")).to_have_count(0)
+            assert "galaxie.svg" in await dlg.evaluate("e => e.style.backgroundImage")  # kept after closing (the old crash spot)
+            assert api("GET", "/api/state", None, mtok)[1]["circle"]["walls"][f"couple:{cid}"]["wall"] == "galaxie"
+            # several quick taps: the last one wins; closing right away still keeps it
+            await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
+            await dlg.get_by_role("radio", name="Aurore").click(); await dlg.get_by_role("radio", name="Nuit étoilée").click()
+            await dlg.get_by_label("Assombrir le fond").fill("40")
+            await dlg.get_by_role("button", name="Terminé").click()
+            await expect(dlg.locator(".wallpick")).to_have_count(0)
+            w = api("GET", "/api/state", None, mtok)[1]["circle"]["walls"][f"couple:{cid}"]
+            assert (w["wall"], w["dim"]) == ("nuit", 40), w
             assert "nuit.svg" in await dlg.evaluate("e => e.style.backgroundImage")
             await moi.screenshot(path=str(SHOTS / "lv5-fond-theme.png"))
+            # a photo from the gallery, for both of us
             await dlg.get_by_role("button", name="Fond d'écran de la discussion").click()
+            await dlg.get_by_label(re.compile("Aussi chez")).check()
             await dlg.get_by_label("Photo de la galerie").set_input_files(str(ROOT / "test" / "fixtures" / "lucas.jpg"))
             await expect(dlg.get_by_role("radio", name=re.compile("Ma photo"))).to_have_attribute("aria-checked", "true")
-            await dlg.get_by_label(re.compile("Aussi chez")).check()
-            await dlg.get_by_role("button", name="Enregistrer", exact=True).click()
+            await expect(dlg.get_by_role("status")).to_contain_text("aussi chez")
             await toast(lea, "a changé le fond de votre discussion")
+            await dlg.get_by_role("button", name="Fermer le choix du fond").click()
             await until(moi, "() => document.querySelector('.chat').style.backgroundImage.includes('blob:')")
             await moi.screenshot(path=str(SHOTS / "lv5-fond-photo.png"))
             if await lm.get_by_role("button", name="Fermer le menu").is_visible(): await lm.get_by_role("button", name="Fermer le menu").click()
