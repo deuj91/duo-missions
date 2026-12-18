@@ -107,9 +107,10 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
   }, []);
   useEffect(() => {
     if (!open) return undefined;
-    const k = e => { if (e.key === 'Escape') close(); };
+    const k = e => { if (e.key === 'Escape' && !document.documentElement.dataset.pointpick) close(); };
     // a tap outside the menu (and outside its button) closes it
-    const out = e => { if (!panel.current?.contains(e.target) && !btn.current?.contains(e.target) && !e.target.closest?.('.toast, .confirm, .chat, .matchfx')) close(); };
+    // (not while a point is being chosen on the map for this menu: it is only set aside)
+    const out = e => { if (document.documentElement.dataset.pointpick) return; if (!panel.current?.contains(e.target) && !btn.current?.contains(e.target) && !e.target.closest?.('.toast, .confirm, .chat, .matchfx')) close(); };
     window.addEventListener('keydown', k);
     document.addEventListener('pointerdown', out, true);
     return () => { window.removeEventListener('keydown', k); document.removeEventListener('pointerdown', out, true); };

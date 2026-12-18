@@ -7,7 +7,7 @@ import { useDictation, MicButton } from './ui.jsx';
 const QUICK = ['Pharmacie', 'Boulangerie', 'Supermarché', 'Bar', 'Café', 'Distributeur', 'Station-service', 'Fleuriste'];
 
 /** "Je cherche une pharmacie": Google finds what is around, the nearest opens on the map at once. */
-export default function MapSearch({ near, onPick, onClose, picked }) {
+export default function MapSearch({ near, onPick, onClose, picked, onResults = () => {}, myPlaces = [] }) {
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -25,10 +25,12 @@ export default function MapSearch({ near, onPick, onClose, picked }) {
     try {
       const d = await api('GET', `/places/search?q=${encodeURIComponent(s)}&lat=${near.lat.toFixed(5)}&lng=${near.lng.toFixed(5)}`);
       setRes({ q: s, places: d.places });
-      if (!d.places.length) { setErr(`Aucun résultat pour « ${s} » autour de toi`); setList(true); return; }
+      if (!d.places.length) { onResults(null); setErr(`Aucun résultat pour « ${s} » autour de toi`); setList(true); return; }
       input.current?.blur();
       setList(false);
-      onPick(toPlace(d.places[0])); // the nearest one, right away
+      // on the map: only these results (the other places step aside until the search is closed)
+      onResults(d.places.map(toPlace));
+      onPick(toPlace(d.places[0]), { auto: true }); // the nearest one, right away
     } catch (e) {
       setErr(e.status === 404 ? 'La recherche n\'est pas encore activée sur ce serveur' : e.message);
     } finally { setBusy(false); }
@@ -55,6 +57,11 @@ export default function MapSearch({ near, onPick, onClose, picked }) {
         <button className="btn sm" type="submit" disabled={busy || q.trim().length < 2}>{busy ? '…' : 'Chercher'}</button>
         <button type="button" className="msx" onClick={onClose} aria-label="Fermer la recherche">×</button>
       </form>
+      {!res && myPlaces.length > 0 && (
+        <div className="msquick mine" aria-label="Mes lieux">
+          {myPlaces.map(z => <button key={z.id} type="button" className="chip" onClick={() => { onResults(null); onPick({ id: `z:${z.id}`, type: 'other', name: z.name, lat: z.lat, lng: z.lng, mine: true }); }}>{z.emoji} {z.name}</button>)}
+        </div>
+      )}
       {!res && (
         <div className="msquick" aria-label="Recherches rapides">
           {QUICK.map(x => <button key={x} type="button" className="chip" disabled={busy} onClick={() => go(x)}>{x}</button>)}

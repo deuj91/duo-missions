@@ -30,6 +30,8 @@ import { TripBar, useTripKeepAlive } from './Trip.jsx';
 import { setAccent } from './theme.js';
 import { readBattery } from './battery.js';
 import { SosBars, SosSettings } from './Sos.jsx';
+import { ZonesPane } from './Zones.jsx';
+import { useCircle } from './Circle.jsx';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
@@ -86,9 +88,41 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [place, setPlace] = useState(null); // a good address tapped on the map
   const [searching, setSearching] = useState(false); // "je cherche une pharmacie"
   const [showPlaces, setShowPlaces] = useState(() => store.get('dm_places') !== 'off');
+  const [found, setFound] = useState(null); // search results shown alone on the map
+  const circleView = useCircle(state);
   const [view3d, setView3d] = useState(() => store.get('dm_view') !== '2d');
   const [satellite, setSatellite] = useState(() => store.get('dm_sat') === '1'); // real aerial photos
   const [svPick, setSvPick] = useState(false); // next tap on the map opens Street View there
+  // choosing a place for a form (home, a favourite place, a destination) right on this map
+  const [pointPick, setPointPick] = useState(null); // { label, done, cancel, pos?, name? }
+  useEffect(() => {
+    const h = e => {
+      e.detail.handled = true;
+      setSvPick(false); setPicking(false); setSelected(null); setPlace(null); setFollow(false); setTab('map');
+      setPointPick({ ...e.detail });
+      if (e.detail.start) setFocus({ lat: e.detail.start.lat, lng: e.detail.start.lng, zoom: 17, k: Date.now() });
+    };
+    window.addEventListener('dm-pick-point', h);
+    return () => window.removeEventListener('dm-pick-point', h);
+  }, []);
+  useEffect(() => {
+    // the menus stay open underneath (nothing typed is lost), just hidden while the map is used
+    if (pointPick) document.documentElement.dataset.pointpick = '1'; else delete document.documentElement.dataset.pointpick;
+    return () => { delete document.documentElement.dataset.pointpick; };
+  }, [!!pointPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the street under the pin, to be sure it's the right spot
+  useEffect(() => {
+    const pos = pointPick?.pos;
+    if (!pos) return undefined;
+    let live = true;
+    fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=fr&lat=${pos.lat}&lon=${pos.lng}`)
+      .then(r => (r.ok ? r.json() : null)).then(d => {
+        const a = d?.address; if (!live || !a) return;
+        const name = [[a.house_number, a.road].filter(Boolean).join(' '), a.city || a.town || a.village || a.suburb].filter(Boolean).join(', ');
+        if (name) setPointPick(pp => (pp && pp.pos === pos ? { ...pp, name } : pp));
+      }).catch(() => {});
+    return () => { live = false; };
+  }, [pointPick?.pos]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sv, setSv] = useState(null); // { pos, name }
   const walletTodo = myTodo(state.wallet, me, partner);
   const [now, setNow] = useState(Date.now());
@@ -389,25 +423,42 @@ export default function Main({ state: raw, reload, logout, fb }) {
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
             partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={mapStyle}
             follow={follow && !sel && !picking}
-            picking={picking || svPick} satellite={satellite} draftPos={(sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
+            picking={picking || svPick || !!pointPick} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
             onSelect={select}
             onUserMove={() => setFollow(false)}
             onPartner={() => partner.location && (setFollow(false), setFocus({ ...partner.location, zoom: 16, k: Date.now() }))}
-            onPick={pos => { if (svPick) { setSvPick(false); setSv({ pos }); return; } setPicking(false); placeDraft(pos); setSheet('create'); }}
+            onPick={pos => {
+              if (pointPick) { setPointPick(pp => ({ ...pp, pos: { lat: +pos.lat.toFixed(6), lng: +pos.lng.toFixed(6) }, name: null })); return; }
+              if (svPick) { setSvPick(false); setSv({ pos }); return; } setPicking(false); placeDraft(pos); setSheet('create');
+            }}
             onMove={onMove}
-            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d}
+            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={state.circle?.zones?.mine || null}
             onPlace={p => { setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
           />
           </Suspense>
           </MapBoundary>
           {searching && !picking && (
-            <MapSearch near={geo.pos} picked={place?.id} onClose={() => { setSearching(false); if (place?.gid) setPlace(null); }}
-              onPick={p => { setSelected(null); setFollow(false); setPlace(p); setFocus({ lat: p.lat, lng: p.lng, zoom: 16.5, k: Date.now() }); }} />
+            <MapSearch near={geo.pos} picked={place?.id} myPlaces={state.circle?.zones?.mine || []} onClose={() => { setSearching(false); setFound(null); if (place?.gid) setPlace(null); }}
+              onResults={list => {
+                setFound(list);
+                // show all of them (and me), not only the nearest
+                if (list?.length) { setFollow(false); setFit({ points: [...(geo.pos ? [geo.pos] : []), ...list.slice(0, 8)], k: Date.now(), search: true }); }
+              }}
+              onPick={(p, o) => { setSelected(null); setFollow(false); setPlace(p); if (!o?.auto) setFocus({ lat: p.lat, lng: p.lng, zoom: 16.5, k: Date.now() }); }} />
           )}
           {!picking && !searching && (
             <div className="mapbar">
               <div className="hud" aria-label={`Tes points : ${money(bal(me.id).balance)}`}>{money(bal(me.id).balance)}</div>
+            </div>
+          )}
+          {pointPick && (
+            <div className="pickbar pointpick" role="status" aria-label="Choisir un point sur la carte">
+              {pointPick.pos ? <span className="pp-pick">📍 {pointPick.name || 'Point choisi'}</span> : <span>Touche la carte à l'endroit de {pointPick.label} 📍</span>}
+              <span className="pp-pick-btns">
+                <button onClick={() => { pointPick.cancel?.(); setPointPick(null); }}>Annuler</button>
+                {pointPick.pos && <button className="ok" onClick={() => { pointPick.done({ ...pointPick.pos, name: pointPick.name || 'Point choisi sur la carte' }); setPointPick(null); }}>Valider ce point</button>}
+              </span>
             </div>
           )}
           {svPick && (
@@ -448,6 +499,9 @@ export default function Main({ state: raw, reload, logout, fb }) {
               onDate={d => act(() => api('POST', '/dates', d), () => { toast('Proposition envoyée 💘', `${partner.name} va répondre`); setPlace(null); })}
               onOffer={sendOffer}
               onStreet={pl => setSv({ pos: { lat: pl.lat, lng: pl.lng }, name: pl.name })}
+              saved={(state.circle?.zones?.mine || []).some(z => Math.abs(z.lat - place.lat) < 0.0003 && Math.abs(z.lng - place.lng) < 0.0003)}
+              onSave={pl => act(() => api('POST', '/zones', { kind: 'autre', name: String(pl.name || 'Mon lieu').slice(0, 30), lat: pl.lat, lng: pl.lng, people: [], arrive: true, leave: false }),
+                () => toast('Ajouté à mes lieux ⭐', `${pl.name || 'Ce lieu'} · modifiable dans Réglages`))}
               onMission={pl => {
                 const t = PLACE_TYPES[pl.type] || PLACE_TYPES.restaurant;
                 setDraft({ ...emptyDraft(), title: pl.name ? t.title(pl.name).slice(0, 60) : '', category: t.mission, pos: { lat: pl.lat, lng: pl.lng }, address: pl.name || t.label });
@@ -573,7 +627,13 @@ export default function Main({ state: raw, reload, logout, fb }) {
           onShare={setSharing} onMe={p => act(() => api('PATCH', '/me', p), () => {})} styleChoice={styleChoice} onStyle={v => { setStyleChoice(v); store.set('dm_mapstyle', v); }}
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
-          extra={<SosSettings state={state} toast={toast} onMe={reload} />}
+          extra={<>
+            <section className="placesset" aria-label="Mes lieux">
+              <p className="f">📍 Mes lieux <small className="muted">(tes adresses : maison, travail…)</small></p>
+              <ZonesPane c={circleView} busyAct={(fn, msg) => act(fn, () => msg && toast(...msg))} />
+            </section>
+            <SosSettings state={state} toast={toast} onMe={reload} />
+          </>}
           onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
       </Sheet>
 

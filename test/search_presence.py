@@ -106,6 +106,11 @@ async def main():
             await expect(card.locator(".hweek li")).to_have_count(7)
             await expect(card.locator(".hweek li.today")).to_have_count(1)
             await expect(moi.locator(".msearch.pill")).to_contain_text("3 résultats")
+            # only the results on the map while the search is open: the usual places step aside
+            mapel = moi.locator(".mapview .map")
+            await expect(mapel).to_have_attribute("data-found", "3")
+            await expect(mapel).to_have_attribute("data-places-on", "0")
+            await expect(mapel).to_have_attribute("data-places", "0", timeout=10000)
             await moi.screenshot(path=str(SHOTS / "sp3-plus-proche.png"))
             assert "CLE-TEST" not in await moi.content()
 
@@ -123,13 +128,23 @@ async def main():
             await expect(card).to_contain_text("Pharmacie du Port")
             await expect(card.get_by_role("button", name=re.compile("Mission ici"))).to_be_visible()
 
+            step("⭐ Enregistrer un lieu trouvé dans mes lieux")
+            await card.get_by_role("button", name="Enregistrer dans mes lieux").click()
+            await expect(moi.locator(".toast", has_text="Ajouté à mes lieux")).to_be_visible()
+            await expect(card.get_by_role("button", name="Dans mes lieux")).to_be_disabled()
+            await expect(moi.get_by_role("button", name="Mon lieu : Pharmacie du Port")).to_be_visible()
+
             step("Recherche rapide par bouton, puis fermer la recherche ferme le lieu trouvé")
             await moi.get_by_role("button", name="Fermer la recherche").click()
             await expect(moi.locator(".msearch")).to_have_count(0)
             await expect(card).to_have_count(0)
             await expect(moi.locator(".mapbar")).to_be_visible()
+            # closed: every usual place comes back
+            await expect(mapel).to_have_attribute("data-found", "0")
+            await expect(mapel).to_have_attribute("data-places-on", "1")
             await moi.get_by_role("button", name="Rechercher un lieu autour de moi").click()
-            await moi.locator(".msquick .chip", has_text="Pharmacie").click()
+            await expect(moi.locator(".msquick.mine .chip", has_text="Pharmacie du Port")).to_be_visible()  # my places come first
+            await moi.locator(".msquick:not(.mine) .chip", has_text="Pharmacie").click()
             await expect(card).to_contain_text("Pharmacie Ledra", timeout=8000)
 
             assert not errors, errors

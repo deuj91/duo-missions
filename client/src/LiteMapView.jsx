@@ -45,13 +45,13 @@ const ago = iso => {
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, tiles, satellite = false, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
-  showPlaces = true, place = null, onPlace,
+  showPlaces = true, place = null, onPlace, found = null, myPlaces = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
   const layers = useRef({});
   const cb = useRef({});
-  cb.current = { onSelect, onPick, onMove, onUserMove, onPartner, onPlace, picking, showPlaces };
+  cb.current = { onSelect, onPick, onMove, onUserMove, onPartner, onPlace, picking, showPlaces: showPlaces && !found };
   const pending = useRef(null); // a camera move asked while the map was hidden (size 0)
   // run a camera move once the map has a real size; a failed move must never take the app down
   const safe = fn => m => {
@@ -130,7 +130,37 @@ export default function MapView({
       } catch (e) { if (e.name !== 'AbortError') console.warn('adresses indisponibles :', e.message); }
     }, 600);
   };
-  useEffect(() => { loadPlaces(); }, [showPlaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadPlaces(); }, [showPlaces, !!found]); // eslint-disable-line react-hooks/exhaustive-deps
+  // search results ("boulangerie"): only them while the search is open; the usual places come back when it closes
+  const foundGroup = useRef(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!foundGroup.current) foundGroup.current = L.layerGroup().addTo(m);
+    const g = foundGroup.current;
+    g.clearLayers();
+    for (const p of found || []) {
+      const icon = L.icon({ iconUrl: placeIconUrl(PLACE_TYPES[p.type] ? p.type : 'other'), iconSize: [34, 34], iconAnchor: [17, 17], className: 'lplace lfound' });
+      L.marker([p.lat, p.lng], { icon, title: p.name, keyboard: true, zIndexOffset: 500 })
+        .on('click', ev => { L.DomEvent.stopPropagation(ev); if (!cb.current.picking) cb.current.onPlace?.(p); })
+        .addTo(g);
+    }
+    if (el.current) el.current.dataset.found = String(found ? found.length : 0);
+  }, [found]);
+  // my saved places (maison, travail…)
+  const mineGroup = useRef(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!mineGroup.current) mineGroup.current = L.layerGroup().addTo(m);
+    mineGroup.current.clearLayers();
+    for (const z of myPlaces || []) {
+      const icon = L.divIcon({ className: 'myplace-wrap', html: `<div class="myplace"><span>${esc(z.emoji)}</span></div>`, iconSize: [34, 40], iconAnchor: [17, 40] });
+      L.marker([z.lat, z.lng], { icon, title: z.name, keyboard: true, zIndexOffset: 400 })
+        .on('click', ev => { L.DomEvent.stopPropagation(ev); if (!cb.current.picking) cb.current.onPlace?.({ id: `z:${z.id}`, type: 'other', name: z.name, lat: z.lat, lng: z.lng, mine: true }); })
+        .addTo(mineGroup.current);
+    }
+  }, [myPlaces]);
   useEffect(() => () => { clearTimeout(placesTimer.current); placesReq.current?.abort(); }, []);
   // the tapped place gets a pink ring
   useEffect(() => {
@@ -274,7 +304,8 @@ export default function MapView({
     whenVisible(m => {
       const size = m.getSize();
       // the trip preview leaves room for the card on top and the buttons on the right, when the screen allows it
-      const pad = fit.trip && size.y > 520 && size.x > 260 ? { paddingTopLeft: [50, 330], paddingBottomRight: [90, 60] } : { padding: [50, 50] };
+      const pad = fit.trip && size.y > 520 && size.x > 260 ? { paddingTopLeft: [50, 330], paddingBottomRight: [90, 60] }
+        : fit.search && size.y > 520 && size.x > 260 ? { paddingTopLeft: [45, 120], paddingBottomRight: [45, 270] } : { padding: [50, 50] };
       const z = m.getBoundsZoom(b, false, L.point((pad.padding?.[0] || 70) * 2, (pad.padding?.[1] || 390)));
       if (!Number.isFinite(z) || size.x <= 0 || size.y <= 0) { m.setView(b.getCenter(), 15); return; }
       m.flyToBounds(b, { ...pad, maxZoom: 17, duration: 0.6 });

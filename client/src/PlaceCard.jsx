@@ -47,7 +47,7 @@ const toLocalInput = d => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, onOffer, onStreet, busy }) {
+export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, onOffer, onStreet, onSave, saved, busy }) {
   const t = PLACE_TYPES[place.type] || PLACE_TYPES.restaurant;
   const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos' | 'date'
   const [when, setWhen] = useState('');
@@ -76,6 +76,10 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
   useEffect(() => setWeek(false), [place.id]);
   return (
     <article className="mcard placecard" aria-label={`Adresse : ${title}`} style={{ '--pc': t.color }}>
+      {onSave && !place.mine && (
+        <button className={`pc-star${saved ? ' on' : ''}`} disabled={busy || saved} onClick={() => onSave({ ...place, name: title })}
+          aria-label={saved ? 'Dans mes lieux' : 'Enregistrer dans mes lieux'} title={saved ? 'Dans mes lieux' : 'Enregistrer dans mes lieux'}>{saved ? '⭐' : '☆'}</button>
+      )}
       <button className="x" onClick={onClose} aria-label="Fermer">×</button>
       <div className="mhead">
         <span className="ini placeico" style={{ background: t.color }} aria-hidden="true">
@@ -177,6 +181,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
         </div>
         {onOffer && <button className="btn ghost offerbtn" onClick={() => setStep('offer')}>Je passe ici : je lui prends quelque chose ? ☕</button>}
         {onStreet && <button className="btn ghost svrow" onClick={() => onStreet({ ...place, name: title })}>👀 Voir la rue en vraies images</button>}
+
       </>)}
     </article>
   );

@@ -63,7 +63,12 @@ export function TripForm({ c, busyAct, onDone }) {
       {dest === 'place' && (place ? (
         <p className="state">📍 <b>{place.name}</b> <button className="link" onClick={() => setPlace(null)}>changer</button></p>
       ) : (
-        <PlacePick label="la destination" hereText={null} searchHint="Gare, resto, adresse…" around={c.home || undefined} onPick={p => setPlace({ name: p.name, lat: p.lat, lng: p.lng })} />
+        <>{(c.zones?.mine || []).filter(z => z.kind !== 'maison').length > 0 && (
+          <div className="opicks" aria-label="Mes lieux">
+            {c.zones.mine.filter(z => z.kind !== 'maison').map(z => <button type="button" key={z.id} className="chip" onClick={() => setPlace({ name: z.name, lat: z.lat, lng: z.lng })}>{z.emoji} {z.name}</button>)}
+          </div>
+        )}
+        <PlacePick label="la destination" hereText={null} searchHint="Gare, resto, adresse…" around={c.home || undefined} onPick={p => setPlace({ name: p.name, lat: p.lat, lng: p.lng })} /></>
       ))}
       <p className="state">Comment ?</p>
       <div className="opicks" role="radiogroup" aria-label="Moyen de transport">

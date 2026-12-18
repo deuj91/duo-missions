@@ -63,7 +63,7 @@ function useMarker(mapRef, readyRef) {
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
-  showPlaces = true, place = null, onPlace, view3d = true, satellite = false,
+  showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -77,7 +77,7 @@ export default function MapView({
   const pending = useRef([]);
   const latest = useRef({});
   const satHidden = useRef(null), satText = useRef(null);
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces };
   const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
@@ -197,7 +197,13 @@ export default function MapView({
           m.addLayer({ id: 'place-sel', type: 'circle', source: 'place-sel', paint: { 'circle-radius': 21, 'circle-color': 'rgba(255,61,139,.18)', 'circle-stroke-color': '#ff3d8b', 'circle-stroke-width': 3 } });
           // a place found by the search may have no icon on the map yet: draw its own
           m.addLayer({ id: 'place-sel-ico', type: 'symbol', source: 'place-sel', filter: ['!=', ['get', 'ico'], ''], layout: { 'icon-image': ['get', 'ico'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
-          addPlacesLayer(m, { visible: latest.current.showPlaces });
+          addPlacesLayer(m, { visible: latest.current.showPlaces && !latest.current.found });
+          // search results ("boulangerie"): only them on the map while the search is open
+          m.addSource('found', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+          m.addLayer({ id: 'found-ico', type: 'symbol', source: 'found', layout: { 'icon-image': ['get', 'ico'], 'icon-size': 1.15, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport' } });
+          if (m.getStyle().glyphs) m.addLayer({ id: 'found-label', type: 'symbol', source: 'found', minzoom: 13.5,
+            layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true, 'text-pitch-alignment': 'viewport' },
+            paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(18,23,58,.92)', 'text-halo-width': 1.6 } });
           el.current.dataset.places = '0';
         } catch (e) { console.warn('adresses indisponibles :', e.message); }
         m.addSource('route', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} } });
@@ -210,15 +216,21 @@ export default function MapView({
         el.current.dataset.ready = '1';
         // map credits (required by the map's licence) stay folded into the small (i) until tapped
         el.current.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace();
+        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine();
         if (latest.current.satellite) applySat();
         flush();
       });
       m.on('click', e => {
         if (cb.current.picking) { cb.current.onPick?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }); return; }
-        if (!m.getLayer('places')) return;
         // a finger is wide: look a little around the tap
         const { x, y } = e.point, r = 14;
+        const fl = latest.current.found;
+        if (fl && m.getLayer('found-ico')) {
+          const hit = m.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['found-ico'] })[0];
+          cb.current.onPlace?.(hit ? fl.find(p => p.id === hit.properties.id) || null : null);
+          return;
+        }
+        if (!m.getLayer('places')) return;
         const f = m.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['places'] })[0];
         cb.current.onPlace?.(f ? placeFrom(f) : null);
       });
@@ -248,13 +260,46 @@ export default function MapView({
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawRoute, [myPos, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawPlace, [place]); // eslint-disable-line react-hooks/exhaustive-deps
+  function drawFound() {
+    const m = map.current;
+    if (!m || !ready.current || !m.getSource('found')) return;
+    const fl = latest.current.found;
+    m.getSource('found').setData({ type: 'FeatureCollection', features: (fl || []).map(p => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      properties: { id: p.id, name: p.name, ico: `place-${PLACE_TYPES[p.type] ? p.type : 'other'}` } })) });
+    // the usual places (restaurants, pharmacies…) step aside while the results are shown, and come back after
+    for (const id of ['places', 'places-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', latest.current.showPlaces && !fl ? 'visible' : 'none');
+    if (el.current) { el.current.dataset.found = String(fl ? fl.length : 0); el.current.dataset.placesOn = latest.current.showPlaces && !fl ? '1' : '0'; }
+  }
+  useEffect(drawFound, [found]); // eslint-disable-line react-hooks/exhaustive-deps
+  // my saved places (maison, travail…): a small bubble each, tap = its card
+  const mine = useRef(new Map());
+  function drawMine() {
+    const m = map.current;
+    if (!m || !ready.current) return;
+    const list = latest.current.myPlaces || []; // the latest list (this also runs from the map's first load)
+    const keep = new Set(list.map(z => z.id));
+    for (const [id, mk] of mine.current) if (!keep.has(id)) { mk.remove(); mine.current.delete(id); }
+    for (const z of list) {
+      let mk = mine.current.get(z.id);
+      const html = `<div class="myplace" title="${esc(z.name)}"><span>${esc(z.emoji)}</span></div>`;
+      if (!mk) {
+        const el = document.createElement('div');
+        el.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('aria-label', `Mon lieu : ${z.name}`);
+        el.addEventListener('click', e => { e.stopPropagation(); if (!cb.current.picking) cb.current.onPlace?.({ id: `z:${z.id}`, type: 'other', name: z.name, lat: z.lat, lng: z.lng, mine: true }); });
+        el.innerHTML = html;
+        mk = new Marker({ element: el, anchor: 'bottom' }).setLngLat([z.lng, z.lat]).addTo(m);
+        mine.current.set(z.id, mk);
+      } else { mk.setLngLat([z.lng, z.lat]); mk.getElement().innerHTML = html; }
+    }
+  }
+  useEffect(drawMine, [myPlaces]); // eslint-disable-line react-hooks/exhaustive-deps
   // satellite: real aerial photos under the street names and the game layers
   const applySat = () => {
     const m = map.current;
     if (!m || !ready.current) return;
     const on = latest.current.satellite;
     if (el.current) el.current.dataset.sat = on ? '1' : '0';
-    const mine = new Set(['sat', 'place-sel', 'place-sel-ico', 'route-casing', 'route-line', 'places', 'places-label']);
+    const mine = new Set(['sat', 'place-sel', 'place-sel-ico', 'route-casing', 'route-line', 'places', 'places-label', 'found-ico', 'found-label']);
     if (on && !m.getSource('sat')) {
       m.addSource('sat', { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar Geographics',
         tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] });
@@ -286,7 +331,7 @@ export default function MapView({
   useEffect(() => {
     const m = map.current;
     if (!m || !ready.current) return;
-    for (const id of ['places', 'places-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', showPlaces ? 'visible' : 'none');
+    for (const id of ['places', 'places-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', showPlaces && !latest.current.found ? 'visible' : 'none');
   }, [showPlaces]);
   useEffect(() => {
     if (el.current) el.current.dataset.style = mapStyle;
@@ -323,7 +368,9 @@ export default function MapView({
       const b = new LngLatBounds();
       for (const p of fit.points) b.extend(ll(p));
       const { width, height } = m.getContainer().getBoundingClientRect();
-      const padding = fit.trip && height > 520 && width > 260 ? { top: 330, bottom: 60, left: 50, right: 90 } : 60;
+      const padding = fit.trip && height > 520 && width > 260 ? { top: 330, bottom: 60, left: 50, right: 90 }
+        : fit.search && height > 520 && width > 260 ? { top: 120, bottom: 270, left: 45, right: 45 } // search bar on top, place card below
+          : 60;
       m.fitBounds(b, { padding, maxZoom: 17, duration: 700, pitch: pitch() });
     });
   }, [fit]); // eslint-disable-line react-hooks/exhaustive-deps

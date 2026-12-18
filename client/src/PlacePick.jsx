@@ -58,7 +58,13 @@ export default function PlacePick({ onPick, around, hereText = '📍 Ma position
     } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
   };
   const openMap = async () => {
-    setErr(''); setHow('map');
+    setErr('');
+    // the app's own map (3D, same look): the menu steps aside, a tap places the point, then it comes back
+    const ask = { label, start: around || null, done: p => { setHow(null); onPick(p); }, cancel: () => setHow(null), handled: false };
+    window.dispatchEvent(new CustomEvent('dm-pick-point', { detail: ask }));
+    if (ask.handled) { setHow(null); return; }
+    // no big map on this screen (solo): a small one here
+    setHow('map');
     const start = around || (await nowPos()) || { lat: 35.1856, lng: 33.3823, zoom: 12 };
     setMapStart({ zoom: around ? 18 : 17, ...start });
   };

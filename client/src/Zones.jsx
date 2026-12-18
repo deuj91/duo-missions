@@ -48,7 +48,7 @@ function ZoneForm({ c, zone, busyAct, onDone }) {
           <button type="button" key={r} role="radio" aria-checked={radius === r} className={`chip${radius === r ? ' on' : ''}`} onClick={() => setRadius(r)}>{l}</button>
         ))}
       </div>
-      <p className="state">Qui prévenir ?</p>
+      <p className="state">Prévenir quand j'arrive ou je pars <small className="muted">(facultatif)</small></p>
       {!all.length ? <p className="muted small">Ajoute ton couple ou des amis pour les prévenir.</p> : (
         <ul className="pick">{all.map(p => (
           <li key={p.id}><label><input type="checkbox" checked={people.includes(p.id)} onChange={() => setPeople(l => (l.includes(p.id) ? l.filter(x => x !== p.id) : [...l, p.id]))} /> {p.name}{p.couple ? ' 💞' : ''}</label></li>
@@ -72,13 +72,13 @@ export function ZonesPane({ c, busyAct }) {
   if (edit) return <ZoneForm c={c} zone={edit === 'new' ? null : edit} busyAct={busyAct} onDone={() => setEdit(null)} />;
   return (
     <div className="pp-form zones">
-      <p className="muted small">Tes proches sont prévenus tout seuls quand tu arrives ou pars d'un de tes lieux, sans lancer de trajet. Ils ne voient jamais l'adresse, seulement « à la maison », « au travail »…</p>
+      <p className="muted small">Tes adresses enregistrées, pour les retrouver sur la carte, dans la recherche et dans « Je rentre ». Si tu veux, tes proches sont prévenus tout seuls quand tu y arrives ou en pars (ils ne voient jamais l'adresse, seulement « à la maison », « au travail »…).</p>
       {!mine.length && <p className="state">Aucun lieu pour l'instant.</p>}
       <ul className="members">
         {mine.map(z => (
           <li key={z.id} data-testid="zone">
             <span className="pp-tx"><b>{z.emoji} {z.name}</b>
-              <small>{z.inside ? 'Tu y es · ' : ''}{z.people.length ? `${z.arrive ? 'arrivée' : ''}${z.arrive && z.leave ? ' et ' : ''}${z.leave ? 'départ' : ''} → ${z.people.map(nameOf).join(', ')}` : 'Personne n\'est prévenu'}</small></span>
+              <small>{z.inside ? 'Tu y es · ' : ''}{z.people.length ? `${z.arrive ? 'arrivée' : ''}${z.arrive && z.leave ? ' et ' : ''}${z.leave ? 'départ' : ''} → ${z.people.map(nameOf).join(', ')}` : 'Adresse enregistrée'}</small></span>
             <button className="btn sm ghost" onClick={() => setEdit(z)} aria-label={`Modifier ${z.name}`}>Modifier</button>
             <button className="ic sm" onClick={() => busyAct(() => api('DELETE', `/zones/${z.id}`), ['Lieu supprimé', z.name])} aria-label={`Supprimer ${z.name}`}>×</button>
           </li>

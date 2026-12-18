@@ -5,7 +5,7 @@ export function Sheet({ open, onClose, title, children, label }) {
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return;
-    const k = e => { if (e.key === 'Escape') onClose(); };
+    const k = e => { if (e.key === 'Escape' && !document.documentElement.dataset.pointpick) onClose(); };
     window.addEventListener('keydown', k);
     ref.current?.scrollTo(0, 0);
     return () => window.removeEventListener('keydown', k);

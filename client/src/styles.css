@@ -1097,3 +1097,20 @@ html[data-theme=light] .tabs button[aria-selected=true] { color: var(--pink-text
 .mp-sat { position: absolute; top: 10px; right: 10px; z-index: 500; padding: 7px 11px; border-radius: 99px; background: rgba(21, 26, 51, .88); color: #fff; font-weight: 800; font-size: 13px; }
 .mp-label { margin: 8px 2px; font-size: 13.5px; font-weight: 700; min-height: 18px; }
 .mappick .leaflet-control-attribution { font-size: 9px; }
+/* choosing a point on the map for a form: the menus step aside, untouched */
+html[data-pointpick] .people, html[data-pointpick] .sheet, html[data-pointpick] .backdrop, html[data-pointpick] .peoplebtn { visibility: hidden !important; pointer-events: none !important; }
+.pickbar.pointpick { flex-direction: column; align-items: stretch; gap: 8px; text-align: center; }
+.pp-pick-btns { display: flex; gap: 10px; justify-content: center; }
+.pickbar.pointpick .ok { background: #fff; color: var(--pink-strong); text-decoration: none; padding: 6px 14px; border-radius: 99px; font-weight: 900; }
+/* my saved places on the map */
+.myplace { width: 34px; height: 34px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg); background: #fff; border: 3px solid var(--pink-strong); box-shadow: 0 4px 12px rgba(0, 0, 0, .45); display: grid; place-items: center; cursor: pointer; margin-bottom: 6px; }
+.myplace span { transform: rotate(45deg); font-size: 17px; line-height: 1; }
+.myplace-wrap { background: none; border: none; }
+.placesset { margin: 18px 0 8px; }
+.placesset .pp-form { padding: 0; }
+.msquick.mine { padding-bottom: 0; }
+.pc-saved { text-align: center; margin: 6px 0 0; }
+html[data-pointpick] .askshare, html[data-pointpick] .mapview .empty, html[data-pointpick] .geoerr, html[data-pointpick] .placecard, html[data-pointpick] .msearch { display: none !important; }
+.pc-star { position: absolute; right: 46px; top: 6px; width: 40px; height: 40px; font-size: 22px; color: var(--goldt); line-height: 1; }
+.pc-star.on { opacity: 1; }
+.placecard .mhead { padding-right: 84px; }

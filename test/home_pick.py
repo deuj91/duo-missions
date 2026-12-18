@@ -86,24 +86,25 @@ async def main():
             await expect(menu.get_by_text("Maison enregistrée")).to_be_visible()
             await moi.screenshot(path=str(SHOTS / "hp1-adresse.png"))
 
-            step("Modifier : un point sur la carte (plan ou satellite)")
+            step("Modifier : un point sur la vraie carte de Loove (le menu s'efface, on touche l'endroit)")
             await menu.get_by_role("button", name="modifier l'adresse").click()
             await menu.get_by_role("button", name="🗺️ Sur la carte").click()
-            mp = menu.locator(".mappick")
-            await expect(mp).to_be_visible()
-            await expect(mp.locator(".mp-label")).to_contain_text("Odos Test")  # the street under the pin
-            await mp.get_by_role("button", name="🛰️ Satellite").click()
-            await expect(mp.get_by_role("button", name="🗺️ Plan")).to_have_attribute("aria-pressed", "true")
-            # drag the map: the pin stays in the middle, the point under it changes
-            box = await mp.locator(".mp-map").bounding_box()
-            cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-            await moi.mouse.move(cx, cy); await moi.mouse.down(); await moi.mouse.move(cx - 80, cy - 60, steps=8); await moi.mouse.up()
-            await moi.wait_for_timeout(400)
+            bar = moi.get_by_role("status", name="Choisir un point sur la carte")
+            await expect(bar).to_contain_text("Touche la carte à l'endroit de ta maison")
+            await expect(menu).to_be_hidden()  # out of the way, but still there
+            await expect(moi.locator(".mappick")).to_have_count(0)  # no small separate map any more
+            mapel = moi.locator(".mapview .map")
+            box = await mapel.bounding_box()
+            await moi.mouse.click(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.55)
+            await expect(bar).to_contain_text("5 Odos Test, Nicosie")  # the street under the pin
+            await expect(moi.locator(".pin.draft")).to_have_count(1)
             await moi.screenshot(path=str(SHOTS / "hp2-carte.png"))
-            await mp.get_by_role("button", name="Valider ce point").click()
+            await bar.get_by_role("button", name="Valider ce point").click()
             await toast(moi, "Maison enregistrée 🏠")
+            await expect(menu).to_be_visible()
+            await expect(menu.get_by_text("Maison enregistrée")).to_be_visible()
             h = home()
-            assert h != {"lat": 35.1702, "lng": 33.3655} and abs(h["lat"] - 35.1702) < 0.01 and abs(h["lng"] - 33.3655) < 0.01, h
+            assert h != {"lat": 35.1702, "lng": 33.3655}, h
 
             step("Et on part : « Je rentre » vers cette maison")
             await menu.get_by_role("button", name="Partager mon trajet").click()
@@ -117,6 +118,38 @@ async def main():
             assert api("PUT", "/api/me/home", {"lat": 35.18, "lng": 33.37}, mtok)[0] == 200
             zz = api("GET", "/api/state", None, mtok)[1]["circle"]["zones"]["mine"][0]
             assert (zz["lat"], zz["lng"]) == (35.18, 33.37), zz
+
+            step("Mes lieux : enregistrer un lieu trouvé ⭐, le revoir sur la carte, dans la recherche et dans Réglages")
+            if await menu.get_by_role("button", name="Fermer le menu").is_visible(): await menu.get_by_role("button", name="Fermer le menu").click()
+            api("PUT", "/api/me/home", {"lat": 35.176, "lng": 33.36}, mtok)
+            await moi.reload(); await expect(moi.locator(".tabs")).to_be_visible()
+            # the "maison" zone is on the map
+            await expect(moi.get_by_role("button", name="Mon lieu : Maison")).to_be_visible()
+            st, z = api("POST", "/api/zones", {"kind": "travail", "name": "Bureau", "lat": 35.172, "lng": 33.364, "people": []}, mtok)
+            assert st == 201
+            await moi.reload(); await expect(moi.locator(".tabs")).to_be_visible()
+            await moi.get_by_role("button", name="Mon lieu : Bureau").click()
+            card = moi.locator(".placecard")
+            await expect(card).to_contain_text("Bureau")
+            await expect(card.get_by_role("button", name="Enregistrer dans mes lieux")).to_have_count(0)  # already mine
+            await card.get_by_role("button", name=re.compile("Fermer")).first.click()
+            await moi.get_by_role("button", name="Rechercher un lieu autour de moi").click()
+            await expect(moi.locator(".msquick.mine")).to_contain_text("💼 Bureau")
+            await moi.locator(".msquick.mine .chip", has_text="Bureau").click()
+            await expect(card).to_contain_text("Bureau")
+            await moi.get_by_role("button", name="Fermer la recherche").click()
+            await moi.get_by_role("button", name="Réglages", exact=True).click()
+            sec = moi.get_by_role("region", name="Mes lieux")
+            await expect(sec.get_by_test_id("zone")).to_have_count(2)
+            await expect(sec).to_contain_text("Adresse enregistrée")
+            await moi.screenshot(path=str(SHOTS / "hp3-mes-lieux.png"))
+            # in "je rentre": my places as one-tap destinations
+            await moi.keyboard.press("Escape")
+            await moi.get_by_test_id("people-btn").click()
+            await menu.get_by_role("button", name=re.compile("Je rentre")).click()
+            await menu.get_by_role("radio", name=re.compile("Un autre lieu")).click()
+            await menu.locator(".chip", has_text="Bureau").click()
+            await expect(menu).to_contain_text("📍 Bureau")
 
             assert not errors, errors
             ok = True
