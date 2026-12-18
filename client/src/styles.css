@@ -1234,7 +1234,7 @@ html[data-shell] .peoplebtn .pb-faces svg { display: block; }
 .brief small { text-align: left; }
 .pp-quick .btn { gap: 6px; font-size: 14px; }
 .pp-quick .btn svg { flex: none; }
-html[data-shell] .peoplebtn > span:not(.pb-faces) { font-size: 0; }
+html[data-shell] .peoplebtn > span:not(.pb-faces):not(.badge) { font-size: 0; }
 html[data-shell] .peoplebtn:not(.on)::after { content: 'Proches'; font-size: 10.5px; line-height: 1; }
 html[data-shell] .peoplebtn.on > span:not(.pb-faces) { font-size: 10.5px; }
 html[data-shell] .peoplebtn.on .pb-faces svg { display: none; }
@@ -1254,3 +1254,18 @@ html[data-theme=light] .order-btn { background: #e3f6ea; color: #17733d; }
 .pp-quick .btn.sos { font-size: 15px; letter-spacing: .04em; }
 html[data-shell] .peoplebtn.on { z-index: 1210 !important; }
 .waking.stuck { display: flex; align-items: center; gap: 10px; text-align: left; }
+
+/* the centre button: only the alert dot (unread messages, requests), with its number; the count of people is in the menu */
+html[data-shell] .peoplebtn > small { display: none; }
+html[data-shell] .peoplebtn .badge { position: absolute; top: -6px; right: -6px; margin: 0; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px;
+  background: #fff; color: var(--pink-strong); border: 2px solid var(--bg2); font-size: 11px; font-weight: 800; line-height: 1; display: grid; place-items: center; }
+/* under the tab bar, down to the very bottom of the screen (iPhone home bar area): same colour, never a lighter band */
+.shell .tabs::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--bg2); }
+html[data-shell], html[data-shell] body { background: var(--bg2); }
+html[data-shell] .views { background: var(--bg); }
+/* review fixes */
+.mcard .newtag { position: static; display: inline-block; margin: 0 0 8px; padding: 2px 9px; border-radius: 99px; font-size: 11.5px; }
+.wp-opt { flex-wrap: wrap; align-items: flex-start; }
+.wp-opt input { margin-top: 2px; }
+.wp-opt small { flex-basis: 100%; padding-left: 30px; margin-top: -4px; }
+html[data-shell] .pp-body { padding-bottom: calc(76px + var(--safe-b)); }

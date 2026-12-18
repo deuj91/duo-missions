@@ -92,6 +92,13 @@ async def main():
             await expect(lea.get_by_test_id("chat-unread")).to_have_text("1")
             await dlg.locator(".chat-quick .chip", has_text="J'arrive !").click()
             await expect(lea.get_by_test_id("chat-unread")).to_have_text("2", timeout=8000)
+            # the alert dot on the centre "Proches" button: its number is shown, readable (it was blank on iPhone)
+            dot = lea.get_by_test_id("people-btn").locator(".badge")
+            await expect(dot).to_have_text("2")
+            fs = await dot.evaluate("e => parseFloat(getComputedStyle(e).fontSize)")
+            assert fs >= 10, fs
+            box = await dot.bounding_box(); assert box["width"] >= 18 and box["height"] >= 18, box
+            await expect(lea.get_by_test_id("people-btn").locator("small")).to_be_hidden()  # no second dot on top of it
 
             step("Léa ouvre : les messages sont là, le badge disparaît, Moi voit « Vu »")
             await lea.get_by_role("button", name=re.compile("^Messages, 2 non lus")).click()
