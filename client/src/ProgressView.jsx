@@ -1,7 +1,7 @@
 import { money, rankOf, statsFor, streaks, ACHIEVEMENTS, COLORS, fmtDate, weekStartLocal, weekScore, recapLine, seasons } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-function RankCard({ user, earned }) {
+function RankCard({ user, earned, onReplay }) {
   const r = rankOf(earned);
   return (
     <div className="rank" style={{ '--c': COLORS[user.slot] }}>
@@ -11,12 +11,13 @@ function RankCard({ user, earned }) {
         <small>Niveau {r.level} · {r.title}</small>
         <div className="bar"><i style={{ width: `${r.pct}%` }} /></div>
         <small className="muted">{r.next ? `${money(r.next - earned)} avant « ${r.nextTitle} »` : 'Rang maximum atteint'}</small>
+        {onReplay && r.level > 1 && <button className="link lu-replay" onClick={onReplay}>Revoir le passage de niveau</button>}
       </div>
     </div>
   );
 }
 
-export default function ProgressView({ state, now }) {
+export default function ProgressView({ state, now, onReplay }) {
   const { me, partner, missions, purchases, balances } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const s = statsFor(me.id, missions, purchases, now, { dates: state.dates || [], otherId: partner.id });
@@ -68,7 +69,7 @@ export default function ProgressView({ state, now }) {
         )}
       </section>
       <div className="ranks">
-        <RankCard user={me} earned={bal(me.id).earned} />
+        <RankCard user={me} earned={bal(me.id).earned} onReplay={onReplay} />
         <RankCard user={partner} earned={bal(partner.id).earned} />
       </div>
 

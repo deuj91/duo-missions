@@ -11,6 +11,7 @@ class MapBoundary extends Component {
   componentDidCatch(error) { this.props.onError(error); }
   render() { return this.state.failed ? null : this.props.children; }
 }
+import LevelUp from './LevelUp.jsx';
 import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
 import CreateMission from './CreateMission.jsx';
@@ -38,7 +39,7 @@ import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
-import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine } from './lib.js';
+import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine, rankOf } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
 const ADDR_WAIT = 'Recherche de l\'adresse…';
@@ -82,6 +83,14 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const slotOf = useCallback(id => (id === me.id ? me.slot : partner.slot), [me.id, me.slot, partner.slot]);
   const nameOf = id => (id === me.id ? me.name : partner.name);
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
+  // a new level: the padlock breaks (once per level, remembered on this phone)
+  const myRank = rankOf(bal(me.id).earned);
+  const [levelUp, setLevelUp] = useState(null);
+  useEffect(() => {
+    const k = `loove_level_${me.id}`, seen = Number(store.get(k) || 0);
+    if (seen && myRank.level > seen) setLevelUp(myRank);
+    if (myRank.level !== seen) store.set(k, String(myRank.level));
+  }, [myRank.level, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [tab, setTab] = useState(() => store.get('dm_tab') || 'map');
   const [sheet, setSheet] = useState(null); // 'create' | 'settings' | 'wallet' | null
@@ -602,9 +611,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
             ? setAsk({ text: `Annuler le rendez-vous « ${d.place} » ? ${partner.name} sera prévenu·e.`, yes: 'Annuler le rendez-vous', no: 'Garder', onYes: () => act(() => api('POST', `/dates/${d.id}/cancel`), () => toast('Rendez-vous annulé', d.place)) })
             : act(() => api('POST', `/dates/${d.id}/${a}`), () => (a === 'accept' ? (banner('Rendez-vous accepté 💘', d.place), fanfare()) : toast('Réponse envoyée', `${partner.name} est prévenu·e`))))} />}
         {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate} />}
-        {tab === 'progress' && <ProgressView state={state} now={now} />}
+        {tab === 'progress' && <ProgressView state={state} now={now} onReplay={() => setLevelUp(myRank)} />}
       </main>
 
+      {levelUp && <LevelUp rank={levelUp} name={me.name} onClose={() => setLevelUp(null)} />}
       <Sheet open={sheet === 'create'} onClose={closeSheet} title="Nouvelle mission">
         {draft && (
           <CreateMission

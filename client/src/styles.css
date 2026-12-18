@@ -1269,3 +1269,47 @@ html[data-shell] .views { background: var(--bg); }
 .wp-opt input { margin-top: 2px; }
 .wp-opt small { flex-basis: 100%; padding-left: 30px; margin-top: -4px; }
 html[data-shell] .pp-body { padding-bottom: calc(76px + var(--safe-b)); }
+
+/* ---------- level up: the padlock that breaks ---------- */
+.levelup { position: fixed; inset: 0; z-index: 3200; display: grid; place-items: center; background: radial-gradient(circle at 50% 42%, #2a2060 0%, #0b0d1e 72%); overflow: hidden; cursor: pointer; animation: lu-in .3s ease both; }
+@keyframes lu-in { from { opacity: 0; } }
+.lu-glow { position: absolute; left: 50%; top: 42%; width: 260px; height: 260px; margin: -130px 0 0 -130px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--pink) 55%, transparent), transparent 65%); opacity: .35; animation: lu-glow 1.7s ease-in forwards; }
+@keyframes lu-glow { to { opacity: .9; transform: scale(1.35); } }
+.levelup.break .lu-glow, .levelup.reveal .lu-glow { animation: lu-flash .55s ease-out forwards; }
+@keyframes lu-flash { 0% { opacity: 1; transform: scale(1.4); background: radial-gradient(circle, #fff 0%, color-mix(in srgb, var(--pink) 60%, transparent) 40%, transparent 70%); } 100% { opacity: .5; transform: scale(3); } }
+.lu-lock { position: absolute; left: 50%; top: 42%; width: 190px; height: 238px; margin: -119px 0 0 -95px; }
+.lu-lock svg { overflow: visible; filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .55)); }
+/* shaking harder and harder */
+.levelup.shake .lu-lock svg { animation: lu-shake 1.7s cubic-bezier(.5, 0, .9, .4) both; }
+@keyframes lu-shake {
+  0% { transform: translate(0, 0) rotate(0); } 10% { transform: translate(-2px, 0) rotate(-2deg); } 20% { transform: translate(2px, 0) rotate(2deg); }
+  30% { transform: translate(-4px, 1px) rotate(-4deg); } 40% { transform: translate(4px, -1px) rotate(4deg); } 50% { transform: translate(-6px, 1px) rotate(-6deg); }
+  60% { transform: translate(7px, -2px) rotate(7deg); } 70% { transform: translate(-9px, 2px) rotate(-9deg) scale(1.03); } 80% { transform: translate(10px, -2px) rotate(10deg) scale(1.05); }
+  90% { transform: translate(-12px, 3px) rotate(-11deg) scale(1.07); } 100% { transform: translate(0, 0) rotate(0) scale(1.08); } }
+.lu-crack { stroke-dasharray: 140; stroke-dashoffset: 140; opacity: 0; }
+.levelup.shake .lu-crack { animation: lu-crack 1.7s linear forwards; }
+@keyframes lu-crack { 0%, 55% { stroke-dashoffset: 140; opacity: 0; } 60% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 1; } }
+/* the break: two halves fall apart, the shackle flies off, shards everywhere */
+.lu-half, .lu-shackle { transform-box: fill-box; transform-origin: center; }
+.levelup.break .lu-half.left, .levelup.reveal .lu-half.left { animation: lu-left .9s cubic-bezier(.3, .6, .4, 1) forwards; }
+.levelup.break .lu-half.right, .levelup.reveal .lu-half.right { animation: lu-right .9s cubic-bezier(.3, .6, .4, 1) forwards; }
+.levelup.break .lu-shackle, .levelup.reveal .lu-shackle { animation: lu-shackle .8s cubic-bezier(.2, .7, .4, 1) forwards; }
+.levelup.break .lu-crack, .levelup.reveal .lu-crack { opacity: 0; }
+@keyframes lu-left { to { transform: translate(-120px, 260px) rotate(-38deg); opacity: 0; } }
+@keyframes lu-right { to { transform: translate(120px, 260px) rotate(42deg); opacity: 0; } }
+@keyframes lu-shackle { 0% { transform: translateY(0); } 40% { transform: translateY(-70px) rotate(-12deg); } 100% { transform: translateY(-300px) rotate(-40deg); opacity: 0; } }
+.lu-shard { position: absolute; left: 50%; top: 52%; width: var(--s); height: var(--s); background: #ffd86b; border-radius: 2px; opacity: 0; }
+.lu-shard:nth-child(3n) { background: var(--pink); } .lu-shard:nth-child(4n) { background: #fff; }
+.levelup.break .lu-shard, .levelup.reveal .lu-shard { animation: lu-shard .9s cubic-bezier(.15, .7, .4, 1) forwards; }
+@keyframes lu-shard { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r)); } }
+/* the new level */
+.lu-text { position: relative; z-index: 1; margin-top: 18vh; text-align: center; padding: 0 28px; opacity: 0; transform: translateY(24px) scale(.9); pointer-events: none; }
+.levelup.reveal .lu-text { animation: lu-text .55s cubic-bezier(.2, 1.4, .4, 1) .15s forwards; pointer-events: auto; }
+@keyframes lu-text { to { opacity: 1; transform: none; } }
+.lu-kicker { margin: 0; font-weight: 800; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: var(--goldt); }
+.levelup h2 { margin: 6px 0 10px; font-family: var(--cond); font-size: 52px; line-height: 1; letter-spacing: .01em; text-transform: uppercase; color: #fff; text-shadow: 0 0 28px color-mix(in srgb, var(--pink) 70%, transparent); }
+.lu-sub { margin: 0 auto 22px; max-width: 300px; color: #c9cde8; font-size: 15px; }
+.levelup .btn { min-width: 180px; }
+@media (prefers-reduced-motion: reduce) { .levelup .lu-lock { display: none; } .levelup .lu-text { opacity: 1; transform: none; margin-top: 0; } }
+html[data-theme=light] .levelup { background: radial-gradient(circle at 50% 42%, #3b2a86 0%, #14122e 72%); }
+.lu-replay { display: block; margin-top: 4px; font-size: 13px; }
