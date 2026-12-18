@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { OrderButton } from './Delivery.jsx';
 import { distanceKm, fmtKm, navApps, store, reverseStreetTown, browserApps, api } from './lib.js';
 import { PLACE_TYPES, googleUrl, nearbyPhotos } from './places.js';
 import { openState, weekLines } from '../../shared/hours.js';
@@ -47,7 +48,7 @@ const toLocalInput = d => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, onOffer, onStreet, onSave, saved, busy }) {
+export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, onOffer, onStreet, onSave, saved, busy, toast }) {
   const t = PLACE_TYPES[place.type] || PLACE_TYPES.restaurant;
   const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos' | 'date'
   const [when, setWhen] = useState('');
@@ -175,11 +176,12 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
             Google
           </button>
         </div>
+        <OrderButton place={{ ...place, name: title }} toast={toast} />
         <div className="row">
-          <button className="btn ghost" onClick={() => { setWhen(toLocalInput(suggestTime(place.type))); setStep('date'); }}>Rendez-vous ici 💘</button>
+          <button className="btn ghost" onClick={() => { setWhen(toLocalInput(suggestTime(place.type))); setStep('date'); }}>Rendez-vous ici</button>
           <button className="btn" onClick={() => onMission(place)}>Mission ici</button>
         </div>
-        {onOffer && <button className="btn ghost offerbtn" onClick={() => setStep('offer')}>Je passe ici : je lui prends quelque chose ? ☕</button>}
+        {onOffer && <button className="btn ghost offerbtn" onClick={() => setStep('offer')}>Je passe ici : je lui prends quelque chose ?</button>}
         {onStreet && <button className="btn ghost svrow" onClick={() => onStreet({ ...place, name: title })}>👀 Voir la rue en vraies images</button>}
 
       </>)}

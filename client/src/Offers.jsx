@@ -71,7 +71,7 @@ export function OffersSection({ offers, me, partner, now, myPos, busy, onAct, on
   const live = liveOffers(offers, now);
   return (
     <section className="bsec offers" aria-label="Services">
-      <h3>Services ☕{live.length > 0 && <span className="count">{live.length}</span>}</h3>
+      <h3>Services{live.length > 0 && <span className="count">{live.length}</span>}</h3>
       {form ? <OfferForm partner={partner} busy={busy} onSend={onNew} onCancel={() => setForm(false)} />
         : <button className="btn ghost sm newoffer" onClick={() => setForm(true)}>Je sors : je ramène quelque chose à {partner.name} ?</button>}
       <div className="list">

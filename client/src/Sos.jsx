@@ -50,7 +50,7 @@ export function SosButton({ state, toast, reload, className = '' }) {
     <button className={`btn sos ${className}`} style={{ '--p': p }} disabled={busy} aria-label="SOS : maintenir 2 secondes"
       onPointerDown={down} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()}
       onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) down(e); }} onKeyUp={e => { if (e.key === 'Enter' || e.key === ' ') up(); }}>
-      <i aria-hidden="true" />{busy ? 'Envoi…' : p > 0 ? 'Maintiens…' : '🆘 SOS'}
+      <i aria-hidden="true" />{busy ? 'Envoi…' : p > 0 ? 'Maintiens…' : 'SOS'}
     </button>
   );
 }

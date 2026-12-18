@@ -66,6 +66,13 @@ async def main():
             assert "Banque (non affichée)" not in kinds, kinds
             assert "Bar Le Néon" in kinds and "Zara Ledra" in kinds, kinds
             await p.screenshot(path=str(SHOTS / "places-jour.png"))
+            # the side button hides every place icon, and shows them again
+            await p.get_by_role("button", name=re.compile("Masquer les lieux")).click()
+            await expect(mapel).to_have_attribute("data-places", "0", timeout=10000)
+            await expect(p.get_by_role("button", name="Afficher les lieux")).to_have_attribute("aria-pressed", "true")
+            await p.get_by_role("button", name="Afficher les lieux").click()
+            await expect(mapel).to_have_attribute("data-places", re.compile(r"^[1-9]"), timeout=10000)
+            await p.wait_for_timeout(800)
             # icons are fixed: every place on screen keeps its icon at every zoom, even when icons touch
             for z in (14, 15, 16.5, 18):
                 await p.evaluate(f"document.querySelector('.mapview .map')._map.jumpTo({{center:[33.3655,35.1730], zoom:{z}}})")

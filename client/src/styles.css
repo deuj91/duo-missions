@@ -1114,3 +1114,142 @@ html[data-pointpick] .askshare, html[data-pointpick] .mapview .empty, html[data-
 .pc-star { position: absolute; right: 46px; top: 6px; width: 40px; height: 40px; font-size: 22px; color: var(--goldt); line-height: 1; }
 .pc-star.on { opacity: 1; }
 .placecard .mhead { padding-right: 84px; }
+/* ordering through a delivery app */
+.order { margin: 10px 0 4px; }
+.order-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.order-change { display: block; margin: 6px auto 0; font-size: 13px; }
+.order-pick { margin-top: 10px; padding: 12px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line); }
+.order-pick ul { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.order-app { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: left; }
+.order-app i { width: 34px; height: 34px; border-radius: 10px; background: var(--app); color: #fff; font-style: normal; font-weight: 900; display: grid; place-items: center; font-size: 17px; flex: none; }
+.order-app span { display: flex; flex-direction: column; }
+.order-app small { color: var(--mute); font-size: 12px; }
+.deliveryset { margin: 18px 0 8px; }
+.dl-row { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; font-weight: 700; font-size: 14px; }
+.dl-row .seg { flex-wrap: wrap; }
+
+/* =====================================================================
+   Design v6 — a calmer, native-feeling Loove (same colours)
+   · system font for text, the condensed "game" font only for scores
+   · bottom tab bar with drawn icons, "Mes proches" as its centre action
+   · grouped lists instead of glowing cards, small grey section titles
+   ===================================================================== */
+:root { --ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; --hair: rgb(var(--fg) / .08); --r: 16px; }
+body { font-family: var(--ui); letter-spacing: -.005em; }
+
+/* ---------- shell ---------- */
+.shell { padding-bottom: calc(62px + var(--safe-b)); }
+.shell .tabbar { min-height: calc(54px + env(safe-area-inset-top)); align-items: center; justify-content: flex-end; gap: 2px; padding-right: 6px; background: var(--bg); border-bottom: 1px solid var(--hair); }
+.shell .gear { width: 44px; height: 44px; border-left: 0; border-radius: 50%; color: var(--ink); position: relative; }
+.shell .gear:active { background: var(--hair); }
+.shell .gear .badge { position: absolute; top: 4px; right: 2px; margin: 0; }
+.shell .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 24; height: calc(62px + var(--safe-b)); padding: 0 4px var(--safe-b); overflow: visible;
+  display: grid; grid-template-columns: 1fr 1fr 78px 1fr 1fr; align-items: stretch;
+  /* no backdrop-filter here: it would become the frame of the couple's title (position: fixed) */
+  background: var(--bg2); border-top: 1px solid var(--hair); }
+.shell .tabs .nav-map { grid-column: 1; } .shell .tabs .nav-missions { grid-column: 2; } .shell .tabs .nav-brief { grid-column: 4; } .shell .tabs .nav-progress { grid-column: 5; }
+.shell .tabs button:not(.duo-tab) { grid-row: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 0 4px; min-height: 0;
+  font-family: var(--ui); font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--mute); }
+.shell .tabs button[aria-selected=true]::after { display: none; }
+.shell .tabs button:not(.duo-tab)[aria-selected=true] { color: var(--pink-text); }
+.shell .tabs button[aria-selected=true] .nav-ic { stroke-width: 2.3; }
+.shell .tabs button:not(.duo-tab) .badge { position: absolute; top: 5px; left: calc(50% + 5px); margin: 0; min-width: 17px; height: 17px; display: grid; place-items: center; font-size: 10.5px; }
+/* the couple: the title of the app bar */
+.shell .duo-tab { position: fixed; top: calc(env(safe-area-inset-top) + 7px); left: 10px; z-index: 21; height: 40px; max-width: calc(100% - 120px); padding: 0 14px 0 10px; border-radius: 99px;
+  display: flex; align-items: center; gap: 9px; font-family: var(--ui); font-size: 17px; font-weight: 800; letter-spacing: -.015em; text-transform: none; color: var(--ink); }
+.shell .duo-tab::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--pink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--pink) 22%, transparent); }
+.shell .duo-tab[aria-selected=true] { background: color-mix(in srgb, var(--pink) 13%, transparent); color: var(--pink-text); }
+.shell .duo-tab .nav-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell .duo-tab .badge { position: static; }
+/* "Mes proches": the centre action of the tab bar */
+html[data-shell] .peoplebtn, html[data-shell] body:has(.mapview:not(.off)) .peoplebtn { left: 50%; transform: translateX(-50%); bottom: calc(7px + var(--safe-b)); z-index: 24;
+  width: 62px; height: 48px; min-height: 0; padding: 0; gap: 1px; flex-direction: column; justify-content: center; border-radius: 16px; border: 0;
+  background: var(--pink-strong); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0; box-shadow: 0 6px 16px color-mix(in srgb, var(--pink-strong) 40%, transparent); }
+html[data-shell] .peoplebtn .pb-faces { font-size: 0; line-height: 0; }
+html[data-shell] .peoplebtn .pb-faces svg { width: 22px; height: 22px; }
+html[data-shell] .peoplebtn small { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 99px; background: #fff; color: var(--pink-strong); font-size: 10.5px; font-weight: 800; display: grid; place-items: center; }
+html[data-shell] .peoplebtn.on { z-index: 1210; background: var(--panel2); color: var(--ink); box-shadow: none; }
+html[data-shell] body:has(.sheet.on) .peoplebtn:not(.on) { visibility: hidden; }
+html[data-shell] .toasts { bottom: calc(76px + var(--safe-b)); }
+.shell .mapview .fab.add { bottom: 16px; }
+
+/* ---------- type ---------- */
+.view .title, .sheet .title { font-family: var(--ui); text-transform: none; font-size: 30px; font-weight: 800; letter-spacing: -.025em; line-height: 1.1; }
+.bsec h3, .h3, .pp-sec h3 { font-family: var(--ui); text-transform: uppercase; font-size: 12px; font-weight: 700; letter-spacing: .07em; color: var(--mute); margin: 26px 4px 8px; }
+.bsec h3 .count { background: none; padding: 0; font-size: 12px; color: var(--mute); }
+.panel h3, .nowcard h3, .mood-top h3, .pp-h h2, .ptitle, .rank b, .mhead h3, .challenge h3, .invite-box h2, .solo-hero h1, .h-reset, .wl-card h1, .btop b {
+  font-family: var(--ui); text-transform: none; letter-spacing: -.015em; font-weight: 800; }
+.panel h3 { font-size: 18px; } .mhead h3 { font-size: 20px; line-height: 1.2; } .challenge h3 { font-size: 21px; line-height: 1.2; } .pp-h h2 { font-size: 20px; }
+.rank b { font-size: 17px; } .btop b { font-size: 15.5px; font-weight: 700; line-height: 1.25; }
+.ch-tag, .pass-t, .kpi small, .vs small, .mi-h { font-family: var(--ui); letter-spacing: .06em; }
+
+/* ---------- surfaces: flatter, hairlines, no glow ---------- */
+.panel, .kpi, .tile, .rank, .item, .nowcard, .challenge { box-shadow: none; }
+.panel { border-color: var(--hair); border-radius: var(--r); }
+.challenge { background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r); padding: 18px 16px 16px; position: relative; overflow: hidden; }
+.challenge::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--pink); }
+.challenge .ch-tag { color: var(--pink-text); font-size: 12px; }
+.nowcard { background: var(--panel); border: 1px solid var(--hair); }
+.kpi, .tile { border-color: var(--hair); background: var(--panel); }
+.rank { border-left-width: 3px; }
+
+/* lists: one grouped surface, rows separated by hairlines */
+.list { gap: 0; background: var(--panel); border-radius: var(--r); border: 1px solid var(--hair); overflow: hidden; }
+.brief { border-radius: 0; border-top: 0; box-shadow: none; background: transparent; padding: 12px 14px; }
+.brief + .brief { border-top: 1px solid var(--hair); }
+.brief:active { background: var(--hair); }
+.brief.past { opacity: 1; }
+.brief.past .btop b { color: var(--soft); }
+.brief.cancelled .btop b { text-decoration: line-through; text-decoration-color: rgb(var(--fg) / .35); color: var(--mute); }
+.brief.cancelled { cursor: default; }
+.bicon { width: 38px; height: 38px; border-width: 2px; }
+.cash.off { color: var(--mute); }
+.empty-line { margin: 4px 4px 0; font-size: 14.5px; }
+
+/* buttons & fields */
+.btn { border-radius: 14px; font-weight: 700; letter-spacing: -.005em; }
+.btn.ghost { background: rgb(var(--fg) / .06); border-color: transparent; }
+.btn.sm { border-radius: 12px; }
+.in { border-color: var(--hair); background: var(--bg2); }
+.chip { border-color: var(--hair); }
+.toast { border: 1px solid var(--hair); border-left: 3px solid var(--pink); border-radius: 14px; }
+
+/* ---------- Missions tab ---------- */
+.missions-view { padding: 16px 14px calc(30px + var(--safe-b)); max-width: 620px; margin: 0 auto; }
+.missions-seg { margin: 14px 0 4px; }
+.missions-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14.5px; min-height: 40px; }
+.missions-seg button[aria-selected=true] { background: var(--panel2); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.missions-seg span { font-size: 12px; color: var(--mute); font-weight: 700; }
+.past-sum { margin: 18px 4px 8px; font-size: 13.5px; }
+
+/* the Brief: a summary line towards the Missions tab */
+.brief-sum { width: 100%; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 4px 0 16px; padding: 14px 16px; border-radius: var(--r); background: var(--panel); border: 1px solid var(--hair); text-align: left; font-size: 14px; color: var(--mute); }
+.brief-sum b { color: var(--ink); font-size: 17px; margin-right: 3px; }
+.brief-sum .hot b, .brief-sum .hot { color: var(--pink-text); }
+.brief-sum i { margin-left: auto; font-style: normal; font-size: 22px; color: var(--mute); }
+.peoplebtn .pb-faces svg { display: none; }
+html[data-shell] .peoplebtn .pb-faces svg { display: block; }
+.brief .tx { align-items: flex-start; text-align: left; }
+.btop { justify-content: flex-start; }
+.brief small { text-align: left; }
+.pp-quick .btn { gap: 6px; font-size: 14px; }
+.pp-quick .btn svg { flex: none; }
+html[data-shell] .peoplebtn > span:not(.pb-faces) { font-size: 0; }
+html[data-shell] .peoplebtn:not(.on)::after { content: 'Proches'; font-size: 10.5px; line-height: 1; }
+html[data-shell] .peoplebtn.on > span:not(.pb-faces) { font-size: 10.5px; }
+html[data-shell] .peoplebtn.on .pb-faces svg { display: none; }
+
+/* map cards (mission, place): one rounded surface, a thin colour mark, no heavy border */
+.mcard { border-top: 0; border: 1px solid var(--hair); border-radius: 20px; background: color-mix(in srgb, var(--panel) 97%, transparent); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); padding: 16px 16px 14px; }
+.mcard::before { content: ''; position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 46px; height: 4px; border-radius: 0 0 4px 4px; background: var(--pc, var(--pink)); }
+.placecard { border-top: 1px solid var(--hair); }
+.newtag { font-family: var(--ui); text-transform: none; letter-spacing: 0; font-weight: 700; border-radius: 0 0 8px 8px; }
+.ini { font-family: var(--ui); font-weight: 800; font-size: 17px; border-radius: 10px; }
+.ini.sm { font-size: 12px; border-radius: 6px; }
+.mcard .btn { min-height: 44px; }
+.placecard .row .btn { flex: 1; }
+.order-btn { background: color-mix(in srgb, var(--ok) 22%, var(--panel)); color: var(--okt); }
+html[data-theme=light] .order-btn { background: #e3f6ea; color: #17733d; }
+.pp-quick .btn { flex-direction: column; gap: 3px; min-height: 60px; padding: 8px 6px; font-size: 13px; line-height: 1.15; }
+.pp-quick .btn.sos { font-size: 15px; letter-spacing: .04em; }
+html[data-shell] .peoplebtn.on { z-index: 1210 !important; }

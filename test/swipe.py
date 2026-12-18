@@ -53,10 +53,12 @@ async def main():
             await swipe(300, 80)
             await expect(selected()).to_have_text("Carte")
             await swipe(385, 90)
+            await expect(selected()).to_have_text(re.compile("Missions"))
+            await swipe(330, 60)
             await expect(selected()).to_have_text(re.compile("Brief"))
             await swipe(330, 60)
             await expect(selected()).to_have_text(re.compile("Progr"))
-            print("sur la carte : balayage au milieu = carte qui bouge ; depuis le bord = onglet suivant ; puis Brief → Progrès")
+            print("sur la carte : balayage au milieu = carte qui bouge ; depuis le bord = onglet suivant ; puis Missions → Brief → Progrès")
 
             # last tab: no further; a short swipe snaps back; swipe right goes back
             await swipe(330, 60)

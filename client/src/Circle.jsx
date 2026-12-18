@@ -127,7 +127,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
       onClick={() => (open ? close() : setOpen(true))}
       onTouchStart={e => { start.current = e.touches[0].clientY; }}
       onTouchMove={e => { if (!open && start.current != null && start.current - e.touches[0].clientY > 28) { start.current = null; setOpen(true); } }}>
-      <span className="pb-faces" aria-hidden="true">{c.partner ? '💞' : '👥'}</span>
+      <span className="pb-faces" aria-hidden="true">{c.partner ? '💞' : '👥'}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><circle cx="17" cy="9" r="2.4" /><path d="M16.5 14.2c2.3.2 4 1.7 4.5 4.3" /></svg></span>
       <span>{open ? 'Fermer' : 'Mes proches'}</span>
       {!open && count > 0 && <small>{count}</small>}
       {!open && pending + unread > 0 && <span className="badge">{pending + unread > 9 ? '9+' : pending + unread}</span>}
@@ -194,11 +194,11 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast })
   const acts = (c.activities || []).filter(a => a.status === 'open');
   return (<>
     <div className="pp-quick">
-      <button className="btn" onClick={() => setPane({ kind: 'trip' })}>🏠 Je rentre</button>
-      <button className="btn ghost" onClick={() => setPane({ kind: 'arrived' })}>✅ Bien arrivé·e</button>
+      <button className="btn" onClick={() => setPane({ kind: 'trip' })}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Je rentre</button>
+      <button className="btn ghost" onClick={() => setPane({ kind: 'arrived' })}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Bien arrivé·e</button>
       <SosButton state={state} reload={reload} toast={toast} />
     </div>
-    <button className="pp-places" onClick={() => setPane({ kind: 'zones' })}>📍 Mes lieux <small>{(c.zones?.mine || []).length ? `${c.zones.mine.length} lieu${c.zones.mine.length > 1 ? 'x' : ''} · arrivées automatiques` : 'Maison, travail… : tes proches prévenus tout seuls'}</small></button>
+    <button className="pp-places" onClick={() => setPane({ kind: 'zones' })}>Mes lieux <small>{(c.zones?.mine || []).length ? `${c.zones.mine.length} lieu${c.zones.mine.length > 1 ? 'x' : ''} · arrivées automatiques` : 'Maison, travail… : tes proches prévenus tout seuls'}</small></button>
     <div className="pp-me">
       <span>Mon humeur du jour : <b>{c.mine?.['*'] ? moodLabel(c.mine['*']) : 'pas encore dite'}</b></span>
       <button className="btn sm ghost" onClick={() => setPane({ kind: 'mood', target: null })}>Changer</button>

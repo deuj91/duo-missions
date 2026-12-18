@@ -40,7 +40,7 @@ async def main():
                     await expect(p.locator(".map[data-engine='lite']")).to_be_attached(timeout=15000)
                     await expect(p.locator(".leaflet-marker-icon .pin")).to_have_count(5)
                     await expect(p.locator("text=OUPS")).to_have_count(0)
-                    await p.locator(".tabs [role=tab]", has_text="Brief").click()
+                    await p.locator(".tabs [role=tab]", has_text="Missions").click()
                     await p.locator(".brief").first.click()
                     await expect(p.locator(".mcard")).to_be_visible()
                     print(f"{name} : carte simple affichée, 5 missions, l'app reste utilisable")

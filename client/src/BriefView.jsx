@@ -4,14 +4,16 @@ import { PLACE_TYPES } from './places.js';
 import { OffersSection } from './Offers.jsx';
 import { DueChip } from './MissionCard.jsx';
 
-function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
+export function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
   const km = distanceKm(myPos, m);
   const from = m.fromUser === me.id ? me : partner;
-  const st = m.status === 'validated' ? `Réussie le ${fmtDate(m.validatedAt)}`
+  const st = m.status === 'cancelled' ? `Annulée le ${fmtDate(m.cancelledAt || m.createdAt)}`
+    : m.status === 'validated' ? `Réussie le ${fmtDate(m.validatedAt)}`
     : m.status === 'done' ? (m.fromUser === me.id ? 'À valider' : 'En attente de validation')
       : m.toUser === me.id ? 'À faire' : `En cours chez ${partner.name}`;
   return (
-    <button className={`brief${m.status === 'validated' ? ' past' : ''}`} onClick={() => onOpen(m)}>
+    <button className={`brief${m.status === 'validated' || m.status === 'cancelled' ? ' past' : ''}${m.status === 'cancelled' ? ' cancelled' : ''}`}
+      onClick={() => (m.status === 'cancelled' ? null : onOpen(m))} aria-disabled={m.status === 'cancelled' || undefined}>
       <span className="bicon" style={{ borderColor: COLORS[m.toUser === me.id ? me.slot : partner.slot] }} dangerouslySetInnerHTML={{ __html: catIcon(m.category, 18) }} />
       <span className="tx">
         <span className="btop">
@@ -20,11 +22,11 @@ function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
         </span>
         <small>
           {newIds.has(m.id) && <span className="tag new">Nouvelle</span>} {st}
-          {km != null && m.status !== 'validated' ? ` · ${fmtKm(km)}` : ''}
+          {km != null && (m.status === 'open' || m.status === 'done') ? ` · ${fmtKm(km)}` : ''}
         </small>
         <DueChip iso={m.dueAt} now={now} status={m.status} />
       </span>
-      <span className="cash">{money(m.points)}</span>
+      <span className={`cash${m.status === 'cancelled' ? ' off' : ''}`}>{money(m.points)}</span>
     </button>
   );
 }
@@ -37,10 +39,10 @@ function Challenge({ challenge, missions, me, partner, busy, onChallenge, onOpen
   const state = !mine ? null : mine.status === 'validated' ? 'won' : mine.status === 'done' ? 'wait' : mine.status === 'open' ? 'todo' : 'other';
   return (
     <section className={`challenge${state === 'won' ? ' won' : ''}`} aria-label="Défi du jour">
-      <div className="ch-top"><span className="ch-tag">Défi du jour 🎯</span><i dangerouslySetInnerHTML={{ __html: catIcon(challenge.category, 18, 'currentColor') }} /></div>
+      <div className="ch-top"><span className="ch-tag">Défi du jour</span><i dangerouslySetInnerHTML={{ __html: catIcon(challenge.category, 18, 'currentColor') }} /></div>
       <h3>{challenge.title}</h3>
       {challenge.description && <p className="muted">{challenge.description}</p>}
-      {!mine && <button className="btn" disabled={busy} onClick={() => onChallenge('take')}>💪 Je relève le défi</button>}
+      {!mine && <button className="btn" disabled={busy} onClick={() => onChallenge('take')}>Je relève le défi</button>}
       {state === 'todo' && <><p className="ch-state">Défi relevé : à toi de jouer 💪</p><button className="btn" onClick={() => onOpen(mine.id)}>C'est fait ✓</button></>}
       {state === 'wait' && <p className="ch-state">Bravo ! {partner.name} doit valider pour ton point ✓</p>}
       {state === 'won' && <p className="ch-state">Défi réussi 🎉 +{mine.points} point{mine.points > 1 ? 's' : ''}</p>}
@@ -50,32 +52,26 @@ function Challenge({ challenge, missions, me, partner, busy, onChallenge, onOpen
   );
 }
 
-export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy }) {
+export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy, onMissions }) {
   const byDue = (a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || b.createdAt.localeCompare(a.createdAt);
   const toValidate = missions.filter(m => m.fromUser === me.id && m.status === 'done');
   const forMe = missions.filter(m => m.toUser === me.id && m.status !== 'validated').sort(byDue);
   const given = missions.filter(m => m.fromUser === me.id && m.status === 'open').sort(byDue);
-  const history = missions.filter(m => m.status === 'validated').sort((a, b) => (b.validatedAt || '').localeCompare(a.validatedAt || '')).slice(0, 40);
-  const props = { me, partner, newIds, myPos, now, onOpen };
-  const Section = ({ title, list, empty }) => (
-    <section className="bsec">
-      <h3>{title}<span className="count">{list.length}</span></h3>
-      {list.length ? <div className="list">{list.map(m => <Brief key={m.id} m={m} {...props} />)}</div> : <p className="muted">{empty}</p>}
-    </section>
-  );
   return (
     <div className="view brief-view" tabIndex={-1}>
       <div className="vhead">
         <h2 className="title">Brief</h2>
-        <button className="btn sm" onClick={onCreate}>+ Nouvelle mission</button>
+        <button className="btn sm" onClick={onCreate}>Nouvelle mission</button>
       </div>
       {challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
       <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />
       <Dates dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
-      {toValidate.length > 0 && <Section title="À valider par toi" list={toValidate} />}
-      <Section title="Tes missions" list={forMe} empty="Rien à faire pour le moment. Profites-en !" />
-      <Section title={`Envoyées à ${partner.name}`} list={given} empty={`Aucune mission en cours chez ${partner.name}.`} />
-      <Section title="Journal" list={history} empty="Pas encore de mission réussie." />
+      <button className="brief-sum" onClick={onMissions} aria-label="Voir les missions en cours">
+        <span><b>{forMe.length}</b> pour toi</span>
+        <span><b>{given.length}</b> chez {partner.name}</span>
+        {toValidate.length > 0 && <span className="hot"><b>{toValidate.length}</b> à valider</span>}
+        <i aria-hidden="true">›</i>
+      </button>
     </div>
   );
 }

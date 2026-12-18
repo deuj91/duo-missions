@@ -128,6 +128,31 @@ async def main():
             await expect(card).to_contain_text("Pharmacie du Port")
             await expect(card.get_by_role("button", name=re.compile("Mission ici"))).to_be_visible()
 
+            step("Commander en livraison : choix de l'appli (Chypre : Wolt, Bolt Food, Foody), puis toujours la même")
+            await moi.context.route(re.compile(r"wolt\.com|apps\.apple\.com|ubereats\.com"), lambda r: r.fulfill(status=200, content_type="text/html", body="<p>ok</p>"))
+            order = card.locator(".order")
+            await order.get_by_role("button", name="Commander en livraison").click()
+            pick = order.get_by_role("dialog", name="Commander avec quelle appli ?")
+            await expect(pick.locator(".order-app")).to_have_count(3)
+            await expect(pick).to_contain_text("Wolt"); await expect(pick).to_contain_text("Bolt Food"); await expect(pick).to_contain_text("Foody")
+            await expect(pick).not_to_contain_text("Uber Eats")  # France only
+            await moi.screenshot(path=str(SHOTS / "sp5-commander.png"))
+            async with moi.context.expect_page() as pg:
+                await pick.locator(".order-app", has_text="Wolt").click()
+            wolt = await pg.value
+            assert wolt.url.startswith("https://wolt.com/fr/cyp/nicosia/search?q=Pharmacie"), wolt.url
+            await wolt.close()
+            await expect(order.get_by_role("button", name="Commander sur Wolt")).to_be_visible()  # remembered
+            async with moi.context.expect_page() as pg:
+                await order.get_by_role("button", name="Commander sur Wolt").click()  # straight away now
+            wolt = await pg.value; assert "wolt.com" in wolt.url; await wolt.close()
+            # an app without a link to the shop: its App Store page opens and the name is copied to paste
+            await order.get_by_role("button", name="changer d'appli").click()
+            async with moi.context.expect_page() as pg:
+                await order.locator(".order-app", has_text="Foody").click()
+            fd = await pg.value; assert fd.url.startswith("https://apps.apple.com/app/id1071407834"), fd.url; await fd.close()
+            await expect(moi.locator(".toast", has_text="Foody s'ouvre")).to_contain_text("Pharmacie")  # copied, or "cherche … dans l'appli" if the phone refuses
+
             step("⭐ Enregistrer un lieu trouvé dans mes lieux")
             await card.get_by_role("button", name="Enregistrer dans mes lieux").click()
             await expect(moi.locator(".toast", has_text="Ajouté à mes lieux")).to_be_visible()

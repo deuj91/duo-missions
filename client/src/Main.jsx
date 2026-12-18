@@ -11,6 +11,7 @@ class MapBoundary extends Component {
   componentDidCatch(error) { this.props.onError(error); }
   render() { return this.state.failed ? null : this.props.children; }
 }
+import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
 import CreateMission from './CreateMission.jsx';
 import DuoView from './DuoView.jsx';
@@ -31,6 +32,7 @@ import { setAccent } from './theme.js';
 import { readBattery } from './battery.js';
 import { SosBars, SosSettings } from './Sos.jsx';
 import { ZonesPane } from './Zones.jsx';
+import { DeliverySettings } from './Delivery.jsx';
 import { useCircle } from './Circle.jsx';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
@@ -64,6 +66,12 @@ function useGeo() {
   return { ...g, retry };
 }
 
+const NAV_ICONS = {
+  map: '<path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  missions: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>',
+  brief: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+  progress: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
+};
 const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false });
 
 export default function Main({ state: raw, reload, logout, fb }) {
@@ -90,6 +98,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [showPlaces, setShowPlaces] = useState(() => store.get('dm_places') !== 'off');
   const [found, setFound] = useState(null); // search results shown alone on the map
   const circleView = useCircle(state);
+  // the new shell (bottom tab bar): the "Mes proches" button docks into it
+  useEffect(() => { document.documentElement.dataset.shell = '1'; return () => { delete document.documentElement.dataset.shell; }; }, []);
   const [view3d, setView3d] = useState(() => store.get('dm_view') !== '2d');
   const [satellite, setSatellite] = useState(() => store.get('dm_sat') === '1'); // real aerial photos
   const [svPick, setSvPick] = useState(false); // next tap on the map opens Street View there
@@ -380,19 +390,20 @@ export default function Main({ state: raw, reload, logout, fb }) {
     await api('POST', '/images', { kind: 'avatar', data });
   }, () => toast('Photo de profil mise à jour', ''));
 
-  const tabs = [['duo', `${me.name} & ${partner.name}`], ['map', 'Carte'], ['brief', 'Brief'], ['progress', <><span className="long">Progression</span><span className="short">Progrès</span></>]];
+  const tabs = [['duo', `${me.name} & ${partner.name}`], ['map', 'Carte'], ['missions', 'Missions'], ['brief', 'Brief'], ['progress', 'Progrès']];
   const tabsRef = useRef(null);
   const viewsRef = useRef(null);
   useSwipeTabs(viewsRef, { order: tabs.map(t => t[0]), tab, setTab: k => { setPicking(false); setTab(k); }, enabled: !sheet && !picking && !photo });
   useEffect(() => { tabsRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }, [tab]);
 
   return (
-    <div className="app">
+    <div className="app shell">
       <header className="tabbar">
         <nav className="tabs" role="tablist" aria-label="Sections" ref={tabsRef}>
           {tabs.map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={tab === k} className={k === 'duo' ? 'duo-tab' : ''} onClick={() => { setPicking(false); setTab(k); }}>
-              {l}{k === 'brief' && todo > 0 && <span className="badge">{todo}</span>}{k === 'duo' && walletTodo > 0 && <span className="badge money" aria-label={`${walletTodo} transfert(s) à traiter`}>€</span>}
+            <button key={k} role="tab" aria-selected={tab === k} className={k === 'duo' ? 'duo-tab' : `nav-${k}`} onClick={() => { setPicking(false); setTab(k); }}>
+              {k !== 'duo' && <svg className="nav-ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: NAV_ICONS[k] }} />}
+              <span className="nav-l">{l}</span>{k === 'missions' && todo > 0 && <span className="badge">{todo}</span>}{k === 'duo' && walletTodo > 0 && <span className="badge money" aria-label={`${walletTodo} transfert(s) à traiter`}>€</span>}
             </button>
           ))}
         </nav>
@@ -495,7 +506,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             />
           )}
           {place && !sel && !picking && (
-            <PlaceCard place={place} myPos={geo.pos} partner={partner} onClose={() => setPlace(null)} busy={busy}
+            <PlaceCard place={place} myPos={geo.pos} partner={partner} onClose={() => setPlace(null)} busy={busy} toast={toast}
               onDate={d => act(() => api('POST', '/dates', d), () => { toast('Proposition envoyée 💘', `${partner.name} va répondre`); setPlace(null); })}
               onOffer={sendOffer}
               onStreet={pl => setSv({ pos: { lat: pl.lat, lng: pl.lng }, name: pl.name })}
@@ -523,6 +534,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
             <button className={`ctl svbtn${svPick ? ' on' : ''}`} aria-pressed={svPick} aria-label="Vue de la rue (Street View) : touche la carte"
               onClick={() => { setSelected(null); setPlace(null); setSvPick(v => !v); }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="5" r="2.4" /><path d="M9.5 21v-6l-1.5-1v-4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4l-1.5 1v6" /></svg>
+            </button>
+            <button className={`ctl places${showPlaces ? '' : ' on'}`} aria-pressed={!showPlaces} aria-label={showPlaces ? 'Masquer les lieux (restaurants, pharmacies…)' : 'Afficher les lieux'}
+              onClick={() => { const v = !showPlaces; setShowPlaces(v); store.set('dm_places', v ? 'on' : 'off'); if (!v) setPlace(null); toast(v ? 'Lieux affichés' : 'Lieux masqués', v ? '' : 'Retouche le bouton pour les revoir'); }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 21s-6-5.4-6-10.5a6 6 0 0 1 12 0C18 15.6 12 21 12 21z" /><circle cx="12" cy="10.5" r="2.2" />{!showPlaces && <path d="M4 4l16 16" />}
+              </svg>
             </button>
             <button className={`ctl find${searching ? ' on' : ''}`} aria-pressed={searching} aria-label="Rechercher un lieu autour de moi" onClick={() => { setSearching(v => !v); setSelected(null); }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
@@ -576,7 +593,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           </DuoView>
         )}
         {tab === 'brief' && <BriefView missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
-          busy={busy} challenge={state.challenge} dates={state.dates || []}
+          busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}
           offers={state.offers || []} onOffer={offerAct} onNewOffer={sendOffer}
           onChallenge={how => act(() => api('POST', '/challenge', { action: how, ...(geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }), m => {
             if (how === 'take') { toast('Défi relevé 💪', `Fais-le, puis « C'est fait » : ${partner.name} validera`); if (m?.id) openMission(m); } else toast('Défi envoyé 🎯', `${partner.name} l'a dans ses missions`);
@@ -584,6 +601,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           onDate={(d, a) => (a === 'cancel'
             ? setAsk({ text: `Annuler le rendez-vous « ${d.place} » ? ${partner.name} sera prévenu·e.`, yes: 'Annuler le rendez-vous', no: 'Garder', onYes: () => act(() => api('POST', `/dates/${d.id}/cancel`), () => toast('Rendez-vous annulé', d.place)) })
             : act(() => api('POST', `/dates/${d.id}/${a}`), () => (a === 'accept' ? (banner('Rendez-vous accepté 💘', d.place), fanfare()) : toast('Réponse envoyée', `${partner.name} est prévenu·e`))))} />}
+        {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate} />}
         {tab === 'progress' && <ProgressView state={state} now={now} />}
       </main>
 
@@ -633,6 +651,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               <ZonesPane c={circleView} busyAct={(fn, msg) => act(fn, () => msg && toast(...msg))} />
             </section>
             <SosSettings state={state} toast={toast} onMe={reload} />
+            <DeliverySettings />
           </>}
           onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
       </Sheet>

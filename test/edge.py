@@ -52,7 +52,7 @@ async def run(srv,dev,a,b,errs):
         await p.screenshot(path=str(shots/'edge-320-duo.png'))
         tabs_w=await p.evaluate("document.querySelector('.tabs').scrollWidth - document.querySelector('.tabs').clientWidth")
         print('320px: onglets qui dépassent de',tabs_w,'px (défilement horizontal)')
-        await p.locator('.tabs [role=tab]',has_text='Brief').click()
+        await p.locator('.tabs [role=tab]',has_text='Missions').click()
         await p.locator('.brief').first.click()
         await expect(p.locator('.mcard')).to_be_visible()
         await expect(p.locator('.mcard .more:not(.cancel)')).to_have_text('Lire tout le message')
@@ -61,7 +61,7 @@ async def run(srv,dev,a,b,errs):
         await expect(p.get_by_role('button',name='Ma position')).to_be_disabled()
         await p.locator('.sheet.on .x').click()
         # 2) API down -> friendly error, then it works again
-        await p.locator('.tabs [role=tab]',has_text='Brief').click(); await p.locator('.brief').first.click()
+        await p.locator('.tabs [role=tab]',has_text='Missions').click(); await p.locator('.brief').first.click()
         await ctx.route('**/api/missions/**',lambda r:r.abort())
         await p.locator('.mcard').get_by_role('button',name="C'est fait !").click()
         await p.locator('.mcard').get_by_role('button',name='Envoyer sans photo').click()
