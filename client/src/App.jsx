@@ -122,11 +122,19 @@ export default function App() {
 
   useEffect(() => { if (token) reload(); }, [token, reload]);
   // a sleeping server takes a while: say so instead of leaving people wondering
+  const [stuck, setStuck] = useState(false);
   useEffect(() => {
-    if (!token || fresh) { setWaking(false); return; }
+    if (!token || fresh) { setWaking(false); setStuck(false); return undefined; }
     const t = setTimeout(() => setWaking(true), 1500);
-    return () => clearTimeout(t);
-  }, [token, fresh]);
+    // still nothing: ask again every 10 s, and after 45 s say so plainly (never an endless spinner)
+    const again = setInterval(() => reload(), 10_000);
+    const late = setTimeout(() => setStuck(true), 45_000);
+    return () => { clearTimeout(t); clearInterval(again); clearTimeout(late); };
+  }, [token, fresh, reload]);
+  const stuckHelp = (
+    <><b>Le serveur ne répond pas.</b> Vérifie ta connexion, puis réessaie.
+      {location.host !== 'loove.onrender.com' && location.host.endsWith('onrender.com') ? ' Cette icône pointe vers l\'ancienne adresse : supprime-la et réinstalle Loove depuis loove.onrender.com.' : ''}</>
+  );
 
   /* live sync: Server-Sent Events, reconnecting, plus refresh when the app comes back to front */
   const stateRef = useRef(null);
@@ -416,7 +424,8 @@ export default function App() {
         <div className="brand big">LOOVE</div>
         {error
           ? <><p className="err">{error}</p><div className="row"><button className="btn" onClick={reload}>Réessayer</button><button className="btn ghost" onClick={logout}>Se déconnecter</button></div></>
-          : <p className="muted"><span className="dotpulse" /> {waking ? 'Réveil du serveur… (jusqu\'à une minute après une longue pause)' : 'Chargement…'}</p>}
+          : stuck ? <><p className="muted">{stuckHelp}</p><div className="row"><button className="btn" onClick={reload}>Réessayer</button></div></>
+            : <p className="muted"><span className="dotpulse" /> {waking ? 'Réveil du serveur… (jusqu\'à une minute après une longue pause)' : 'Chargement…'}</p>}
       </div></main>
     );
   } else if (!state.couple || !state.partner) {
@@ -434,7 +443,9 @@ export default function App() {
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && <SosAlert state={state} />}
-      {state && waking && !fresh && <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>}
+      {state && waking && !fresh && (stuck || error
+        ? <div className="waking stuck" role="alert"><span>{error && !stuck ? error : stuckHelp}</span><button className="btn sm" onClick={reload}>Réessayer</button></div>
+        : <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>)}
       {fb.view}
     </>
   );

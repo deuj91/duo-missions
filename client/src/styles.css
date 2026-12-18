@@ -1253,3 +1253,4 @@ html[data-theme=light] .order-btn { background: #e3f6ea; color: #17733d; }
 .pp-quick .btn { flex-direction: column; gap: 3px; min-height: 60px; padding: 8px 6px; font-size: 13px; line-height: 1.15; }
 .pp-quick .btn.sos { font-size: 15px; letter-spacing: .04em; }
 html[data-shell] .peoplebtn.on { z-index: 1210 !important; }
+.waking.stuck { display: flex; align-items: center; gap: 10px; text-align: left; }
