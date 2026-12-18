@@ -495,6 +495,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (req.body?.clear) { await db.query('UPDATE users SET home_lat=NULL, home_lng=NULL WHERE id=$1', [req.user.id]); return res.json({ home: null }); }
     const lat = coord(req.body?.lat, 'Latitude', 90), lng = coord(req.body?.lng, 'Longitude', 180);
     await db.query('UPDATE users SET home_lat=$2, home_lng=$3 WHERE id=$1', [req.user.id, lat, lng]);
+    // the favourite zone "Maison" follows (it is the same home); where the person is will be known at the next position
+    const moved = await db.query(`UPDATE zones SET lat=$2, lng=$3, inside=NULL, changed_at=NULL WHERE user_id=$1 AND kind='maison' RETURNING people`, [req.user.id, lat, lng]);
+    if (moved.length) notifyUsers([req.user.id, ...moved.flatMap(z => JSON.parse(z.people || '[]'))], { kind: 'zone', by: req.user.id }, null);
     res.json({ home: { lat, lng } });
   });
   app.post('/api/trips', auth, async (req, res) => {

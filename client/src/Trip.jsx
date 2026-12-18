@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, fmtKm } from './lib.js';
 import { isNative, backgroundLocation } from './native.js';
+import PlacePick from './PlacePick.jsx';
 import { readBattery, batteryLabel } from './battery.js';
 
 /* "Je rentre": a trip shared with chosen people, with a live arrival time; "bien arrivé·e" in one tap */
@@ -34,42 +35,36 @@ export function TripForm({ c, busyAct, onDone }) {
   const [people, setPeople] = useState(c.partner ? [c.partner.id] : []);
   const [circles, setCircles] = useState([]);
   const [mode, setMode] = useState('car');
-  const [dest, setDest] = useState(c.home ? 'home' : 'place');
-  const [q, setQ] = useState('');
-  const [found, setFound] = useState(null);
+  const [dest, setDest] = useState('home'); // "je rentre": home first, even before it is set (it is chosen right there)
   const [place, setPlace] = useState(null);
+  const [homeEdit, setHomeEdit] = useState(!c.home); // choosing where home is (no home yet, or "modifier")
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const setHome = async () => {
+  const saveHome = async p => {
     setErr('');
-    try { const p = await here(); if (await busyAct(() => api('PUT', '/me/home', p), ['Maison enregistrée 🏠', 'Ta position actuelle'])) setDest('home'); } catch (e) { setErr(e.message); }
-  };
-  const search = async e => {
-    e.preventDefault(); setErr('');
-    try { const p = await here(); const d = await api('GET', `/places/search?q=${encodeURIComponent(q.trim())}&lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}`); setFound(d.places); if (!d.places.length) setErr('Aucun lieu trouvé'); } catch (e2) { setErr(e2.message); }
+    if (await busyAct(() => api('PUT', '/me/home', { lat: p.lat, lng: p.lng }), ['Maison enregistrée 🏠', p.here ? 'Ta position actuelle' : p.name])) { setHomeEdit(false); setDest('home'); }
   };
   return (
     <div className="pp-form trip-form">
       <p className="state">Où vas-tu ?</p>
       <div className="opicks" role="radiogroup" aria-label="Destination">
-        <button type="button" role="radio" aria-checked={dest === 'home'} className={`chip${dest === 'home' ? ' on' : ''}`} onClick={() => (c.home ? setDest('home') : setHome())}>🏠 Maison</button>
+        <button type="button" role="radio" aria-checked={dest === 'home'} className={`chip${dest === 'home' ? ' on' : ''}`} onClick={() => setDest('home')}>🏠 Maison</button>
         <button type="button" role="radio" aria-checked={dest === 'place'} className={`chip${dest === 'place' ? ' on' : ''}`} onClick={() => setDest('place')}>📍 Un autre lieu</button>
       </div>
-      {!c.home && <p className="muted small">Pas encore de maison : touche « Maison » quand tu y es, elle sera enregistrée ici.</p>}
-      {c.home && dest === 'home' && <button className="link" onClick={setHome}>Ma maison a changé : l'enregistrer ici</button>}
+      {dest === 'home' && (homeEdit || !c.home ? (
+        <div className="home-pick">
+          <p className="state">{c.home ? 'Où est ta maison maintenant ?' : 'Où est ta maison ?'}</p>
+          <PlacePick label="ta maison" hereText="📍 J'y suis" searchHint="Ton adresse (ex. : 12 rue des Lilas, Nicosie)" around={c.home || undefined} onPick={saveHome} />
+          {c.home && <button className="link" onClick={() => setHomeEdit(false)}>Garder l'adresse actuelle</button>}
+        </div>
+      ) : (
+        <p className="state">🏠 <b>Maison enregistrée</b> <button className="link" onClick={() => setHomeEdit(true)}>modifier l'adresse</button></p>
+      ))}
       {dest === 'place' && (place ? (
         <p className="state">📍 <b>{place.name}</b> <button className="link" onClick={() => setPlace(null)}>changer</button></p>
       ) : (
-        <form className="inline" onSubmit={search}>
-          <input className="in" value={q} onChange={e => setQ(e.target.value)} placeholder="Gare, resto, chez Sam…" aria-label="Chercher la destination" />
-          <button className="btn sm" disabled={q.trim().length < 2}>Chercher</button>
-        </form>
+        <PlacePick label="la destination" hereText={null} searchHint="Gare, resto, adresse…" around={c.home || undefined} onPick={p => setPlace({ name: p.name, lat: p.lat, lng: p.lng })} />
       ))}
-      {dest === 'place' && !place && found?.length > 0 && (
-        <ul className="members">{found.slice(0, 5).map(f => (
-          <li key={f.gid}><span className="pp-tx"><b>{f.name}</b><small>{f.address} · {fmtKm(f.dist / 1000)}</small></span><button className="btn sm ghost" onClick={() => setPlace({ name: f.name, lat: f.lat, lng: f.lng })}>Choisir</button></li>
-        ))}</ul>
-      )}
       <p className="state">Comment ?</p>
       <div className="opicks" role="radiogroup" aria-label="Moyen de transport">
         {MODES.map(([k, e, l]) => <button type="button" key={k} role="radio" aria-checked={mode === k} className={`chip${mode === k ? ' on' : ''}`} onClick={() => setMode(k)}>{e} {l}</button>)}
@@ -77,7 +72,7 @@ export function TripForm({ c, busyAct, onDone }) {
       <Who c={c} people={people} setPeople={setPeople} circles={circles} setCircles={setCircles} />
       {err && <p className="err small" role="alert">{err}</p>}
       <div className="row">
-        <button className="btn" disabled={busy || (!people.length && !circles.length) || (dest === 'home' ? !c.home : !place)} onClick={async () => {
+        <button className="btn" disabled={busy || (!people.length && !circles.length) || (dest === 'home' ? !c.home || homeEdit : !place)} onClick={async () => {
           setErr(''); setBusy(true);
           try {
             const p = await here();

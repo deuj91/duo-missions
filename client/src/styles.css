@@ -1088,3 +1088,12 @@ html[data-theme=light] .tabs button[aria-selected=true] { color: var(--pink-text
 .challenge .ch-send { display: block; margin: 10px auto 0; }
 .challenge .ch-sent { margin: 8px 0 0; text-align: center; }
 .challenge.won { border-color: rgba(90, 209, 122, .55); }
+/* choosing a place: position, address or a point on the map */
+.placepick { margin: 4px 0 8px; }
+.placepick .inline { display: flex; gap: 6px; margin: 8px 0; }
+.mappick { position: relative; margin: 8px 0; }
+.mp-map { height: 300px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: #b9cbef; }
+.mp-pin { position: absolute; left: 50%; top: 150px; transform: translate(-50%, -100%); font-size: 38px; line-height: 1; pointer-events: none; z-index: 500; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .45)); }
+.mp-sat { position: absolute; top: 10px; right: 10px; z-index: 500; padding: 7px 11px; border-radius: 99px; background: rgba(21, 26, 51, .88); color: #fff; font-weight: 800; font-size: 13px; }
+.mp-label { margin: 8px 2px; font-size: 13.5px; font-weight: 700; min-height: 18px; }
+.mappick .leaflet-control-attribution { font-size: 9px; }
