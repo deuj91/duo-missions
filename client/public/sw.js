@@ -1,6 +1,10 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v6.2.0';
+const CACHE = 'duo-missions-v6.3.0';
+// the map, kept on the phone so it still shows without internet (kept across app updates, trimmed when it grows)
+const MAP_CACHE = 'loove-map-1';
+const MAP_MAX = 6000;
+const MAP_HOSTS = new Set(['tiles.openfreemap.org', 'server.arcgisonline.com']);
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -10,7 +14,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== MAP_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -27,9 +31,38 @@ self.addEventListener('message', e => {
   if (e.data?.type === 'purge') e.waitUntil(caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))));
 });
 
+/* ---------- the map without internet ----------
+   Tiles, fonts and icons have versioned or fixed addresses: taken from the phone first (fast, and works offline).
+   The style and the tile index change from time to time: asked to the network first, the phone's copy if it fails
+   or takes more than 4 s (weak signal). Only real answers are kept (never an error or an opaque response). */
+let mapPuts = 0;
+async function keepMap(req, res) {
+  if (!res || !res.ok || res.type === 'opaque') return;
+  const c = await caches.open(MAP_CACHE);
+  await c.put(req, res);
+  if (++mapPuts % 100 === 0) { // trim the oldest when the phone keeps too much
+    const keys = await c.keys();
+    if (keys.length > MAP_MAX) await Promise.all(keys.slice(0, keys.length - MAP_MAX).map(k => c.delete(k)));
+  }
+}
+function mapFetch(e, url) {
+  const req = e.request;
+  const fixed = /\.(pbf|mvt|png|jpe?g|webp)$/i.test(url.pathname) || /\/fonts\/|\/sprites?\//.test(url.pathname) || url.hostname === 'server.arcgisonline.com';
+  if (fixed) {
+    return caches.match(req, { cacheName: MAP_CACHE }).then(hit => hit || fetch(req).then(res => {
+      e.waitUntil(keepMap(req, res.clone()).catch(() => {}));
+      return res;
+    }));
+  }
+  const net = fetch(req).then(res => { e.waitUntil(keepMap(req, res.clone()).catch(() => {})); return res; });
+  return Promise.race([net, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))])
+    .catch(() => caches.match(req, { cacheName: MAP_CACHE }).then(hit => hit || net));
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   const url = new URL(req.url);
+  if (req.method === 'GET' && MAP_HOSTS.has(url.hostname)) { e.respondWith(mapFetch(e, url)); return; }
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (req.mode === 'navigate') {

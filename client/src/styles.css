@@ -1323,3 +1323,5 @@ html[data-theme=light] .levelup { background: radial-gradient(circle at 50% 42%,
 .taxi-app i { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-style: normal; font-weight: 800; background: var(--app); color: var(--ink); }
 .taxi-app span { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .taxi-app small { color: var(--muted); font-size: 11.5px; }
+.waking.offline { display: flex; align-items: center; gap: 8px; }
+.waking.offline svg { flex: none; color: var(--goldt); }

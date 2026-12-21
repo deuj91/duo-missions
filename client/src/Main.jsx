@@ -453,7 +453,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               if (svPick) { setSvPick(false); setSv({ pos }); return; } setPicking(false); placeDraft(pos); setSheet('create');
             }}
             onMove={onMove}
-            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={state.circle?.zones?.mine || null}
+            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={state.circle?.zones?.mine || null} homePos={state.circle?.home || null}
             onPlace={p => { setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
           />
           </Suspense>

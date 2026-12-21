@@ -28,6 +28,13 @@ export default function App() {
   // the last state seen on this phone is shown at once; fresh data replaces it as soon as the server answers
   const [state, setState] = useState(() => { const s = getToken() ? store.json('dm_state', null) : null; return s?.me?.id ? s : null; });
   const [fresh, setFresh] = useState(false);
+  // no network at all (airplane mode, no signal): say it plainly, the app keeps working with what the phone has
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  useEffect(() => {
+    const on = () => setOffline(false), off = () => setOffline(true);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
   const [solo, setSolo] = useState(() => store.get('loove_solo') === '1' || !!store.get('loove_invite'));
@@ -458,7 +465,12 @@ export default function App() {
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && <SosAlert state={state} />}
-      {state && waking && !fresh && (stuck || error
+      {state && offline ? (
+        <div className="waking offline" role="status">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M5 12.9a10 10 0 0 1 4.6-2.5M15.5 10.6A10 10 0 0 1 19 12.9M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M3 3l18 18" /></svg>
+          <span><b>Hors connexion.</b> La carte et tes dernières données restent là ; tout se met à jour au retour du réseau.</span>
+        </div>
+      ) : state && waking && !fresh && (stuck || error
         ? <div className="waking stuck" role="alert"><span>{error && !stuck ? error : stuckHelp}</span><button className="btn sm" onClick={() => reload(true)}>Réessayer</button></div>
         : <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>)}
       {fb.view}

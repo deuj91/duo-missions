@@ -9,6 +9,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 const { Map: GLMap, Marker, LngLatBounds, setWorkerUrl } = maplibregl;
 import { catIcon, COLORS, distanceKm, fmtKm, initial, meMarkerHtml } from './lib.js';
 import { BASE_STYLE, buildStyle, applyMode } from './mapStyle.js';
+import { prefetchMap } from './offlineMap.js';
 import { PLACE_TYPES, placeIcon, addPlacesLayer, placeFrom } from './places.js';
 
 setWorkerUrl(workerUrl); // the map's background worker is one of the app's own files (works with the strict security policy)
@@ -63,7 +64,7 @@ function useMarker(mapRef, readyRef) {
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
-  showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null,
+  showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null, homePos = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -77,7 +78,7 @@ export default function MapView({
   const pending = useRef([]);
   const latest = useRef({});
   const satHidden = useRef(null), satText = useRef(null);
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos };
   const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
@@ -165,6 +166,17 @@ export default function MapView({
     }, 70);
   };
 
+  /* ---------- the map without internet: around me, home and my places ---------- */
+  const offline = useRef(null);
+  offline.current = () => {
+    const l = latest.current;
+    const pts = [l.myPos && { lat: l.myPos.lat, lng: l.myPos.lng }, l.homePos && { lat: l.homePos.lat, lng: l.homePos.lng }];
+    for (const z of l.myPlaces || []) pts.push({ lat: z.lat, lng: z.lng, small: z.kind !== 'maison' });
+    if (map.current && ready.current) prefetchMap(map.current, pts).catch(() => {});
+  };
+  const posKey = myPos ? `${myPos.lat.toFixed(2)},${myPos.lng.toFixed(2)}` : '';
+  useEffect(() => { const t = setTimeout(() => offline.current?.(), 8000); return () => clearTimeout(t); }, [posKey, (myPlaces || []).length]);
+
   /* ---------- create the map once ---------- */
   useEffect(() => {
     let dead = false;
@@ -189,6 +201,7 @@ export default function MapView({
       el.current._map = m; // handy for tests and debugging
       m.on('load', () => {
         if (dead) return;
+        setTimeout(() => { if (!dead) offline.current?.(); }, 6000); // the map without internet: downloaded ahead, once the screen is calm
         if (typeof style === 'string') applyMode(m, latest.current.mapStyle);
         // good addresses around: game-style icons read from the map tiles themselves
         try {
