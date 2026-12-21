@@ -507,6 +507,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {sel && !picking && (
             <MissionCard
               m={sel} me={me} nameOf={nameOf} myPos={geo.pos} isNew={fresh === sel.id} busy={busy} now={now} toast={toast}
+              onReplay={m => {
+                setSelected(null);
+                setDraft({ ...emptyDraft(), title: m.title, description: m.description || '', category: m.category, points: m.points || 1, pos: { lat: m.lat, lng: m.lng }, address: m.address || 'Même lieu que la dernière fois' });
+                setSheet('create');
+              }}
               onClose={() => setSelected(null)}
               onPhoto={setPhoto}
               myPot={myPot}

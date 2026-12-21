@@ -138,14 +138,19 @@ function localNow(tz, now = new Date()) {
     return new Date(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
   } catch { return now; }
 }
-// date of birth: a real past date, "YYYY-MM-DD"
+// birthday: day and month only, "MM-DD" (a full "YYYY-MM-DD" from an older app is accepted, its year dropped).
+// Kept as "2000-MM-DD" (a leap year, so 29 February exists): the real year is never stored.
 function birthDate(v) {
   const s = String(v ?? '').trim();
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  const d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  if (!d || d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
-  if (+m[1] < 1900 || d.getTime() > Date.now()) return null;
-  return s;
+  let m = /^(\d{2})-(\d{2})$/.exec(s), mo, da;
+  if (m) { mo = +m[1]; da = +m[2]; } else {
+    m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m || +m[1] < 1900 || Date.UTC(+m[1], +m[2] - 1, +m[3]) > Date.now()) return null;
+    mo = +m[2]; da = +m[3];
+  }
+  const d = new Date(Date.UTC(2000, mo - 1, da));
+  if (d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== da) return null;
+  return `2000-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
 }
 // days from a local day to the next birthday (0 = today); 29 February is celebrated on the 28th in other years
 function daysToBirthday(birth, local) {
@@ -394,7 +399,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function stateFor(user) {
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
-      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date || null,
+      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     if (!user.couple_id) {
       const circle = await circleFor(user, null);
@@ -769,7 +774,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   /* ---------- SOS: a long press sends the live position to chosen people for one hour ---------- */
   const SOS_MS = 60 * 60_000;
-  const mapSos = (x, me) => ({ id: x.id, by: x.user_id, status: x.status, startedAt: iso(x.started_at), endsAt: iso(x.ends_at), endedAt: iso(x.ended_at),
+  const mapSos = (x, me) => ({ id: x.id, by: x.user_id, status: x.status, mistake: !!x.mistake, startedAt: iso(x.started_at), endsAt: iso(x.ends_at), endedAt: iso(x.ended_at),
     pos: x.last_lat != null ? { lat: x.last_lat, lng: x.last_lng, acc: x.last_acc, at: iso(x.last_at) } : null,
     battery: batteryOf(x.u_battery !== undefined ? { battery: x.u_battery, battery_charging: x.u_charging, battery_at: x.u_battery_at, share_battery: x.u_share_battery } : null),
     ...(x.user_id === me ? { recipients: JSON.parse(x.recipients || '[]') } : {}) });
@@ -811,20 +816,24 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!x) return;
     notifyUsers([user.id, ...JSON.parse(x.recipients)], { kind: 'sos_live', id: x.id, by: user.id, pos: { lat, lng, acc, at: new Date().toISOString() } }, null);
   }
-  async function endSos(x, how, name) {
-    const [y] = await db.query(`UPDATE sos SET status=$2, ended_at=now() WHERE id=$1 AND status='active' RETURNING *`, [x.id, how]);
+  async function endSos(x, how, name, mistake = false) {
+    const [y] = await db.query(`UPDATE sos SET status=$2, ended_at=now(), mistake=$3 WHERE id=$1 AND status='active' RETURNING *`, [x.id, how, !!mistake]);
     if (!y) return null;
     const ids = JSON.parse(y.recipients);
     const ev = { kind: 'sos', id: y.id, by: y.user_id };
     notifyUsers([y.user_id, ...ids], ev, null);
-    notifyUsers(ids, ev, how === 'ended' ? { title: `✅ ${name} va bien`, body: 'L\'alerte SOS est terminée' } : { title: `Alerte SOS de ${name} terminée`, body: 'Une heure s\'est écoulée : prends des nouvelles si tu n\'en as pas eu' });
+    notifyUsers(ids, ev, how === 'ended'
+      ? (mistake ? { title: `Fausse alerte : ${name} va bien`, body: 'Le SOS a été lancé par erreur, tout va bien ✅' } : { title: `✅ ${name} va bien`, body: 'L\'alerte SOS est terminée' })
+      : { title: `Alerte SOS de ${name} terminée`, body: 'Une heure s\'est écoulée : prends des nouvelles si tu n\'en as pas eu' });
     return y;
   }
   app.post('/api/sos/:id/end', auth, async (req, res) => {
     const [x] = await db.query('SELECT * FROM sos WHERE id=$1 AND user_id=$2', [req.params.id, req.user.id]);
     if (!x) fail(404, 'Alerte introuvable');
-    const y = await endSos(x, 'ended', req.user.name);
-    if (!y) fail(409, 'Cette alerte est déjà terminée');
+    // already over (pressed twice, or ended on another screen): that is what the person wanted, not an error
+    if (x.status !== 'active') return res.json(mapSos(x, req.user.id));
+    const y = await endSos(x, 'ended', req.user.name, !!req.body?.mistake);
+    if (!y) { const [z] = await db.query('SELECT * FROM sos WHERE id=$1', [x.id]); return res.json(mapSos(z, req.user.id)); }
     res.json(mapSos(y, req.user.id));
   });
   async function sweepSos() {
@@ -2614,6 +2623,46 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cut = (v, n) => String(v ?? '').slice(0, n);
     logger.warn(`[téléphone] ${JSON.stringify({ where: cut(b.where, 40), message: cut(b.message, 300), stack: cut(b.stack, 900), build: cut(b.build, 40), ua: cut(req.get('user-agent'), 180) })}`);
     res.status(204).end();
+  });
+
+  /* ---------- « Ajouter au calendrier »: a one-time link (10 min) to an .ics file the iPhone opens in Calendar.
+     The link carries nothing about the person: a random key, kept in memory. ---------- */
+  const icsLinks = new Map();
+  const icsText = v => String(v ?? '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, m => `\\${m}`);
+  const icsTime = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  function makeIcs({ uid, title, start, minutes, where, lat, lng, note, alarmMin }) {
+    const end = new Date(new Date(start).getTime() + minutes * 60_000);
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Loove//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+      `UID:${uid}@loove`, `DTSTAMP:${icsTime(new Date())}`, `DTSTART:${icsTime(start)}`, `DTEND:${icsTime(end)}`, `SUMMARY:${icsText(title)}`,
+      ...(where ? [`LOCATION:${icsText(where)}`] : []), ...(lat != null && lng != null ? [`GEO:${(+lat).toFixed(6)};${(+lng).toFixed(6)}`] : []),
+      ...(note ? [`DESCRIPTION:${icsText(note)}`] : []),
+      ...(alarmMin ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, `TRIGGER:-PT${alarmMin}M`, 'END:VALARM'] : []),
+      'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  }
+  app.post('/api/calendar', auth, async (req, res) => {
+    const b = req.body || {};
+    let ev;
+    if (b.kind === 'date') {
+      const [d] = await db.query('SELECT * FROM dates WHERE id=$1 AND (from_user=$2 OR to_user=$2)', [String(b.id || ''), req.user.id]);
+      if (!d || !d.at) fail(404, 'Rendez-vous introuvable');
+      ev = { uid: `date-${d.id}`, title: `💘 ${d.place_name}`, start: d.at, minutes: 120, where: d.place_name, lat: d.lat, lng: d.lng, note: d.note || 'Rendez-vous Loove', alarmMin: 60 };
+    } else if (b.kind === 'mission') {
+      const [m] = await db.query('SELECT * FROM missions WHERE id=$1 AND (from_user=$2 OR to_user=$2)', [String(b.id || ''), req.user.id]);
+      if (!m || !m.due_at) fail(404, 'Pas de mission à échéance');
+      ev = { uid: `mission-${m.id}`, title: `🎯 ${m.title}`, start: new Date(new Date(m.due_at).getTime() - 30 * 60_000), minutes: 30, where: m.address, lat: m.lat, lng: m.lng, note: m.description || 'Mission Loove', alarmMin: 30 };
+    } else fail(400, 'Que faut-il ajouter ?');
+    const key = crypto.randomBytes(18).toString('base64url');
+    const now = Date.now();
+    for (const [k, v] of icsLinks) if (v.exp < now) icsLinks.delete(k);
+    icsLinks.set(key, { body: makeIcs(ev), exp: now + 10 * 60_000, name: ev.uid });
+    res.json({ url: `/calendrier/${key}.ics` });
+  });
+  app.get('/calendrier/:key.ics', (req, res) => {
+    const it = icsLinks.get(req.params.key);
+    if (!it || it.exp < Date.now()) return res.status(404).type('text/plain').send('Lien expiré : rouvre-le depuis Loove.');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `inline; filename="${it.name}.ics"`);
+    res.type('text/calendar; charset=utf-8').send(it.body);
   });
 
   // privacy policy and help: public, asked by the App Store

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { BirthPick, birthOk } from './BirthPick.jsx';
+import { signOf } from './zodiac.js';
+import { Compat } from './Compat.jsx';
 import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store, seenLabel } from './lib.js';
 import { useAvatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
@@ -27,7 +30,8 @@ function useCountUp(value, ms = 700) {
 function Rolling({ value, fmt = v => v }) { return <>{fmt(useCountUp(value))}</>; }
 
 /** One of the two "characters": big portrait cut at an angle, name, rank and points. */
-function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
+function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday }) {
+  const sign = signOf(birthday);
   const url = useAvatar(user.avatarId);
   const rank = rankOf(earned);
   const input = useRef(null);
@@ -50,6 +54,7 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
         <div className="pname">{user.name}</div>
         {(mine || seen) && <div className={`f-seen${mine || user.online ? ' on' : ''}`} data-testid={mine ? 'my-presence' : 'their-presence'}>{mine ? 'En ligne' : seen}</div>}
         <div className="prank"><span>Niv. {rank.level}</span>{rank.title}</div>
+        {sign && <div className="f-sign" aria-label={`Signe : ${sign.name}`}><b aria-hidden="true">{sign.sym}</b>{sign.name}</div>}
         <div className="f-pts"><Rolling value={balance} fmt={money} /></div>
         {mood && mood.day === dayKey()
           ? (mine
@@ -109,7 +114,7 @@ function upcomingBirthdays(state, now) {
     const x = inDays(p.birthday);
     if (x && x.n <= 30) out.push({ id: p.id, name: p.name, ...x });
   }
-  const mine = state.me.birthDate && inDays(state.me.birthDate.slice(5));
+  const mine = state.me.birthDate && inDays(state.me.birthDate.slice(-5));
   if (mine && mine.n === 0) out.push({ id: state.me.id, name: state.me.name, me: true, ...mine });
   return out.sort((a, b) => a.n - b.n);
 }
@@ -120,14 +125,14 @@ function BirthAsk({ busy, onBirth }) {
   const [later, setLater] = useState(() => Date.now() - Number(store.get('loove_birth_later') || 0) < 7 * 86400_000);
   if (later) return null;
   return (
-    <form className="birthask" onSubmit={e => { e.preventDefault(); if (v) onBirth(v); }}>
+    <form className="birthask" onSubmit={e => { e.preventDefault(); if (birthOk(v)) onBirth(v); }}>
       <span className="ba-ic" aria-hidden="true">🎂</span>
       <div className="ba-tx">
-        <label htmlFor="ba-date"><b>Ta date de naissance</b></label>
-        <small>Pour que tes proches pensent à ton anniversaire. Ils ne voient que le jour et le mois.</small>
+        <label htmlFor="ba-date"><b>Ton anniversaire</b></label>
+        <small>Le jour et le mois seulement : tes proches pensent à ton anniversaire, et vous découvrez vos signes.</small>
         <div className="inline">
-          <input className="in" id="ba-date" type="date" required min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={v} onChange={e => setV(e.target.value)} />
-          <button className="btn sm" type="submit" disabled={busy || !v}>Enregistrer</button>
+          <BirthPick id="ba-date" value={v} onChange={setV} />
+          <button className="btn sm" type="submit" disabled={busy || !birthOk(v)}>Enregistrer</button>
         </div>
         <button type="button" className="link" onClick={() => { store.set('loove_birth_later', String(Date.now())); setLater(true); }}>Plus tard</button>
       </div>
@@ -163,14 +168,14 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
     <div className="view duo" tabIndex={-1}>
       <section className="stage hero" aria-label="Votre duo">
         <div className="portraits fighters">
-          <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} mood={state.moods?.[left.id]} />
+          <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} mood={state.moods?.[left.id]} birthday={left.id === me.id ? me.birthDate : left.birthday} />
           <div className="vs" aria-label={`Score de la semaine : ${left.name} ${week[left.id]}, ${right.name} ${week[right.id]}`}>
             <small>Semaine</small>
             <b style={{ color: COLORS[left.slot] }}>{week[left.id]}</b>
             <i>VS</i>
             <b style={{ color: COLORS[right.slot] }}>{week[right.id]}</b>
           </div>
-          <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} mood={state.moods?.[right.id]} />
+          <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} mood={state.moods?.[right.id]} birthday={right.id === me.id ? me.birthDate : right.birthday} />
         </div>
       </section>
 
@@ -183,6 +188,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         </div>
       </div>
 
+      <Compat a={me.birthDate} b={partner.birthday} nameA={me.name} nameB={partner.name} />
       <section className="nowcard" aria-label="Aujourd'hui">
         <h3>Aujourd'hui</h3>
         {bdays.map(b => (

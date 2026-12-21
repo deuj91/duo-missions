@@ -6,6 +6,16 @@ import { readBattery, batteryLabel } from './battery.js';
    They get an alarm screen; I can call 112 or say "je vais bien". */
 
 const HOLD_MS = 2000;
+const COUNTDOWN = 4; // seconds to cancel an alert started by mistake, before anyone is told
+
+/** stop my alert (« je vais bien » or « fausse alerte »): never blocked, even if it already ended elsewhere */
+export async function endMySos(x, { mistake = false, reload, toast } = {}) {
+  try {
+    await api('POST', `/sos/${x.id}/end`, mistake ? { mistake: true } : undefined);
+    toast?.(mistake ? 'Fausse alerte annulée' : 'Alerte terminée', mistake ? 'Tes proches savent que c\'était une erreur ✅' : 'Tes proches savent que tu vas bien ✅');
+  } catch (e) { toast?.(e.message, 'Réessaie dans un instant', 'bad'); }
+  await reload?.(true);
+}
 const hhmm = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const ago = iso => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'à l\'instant' : `il y a ${m} min`; };
 const nameOf = (state, id) => (state.partner?.id === id ? state.partner.name : null) || state.circle?.friends?.find(f => f.id === id)?.name || state.circle?.people?.[id]?.name || 'Un proche';
@@ -19,14 +29,24 @@ const position = () => new Promise(ok => {
 export function SosButton({ state, toast, reload, className = '' }) {
   const [p, setP] = useState(0); // 0..1 while held
   const [busy, setBusy] = useState(false);
-  const t = useRef(null), start = useRef(0);
+  const [left, setLeft] = useState(0); // countdown before sending: one tap cancels
+  const t = useRef(null), start = useRef(0), cd = useRef(null), got = useRef(null), armedAt = useRef(0);
   const mine = (state.circle?.sos || []).find(x => x.by === state.me.id && x.status === 'active');
   const stop = () => { cancelAnimationFrame(t.current); t.current = null; setP(0); };
+  const cancel = () => { clearInterval(cd.current); cd.current = null; setLeft(0); toast('Alerte annulée', 'Personne n\'a été prévenu'); };
+  // the hold is done: a short countdown (position read meanwhile), then the alert leaves
+  const arm = () => {
+    stop();
+    try { navigator.vibrate?.([60]); } catch { /* no vibration */ }
+    got.current = Promise.all([position(), state.me.shareBattery !== false ? readBattery() : null]);
+    let n = COUNTDOWN; setLeft(n); armedAt.current = performance.now();
+    cd.current = setInterval(() => { n -= 1; if (n <= 0) { clearInterval(cd.current); cd.current = null; setLeft(0); fire(); } else setLeft(n); }, 1000);
+  };
   const fire = async () => {
-    stop(); setBusy(true);
+    setBusy(true);
     try { navigator.vibrate?.([80, 60, 80]); } catch { /* no vibration */ }
     try {
-      const [pos, bat] = await Promise.all([position(), state.me.shareBattery !== false ? readBattery() : null]);
+      const [pos, bat] = await (got.current || Promise.all([position(), null]));
       const r = await api('POST', '/sos', { ...(pos || {}), ...(bat || {}) });
       toast('🆘 Alerte envoyée', `${r.told} proche${r.told > 1 ? 's' : ''} prévenu${r.told > 1 ? 's' : ''}${pos ? ' · position en direct' : ' · position en attente'}`, 'bad');
       await reload();
@@ -39,15 +59,25 @@ export function SosButton({ state, toast, reload, className = '' }) {
     const step = now => {
       const k = Math.min(1, (now - start.current) / HOLD_MS);
       setP(k);
-      if (k >= 1) fire(); else t.current = requestAnimationFrame(step);
+      if (k >= 1) arm(); else t.current = requestAnimationFrame(step);
     };
     t.current = requestAnimationFrame(step);
   };
   const up = () => { if (t.current) { if (p < 1) toast('Maintiens le bouton SOS 2 secondes', 'Pour éviter les alertes par erreur'); stop(); } };
-  useEffect(() => () => cancelAnimationFrame(t.current), []);
-  if (mine) return <button className={`btn sos on ${className}`} disabled aria-label="SOS en cours">🆘 SOS en cours</button>;
+  useEffect(() => () => { cancelAnimationFrame(t.current); clearInterval(cd.current); }, []);
+  if (mine) return (
+    <button className={`btn sos on ${className}`} onClick={() => endMySos(mine, { reload, toast })} aria-label="SOS en cours : arrêter mon alerte">
+      <i aria-hidden="true" />Arrêter mon SOS
+    </button>
+  );
+  if (left > 0) return (
+    // a new button (its own key): lifting the finger after the hold must not count as a tap on « Annuler »
+    <button key="arming" className={`btn sos arming ${className}`} onClick={() => { if (performance.now() - armedAt.current > 500) cancel(); }} aria-label={`Alerte envoyée dans ${left} secondes : annuler`}>
+      <i aria-hidden="true" />Envoi dans {left} s · Annuler
+    </button>
+  );
   return (
-    <button className={`btn sos ${className}`} style={{ '--p': p }} disabled={busy} aria-label="SOS : maintenir 2 secondes"
+    <button key="hold" className={`btn sos ${className}`} style={{ '--p': p }} disabled={busy} aria-label="SOS : maintenir 2 secondes"
       onPointerDown={down} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()}
       onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) down(e); }} onKeyUp={e => { if (e.key === 'Enter' || e.key === ' ') up(); }}>
       <i aria-hidden="true" />{busy ? 'Envoi…' : p > 0 ? 'Maintiens…' : 'SOS'}
@@ -73,7 +103,8 @@ export function SosBars({ state, reload, toast }) {
             <div key={x.id} className="sosbar mine" data-testid="sos-mine" role="alert">
               <span className="sb-tx"><b>🆘 Alerte SOS en cours</b><small>{(x.recipients || []).length} proche{(x.recipients || []).length > 1 ? 's' : ''} te suivent · jusqu'à {hhmm(x.endsAt)}</small></span>
               <a className="btn sm danger" href="tel:112">📞 112</a>
-              <button className="btn sm" onClick={() => api('POST', `/sos/${x.id}/end`).then(reload).then(() => toast('Alerte terminée', 'Tes proches savent que tu vas bien ✅')).catch(e => toast(e.message, '', 'bad'))}>Je vais bien</button>
+              <button className="btn sm" onClick={() => { setHide(h => new Set(h).add(x.id)); endMySos(x, { reload, toast }); }}>Je vais bien</button>
+              <button className="btn sm ghost" onClick={() => { setHide(h => new Set(h).add(x.id)); endMySos(x, { mistake: true, reload, toast }); }}>Fausse alerte</button>
             </div>
           );
         }
@@ -81,7 +112,7 @@ export function SosBars({ state, reload, toast }) {
         if (x.status !== 'active') {
           return (
             <div key={x.id} className="sosbar done" data-testid="sos">
-              <span>{x.status === 'ended' ? <>✅ <b>{who}</b> va bien</> : <>Alerte SOS de <b>{who}</b> terminée (1 h)</>}</span>
+              <span>{x.status === 'ended' ? (x.mistake ? <>Fausse alerte : <b>{who}</b> va bien</> : <>✅ <b>{who}</b> va bien</>) : <>Alerte SOS de <b>{who}</b> terminée (1 h)</>}</span>
               <button className="xbtn sm" onClick={() => setHide(h => new Set(h).add(x.id))} aria-label="Masquer">×</button>
             </div>
           );

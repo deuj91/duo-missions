@@ -492,3 +492,9 @@ export function seenLabel(p, now = Date.now()) {
   const d = Math.floor(s / 86400);
   return d === 1 ? 'Vu hier' : d < 30 ? `Vu il y a ${d} j` : 'Vu il y a longtemps';
 }
+
+/** « Ajouter au calendrier »: the server makes a one-time .ics link, the phone opens it in Calendar */
+export async function addToCalendar(kind, id) {
+  const { url } = await api('POST', '/calendar', { kind, id });
+  window.location.href = url;
+}

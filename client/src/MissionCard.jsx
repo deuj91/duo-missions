@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { TaxiRow } from './Taxi.jsx';
-import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros } from './lib.js';
+import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros, addToCalendar } from './lib.js';
 import { Photo } from './ui.jsx';
 
 const PIN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>;
@@ -14,7 +14,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay }) {
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
@@ -128,6 +128,15 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
             <button className="btn ghost" disabled={busy} onClick={onReject}>Pas encore</button>
             <button className="btn" disabled={busy} onClick={onValidate}>Valider {money(m.points)}</button>
           </>)}
+          {(m.status === 'validated' || m.status === 'cancelled') && onReplay && (
+            <button className="btn ghost" onClick={() => onReplay(m)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+              Rejouer cette mission
+            </button>
+          )}
+          {m.status === 'open' && m.dueAt && new Date(m.dueAt) > new Date() && (
+            <button className="btn ghost" disabled={busy} onClick={() => addToCalendar('mission', m.id).catch(e => toast?.('Calendrier', e.message))}>Ajouter au calendrier</button>
+          )}
         </div>
       )}
       {(m.status === 'done' || m.status === 'validated') && !step && <Reactions m={m} me={me} nameOf={nameOf} busy={busy} onReact={onReact} />}

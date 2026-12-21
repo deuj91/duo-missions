@@ -473,6 +473,10 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- V25: an SOS stopped as a false alarm
+ALTER TABLE sos ADD COLUMN IF NOT EXISTS mistake BOOLEAN NOT NULL DEFAULT false;
+-- V24: the birthday is day + month only (the year is never kept): years already saved are erased
+UPDATE users SET birth_date = '2000-' || substr(birth_date, 6) WHERE birth_date IS NOT NULL AND substr(birth_date, 1, 4) <> '2000';
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

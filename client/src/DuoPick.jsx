@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { store } from './lib.js';
 import { MOODS } from '../../shared/moods.js';
+import { signOf } from './zodiac.js';
+import { Compat } from './Compat.jsx';
 import { Avatar, useAvatar } from './ui.jsx';
 
 /* « Mon duo du moment » : the person shown next to me at the top, chosen in one tap (my couple or a friend).
@@ -98,9 +100,10 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now() }) {
           </button>
         ))}
       </div>
+      <Compat a={me.birthDate} b={duo.birthday} nameA={me.name} nameB={duo.name} />
       <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>
         <h3>{duo.name}</h3>
-        <p className="fd-row"><span>Anniversaire</span><b>{bday || 'pas encore renseigné'}</b></p>
+        <p className="fd-row"><span>Anniversaire</span><b>{bday ? `${bday}${signOf(duo.birthday) ? ` · ${signOf(duo.birthday).sym} ${signOf(duo.birthday).name}` : ''}` : 'pas encore renseigné'}</b></p>
         {duo.mood && <p className="fd-row"><span>Son humeur envers toi</span><b>{duo.mood.mood === 'other' ? duo.mood.note : `${MOODS[duo.mood.mood]?.emoji || ''} ${MOODS[duo.mood.mood]?.label || ''}`}</b></p>}
       </section>
       <button className="panel fd-couple" onClick={onCouple}>

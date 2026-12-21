@@ -1308,7 +1308,7 @@ test('batterie partagée et bouton SOS', async () => {
     assert.equal((await c2('POST', `/api/sos/${sid}/end`, null, lea)).body.status, 'ended');
     await wait(50);
     assert.equal(sent.find(x => x.id === L.me.id).title, '✅ Léa va bien');
-    assert.equal((await c2('POST', `/api/sos/${sid}/end`, null, lea)).status, 409);
+    assert.equal((await c2('POST', `/api/sos/${sid}/end`, null, lea)).status, 200); // already over: no error, nothing blocks
     // an SOS nobody ends stops after one hour
     r = await c2('POST', '/api/sos', {}, lea);
     assert.equal(r.body.pos, null, 'sans position : envoyé quand même');
@@ -1529,16 +1529,19 @@ test('date de naissance : inscription, réglages, rappels J-7 / J-1 / jour J aux
     const ana = (await c2('POST', '/api/auth/register', { email: 'ana@test.fr', name: 'Ana', password: 'motdepasse1', birthDate: '1996-03-14' })).body.token;
     const ben = (await c2('POST', '/api/auth/register', { email: 'ben@test.fr', name: 'Ben', password: 'motdepasse1' })).body.token;
     let s = (await c2('GET', '/api/state', null, ana)).body;
-    assert.equal(s.me.birthDate, '1996-03-14');
+    assert.equal(s.me.birthDate, '03-14'); // the year is never kept
     assert.equal((await c2('GET', '/api/state', null, ben)).body.me.birthDate, null);
-    assert.equal((await c2('PATCH', '/api/me', { birthDate: '1994-12-28' }, ben)).status, 200);
+    assert.equal((await c2('PATCH', '/api/me', { birthDate: '12-28' }, ben)).status, 200);
+    assert.equal((await c2('PATCH', '/api/me', { birthDate: '02-30' }, ben)).status, 400);
+    assert.equal((await c2('PATCH', '/api/me', { birthDate: '02-29' }, ana)).status, 200);
+    assert.equal((await c2('PATCH', '/api/me', { birthDate: '1996-03-14' }, ana)).status, 200);
     assert.equal((await c2('PATCH', '/api/me', { birthDate: 'demain' }, ben)).status, 400);
     // Ana and Ben become a couple
     const { code } = (await c2('POST', '/api/couple', null, ana)).body;
     assert.equal((await c2('POST', '/api/couple/join', { code }, ben)).status, 200);
     s = (await c2('GET', '/api/state', null, ana)).body;
     assert.equal(s.partner.birthday, '12-28'); // day and month only
-    assert.ok(!JSON.stringify(s.partner).includes('1994'));
+    assert.ok(!JSON.stringify(s).includes('1996'));
     // reminders, in Ben's time zone (Europe/Nicosia by default): 7 days before, the day before, the day itself, once each
     const run = app2.locals.runBirthdays;
     assert.equal(await run(new Date('2026-12-21T10:00:00Z')), 1); // j-7
@@ -1562,4 +1565,31 @@ test('page publique confidentialité et aide (demandée par l\'App Store)', asyn
     assert.match(html, /Supprimer ton compte/);
     assert.match(html, /ne vend pas tes données/);
   }
+});
+
+test('ajouter au calendrier : lien unique .ics pour une mission à échéance, refusé pour les autres', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('cal-a@test.fr'), b = await reg('cal-b@test.fr'), c = await reg('cal-c@test.fr');
+    const { code } = (await c2('POST', '/api/couple', null, a)).body;
+    assert.equal((await c2('POST', '/api/couple/join', { code }, b)).status, 200);
+    const due = new Date(Date.now() + 3 * 3600_000).toISOString();
+    const m = await c2('POST', '/api/missions', { title: 'Passer à la poste', category: 'cafe', lat: 35.17, lng: 33.36, dueAt: due }, a);
+    assert.equal(m.status, 201, JSON.stringify(m.body));
+    const r = await c2('POST', '/api/calendar', { kind: 'mission', id: m.body.id }, b);
+    assert.equal(r.status, 200);
+    assert.match(r.body.url, /^\/calendrier\/[\w-]{20,}\.ics$/);
+    const f = await fetch(B + r.body.url);
+    assert.equal(f.status, 200);
+    assert.match(f.headers.get('content-type'), /text\/calendar/);
+    const ics = await f.text();
+    assert.match(ics, /BEGIN:VEVENT/); assert.match(ics, /SUMMARY:🎯 Passer à la poste/); assert.match(ics, /TRIGGER:-PT30M/);
+    assert.equal((await c2('POST', '/api/calendar', { kind: 'mission', id: m.body.id }, c)).status, 404); // not theirs
+    assert.equal((await c2('POST', '/api/calendar', { kind: 'nope' }, a)).status, 400);
+    assert.equal((await fetch(B + '/calendrier/inconnu.ics')).status, 404);
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });

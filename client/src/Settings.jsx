@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BirthPick, birthOk } from './BirthPick.jsx';
 import { ACCENTS, setTheme, themeChoice } from './theme.js';
 import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
@@ -51,11 +52,11 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
             <button className="btn" type="submit" disabled={busy || !name.trim() || name.trim() === me.name}>Enregistrer</button>
           </div>
         </form>
-        <form onSubmit={e => { e.preventDefault(); if (birth) onMe?.({ birthDate: birth }, ['Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire']); }}>
-          <label className="f" htmlFor="pbirth">Date de naissance <small className="muted">(tes proches voient le jour et le mois)</small></label>
+        <form onSubmit={e => { e.preventDefault(); if (birthOk(birth)) onMe?.({ birthDate: birth }, ['Anniversaire enregistré 🎂', 'Tes proches seront prévenus avant ton anniversaire']); }}>
+          <label className="f" htmlFor="pbirth">Mon anniversaire</label>
           <div className="inline">
-            <input className="in" id="pbirth" type="date" min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={birth} onChange={e => setBirth(e.target.value)} />
-            <button className="btn" type="submit" disabled={busy || !birth || birth === me.birthDate}>Enregistrer ma date</button>
+            <BirthPick id="pbirth" value={birth} onChange={setBirth} />
+            <button className="btn" type="submit" disabled={busy || !birthOk(birth) || birth === me.birthDate}>Enregistrer ma date</button>
           </div>
         </form>
       </section>

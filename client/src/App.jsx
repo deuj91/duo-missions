@@ -353,7 +353,7 @@ export default function App() {
     for (const x of c.sos || []) {
       const px = oldS.get(x.id);
       if (x.by === me) { if (px?.status === 'active' && x.status === 'expired') toast('Ton alerte SOS est terminée', 'Elle a duré une heure', 'bad'); continue; }
-      if (px?.status === 'active' && x.status === 'ended') toast(`✅ ${name(x.by)} va bien`, 'L\'alerte SOS est terminée');
+      if (px?.status === 'active' && x.status === 'ended') toast(x.mistake ? `Fausse alerte : ${name(x.by)} va bien` : `✅ ${name(x.by)} va bien`, x.mistake ? 'Le SOS a été lancé par erreur ✅' : 'L\'alerte SOS est terminée');
       else if (px?.status === 'active' && x.status === 'expired') toast(`Alerte SOS de ${name(x.by)} terminée`, 'Prends des nouvelles si tu n\'en as pas eu');
     }
     const oldA = new Map((o.activities || []).map(a => [a.id, a]));

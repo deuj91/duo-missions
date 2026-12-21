@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, store } from './lib.js';
+import { BirthPick, birthOk } from './BirthPick.jsx';
 
 export default function Auth({ onToken }) {
   const [mode, setMode] = useState('register');
@@ -41,6 +42,7 @@ export default function Auth({ onToken }) {
 
   async function submit(e) {
     e.preventDefault();
+    if (mode === 'register' && !birthOk(f.birthDate)) { setErr('Choisis le jour et le mois de ton anniversaire'); return; }
     setErr(''); setBusy(true);
     if (mode === 'forgot') {
       try { await api('POST', '/auth/forgot', { email: f.email }); setSent(true); } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
@@ -67,9 +69,9 @@ export default function Auth({ onToken }) {
         {mode === 'register' && (<>
           <label className="f" htmlFor="name">Prénom</label>
           <input className="in" id="name" autoComplete="given-name" maxLength={24} required value={f.name} onChange={set('name')} />
-          <label className="f" htmlFor="birth">Date de naissance</label>
-          <input className="in" id="birth" type="date" autoComplete="bday" required min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={f.birthDate} onChange={set('birthDate')} aria-describedby="birth-help" />
-          <small className="muted" id="birth-help">Tes proches sont prévenus avant ton anniversaire. Ils ne voient que le jour et le mois.</small>
+          <label className="f" htmlFor="birth">Ton anniversaire</label>
+          <BirthPick id="birth" required value={f.birthDate} onChange={v => setF(x => ({ ...x, birthDate: v }))} describedBy="birth-help" />
+          <small className="muted" id="birth-help">Le jour et le mois seulement : tes proches sont prévenus avant ton anniversaire.</small>
         </>)}
         <label className="f" htmlFor="email">Email</label>
         <input className="in" id="email" type="email" autoComplete="email" inputMode="email" required value={f.email} onChange={set('email')} />

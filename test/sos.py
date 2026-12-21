@@ -81,7 +81,20 @@ async def main():
             await toast(lea, "Maintiens le bouton SOS 2 secondes")
             assert not api("GET", "/api/state", None, mtok)[1]["circle"]["sos"]
 
-            step("SOS : appui long 2 s → Moi reçoit l'écran d'alerte")
+            step("SOS par erreur : après l'appui long, 4 s pour annuler ; personne n'est prévenu")
+            box = await sos.bounding_box()
+            await lea.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            await lea.mouse.down(); await lea.wait_for_timeout(2400); await lea.mouse.up()
+            arming = lm.get_by_role("button", name=re.compile("Alerte envoyée dans \\d secondes : annuler"))
+            await expect(arming).to_be_visible()
+            await arming.click()
+            await toast(lea, "Alerte annulée", "Personne n'a été prévenu")
+            await lea.wait_for_timeout(5000)
+            await expect(moi.get_by_role("alertdialog")).to_have_count(0)
+            await expect(lea.get_by_test_id("sos-mine")).to_have_count(0)
+
+            step("SOS : appui long 2 s puis 4 s → Moi reçoit l'écran d'alerte")
+            sos = lm.get_by_role("button", name="SOS : maintenir 2 secondes")
             box = await sos.bounding_box()
             await lea.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
             await lea.mouse.down(); await lea.wait_for_timeout(2400); await lea.mouse.up()
@@ -104,11 +117,32 @@ async def main():
             await moi.reload(); await expect(moi.locator(".tabs")).to_be_visible()
             await expect(moi.get_by_role("alertdialog")).to_have_count(0)  # already seen: not again
 
+            step("Dans Proches, le bouton SOS devient « Arrêter mon SOS » (jamais bloqué)")
+            if not await lm.is_visible(): await lea.get_by_test_id("people-btn").click()
+            await expect(lm.get_by_role("button", name="SOS en cours : arrêter mon alerte")).to_be_enabled()
+            if await lm.get_by_role("button", name="Fermer le menu").is_visible(): await lm.get_by_role("button", name="Fermer le menu").click()
+
             step("Je vais bien : l'alerte se termine pour tout le monde")
             await lea.get_by_test_id("sos-mine").get_by_role("button", name="Je vais bien").click()
             await toast(moi, "✅ Léa (test) va bien")
             await expect(moi.get_by_test_id("sos")).to_contain_text("va bien")
             await expect(lea.get_by_test_id("sos-mine")).to_have_count(0)
+
+            step("Fausse alerte : relancée puis annulée depuis la barre, Moi reçoit « Fausse alerte »")
+            if await lm.get_by_role("button", name="Fermer le menu").is_visible(): await lm.get_by_role("button", name="Fermer le menu").click()
+            tok = await lea.evaluate("localStorage.dm_token")
+            await lea.evaluate("fetch('/api/sos',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+localStorage.dm_token},body:'{}'})")
+            await expect(lea.get_by_test_id("sos-mine")).to_be_visible(timeout=10000)
+            if await moi.get_by_role("alertdialog").count(): await moi.get_by_role("alertdialog").get_by_role("button", name="J'ai vu, je m'en occupe").click()
+            await lea.get_by_test_id("sos-mine").get_by_role("button", name="Fausse alerte").click()
+            await toast(lea, "Fausse alerte annulée")
+            await expect(lea.get_by_test_id("sos-mine")).to_have_count(0)
+            await toast(moi, "Fausse alerte : Léa (test) va bien")
+            # pressed again on a stale screen: no error, it is already over
+            sid = await lea.evaluate("fetch('/api/state',{headers:{authorization:'Bearer '+localStorage.dm_token}}).then(r=>r.json()).then(s=>s.circle.sos[0].id)")
+            st = await lea.evaluate(f"fetch('/api/sos/{sid}/end',{{method:'POST',headers:{{authorization:'Bearer '+localStorage.dm_token}}}}).then(r=>r.status)")
+            assert st == 200, st
+            void = tok
 
             step("Réglages : contacts SOS et batterie")
             await lea.get_by_role("button", name="Réglages", exact=True).click()

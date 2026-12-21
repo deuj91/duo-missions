@@ -89,7 +89,7 @@ async def audit(page, where):
 async def register(page, name, email, url=URL):
     await page.goto(url)
     await page.fill("#name", name)
-    await page.fill("#birth", "1995-06-14")
+    await page.select_option("#birth", "14"); await page.get_by_label("Mois de naissance").select_option("6")
     await page.fill("#email", email)
     await page.fill("#pw", "motdepasse1")
     await page.click("button[type=submit]")

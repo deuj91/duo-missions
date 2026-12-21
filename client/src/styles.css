@@ -1739,3 +1739,32 @@ html[data-shell] .bicon { background: radial-gradient(circle at 32% 28%, #3a3f86
 @keyframes burst { 0% { opacity: 0; transform: scale(.3) rotate(0); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25) rotate(40deg); } }
 .pass-t { background: linear-gradient(180deg, #fff3c4, #ffd24a 55%, #ff9a3c); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 3px 0 rgb(0 0 0 / .6)) drop-shadow(0 0 20px rgb(255 190 80 / .6)); }
 .gate-legal { margin: 16px 0 0; font-size: 13px; text-align: center; } .gate-legal a { color: #b3b9de; }
+.btn.sos.arming { background: #fff; color: #c3123f; box-shadow: 0 0 0 3px rgb(255 59 92 / .5); animation: sos-arm 1s ease-in-out infinite; }
+@keyframes sos-arm { 50% { box-shadow: 0 0 0 7px rgb(255 59 92 / .25); } }
+.sosbar.mine { flex-wrap: wrap; }
+
+/* ---------- birthday picker (day + month), star signs, compatibility ---------- */
+.birthpick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.birthpick select.in { flex: 1 1 96px; min-width: 0; -webkit-appearance: none; appearance: none; padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--mute) 50%), linear-gradient(135deg, var(--mute) 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.birthpick select.in:first-child { flex: 0 1 92px; }
+.bp-sign { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 650; color: var(--pink-text); }
+.bp-sign b { font-size: 18px; }
+.gate .birthpick select.in { color: #f3f5ff; }
+html[data-shell] .f-sign { font-size: 11.5px; font-weight: 700; color: rgb(255 255 255 / .8); display: flex; align-items: center; gap: 4px; }
+html[data-shell] .f-sign b { font-size: 14px; color: #fff; text-shadow: 0 0 10px rgb(255 255 255 / .7); }
+.compat { margin: 14px 14px 0; padding: 14px 16px; border-radius: var(--r-lg); display: flex; align-items: center; gap: 14px;
+  background: radial-gradient(120% 140% at 50% 0%, rgb(124 92 255 / .22), transparent 60%), var(--glass); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-top); }
+.cp-signs { display: flex; align-items: center; gap: 4px; flex: none; }
+.cp-s { display: flex; flex-direction: column; align-items: center; width: 54px; animation: cp-left .7s var(--ease) both; }
+.cp-s.right { animation-name: cp-right; }
+.cp-s b { font-size: 30px; line-height: 1; color: var(--ink); text-shadow: 0 0 14px rgb(255 61 139 / .7); }
+.cp-s small { font-size: 10.5px; color: var(--mute); font-weight: 650; margin-top: 2px; white-space: nowrap; }
+@keyframes cp-left { from { transform: translateX(26px) scale(.6); opacity: 0; } }
+@keyframes cp-right { from { transform: translateX(-26px) scale(.6); opacity: 0; } }
+.cp-ring { flex: none; filter: drop-shadow(0 0 10px rgb(255 61 139 / .35)); }
+.cp-ring text { font-family: var(--cond); font-size: 20px; fill: var(--ink); }
+.cp-word { margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cp-word b { font-size: 17px; letter-spacing: -.01em; } .cp-word small { font-size: 12px; color: var(--mute); }
+.view.duo > .compat { margin-left: 14px; margin-right: 14px; }
+@media (max-width: 360px) { .compat { flex-direction: column; text-align: center; } }
