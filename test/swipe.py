@@ -44,10 +44,12 @@ async def main():
             seen = {}
             async def look():
                 seen.update(await p.evaluate("(() => { const v = document.querySelector('.views > .view:not(.off)'); return { t: v.style.transform, f: v.style.filter, o: v.style.opacity }; })()"))
-            await swipe(330, 60, hold=look)
-            assert re.match(r"translate3d\(-\d", seen["t"]) and "blur(" in seen["f"] and float(seen["o"]) < 1, seen
+            await swipe(60, 330, hold=look)
+            assert re.match(r"translate3d\(\d", seen["t"]) and "blur(" in seen["f"] and float(seen["o"]) < 1, seen
+            await expect(selected()).to_have_text(re.compile("Missions"))
+            await swipe(60, 330)
             await expect(selected()).to_have_text("Carte")
-            print("Duo → Carte en balayant ; pendant le geste :", seen)
+            print("Nous → Missions → Carte en balayant ; pendant le geste :", seen)
 
             # on the map a swipe in the middle moves the map, not the tab; from the right edge it changes tab
             await swipe(300, 80)
@@ -55,25 +57,23 @@ async def main():
             await swipe(385, 90)
             await expect(selected()).to_have_text(re.compile("Missions"))
             await swipe(330, 60)
-            await expect(selected()).to_have_text(re.compile("Brief"))
-            await swipe(330, 60)
-            await expect(selected()).to_have_text(re.compile("Progr"))
-            print("sur la carte : balayage au milieu = carte qui bouge ; depuis le bord = onglet suivant ; puis Missions → Brief → Progrès")
+            await expect(selected()).to_have_text(re.compile("Nous"))
+            print("sur la carte : balayage au milieu = carte qui bouge ; depuis le bord = onglet suivant ; puis Missions → Nous")
 
             # last tab: no further; a short swipe snaps back; swipe right goes back
             await swipe(330, 60)
-            await expect(selected()).to_have_text(re.compile("Progr"))
+            await expect(selected()).to_have_text(re.compile("Nous"))
             await swipe(200, 150)
-            await expect(selected()).to_have_text(re.compile("Progr"))
+            await expect(selected()).to_have_text(re.compile("Nous"))
             st = await p.evaluate("document.querySelector('.views > .view:not(.off)').style.transform")
             assert st == "", st
             await swipe(60, 330)
-            await expect(selected()).to_have_text(re.compile("Brief"))
+            await expect(selected()).to_have_text(re.compile("Missions"))
             # a vertical scroll is not a swipe
             await touch("touchStart", 200, 600)
             for i in range(1, 9): await touch("touchMove", 210, 600 - i * 30); await p.wait_for_timeout(16)
             await touch("touchEnd", 210, 360); await p.wait_for_timeout(400)
-            await expect(selected()).to_have_text(re.compile("Brief"))
+            await expect(selected()).to_have_text(re.compile("Missions"))
             print("dernier onglet : on ne va pas plus loin ; geste court = retour en place ; balayage droite = retour ; défilement vertical inchangé")
             ok = True
             await br.close()

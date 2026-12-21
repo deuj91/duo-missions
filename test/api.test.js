@@ -1515,3 +1515,41 @@ test('limitation des tentatives de connexion', async () => {
   for (let i = 0; i < 20; i++) last = await call('POST', '/api/auth/login', { email: 'brute@test.fr', password: `essai${i}` });
   assert.equal(last.status, 429);
 });
+
+test('date de naissance : inscription, réglages, rappels J-7 / J-1 / jour J aux proches, année jamais montrée', async () => {
+  const sent = [];
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (to, p) => { sent.push({ ...p, to }); } } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  try {
+    const bad = await c2('POST', '/api/auth/register', { email: 'bd@test.fr', name: 'Bd', password: 'motdepasse1', birthDate: '2999-01-01' });
+    assert.equal(bad.status, 400);
+    assert.equal((await c2('POST', '/api/auth/register', { email: 'bd2@test.fr', name: 'Bd', password: 'motdepasse1', birthDate: '1995-02-30' })).status, 400);
+    const ana = (await c2('POST', '/api/auth/register', { email: 'ana@test.fr', name: 'Ana', password: 'motdepasse1', birthDate: '1996-03-14' })).body.token;
+    const ben = (await c2('POST', '/api/auth/register', { email: 'ben@test.fr', name: 'Ben', password: 'motdepasse1' })).body.token;
+    let s = (await c2('GET', '/api/state', null, ana)).body;
+    assert.equal(s.me.birthDate, '1996-03-14');
+    assert.equal((await c2('GET', '/api/state', null, ben)).body.me.birthDate, null);
+    assert.equal((await c2('PATCH', '/api/me', { birthDate: '1994-12-28' }, ben)).status, 200);
+    assert.equal((await c2('PATCH', '/api/me', { birthDate: 'demain' }, ben)).status, 400);
+    // Ana and Ben become a couple
+    const { code } = (await c2('POST', '/api/couple', null, ana)).body;
+    assert.equal((await c2('POST', '/api/couple/join', { code }, ben)).status, 200);
+    s = (await c2('GET', '/api/state', null, ana)).body;
+    assert.equal(s.partner.birthday, '12-28'); // day and month only
+    assert.ok(!JSON.stringify(s.partner).includes('1994'));
+    // reminders, in Ben's time zone (Europe/Nicosia by default): 7 days before, the day before, the day itself, once each
+    const run = app2.locals.runBirthdays;
+    assert.equal(await run(new Date('2026-12-21T10:00:00Z')), 1); // j-7
+    assert.equal(await run(new Date('2026-12-21T11:00:00Z')), 0); // already sent
+    assert.equal(await run(new Date('2026-12-24T10:00:00Z')), 0);
+    assert.equal(await run(new Date('2026-12-27T05:00:00Z')), 0); // 7 am there: too early
+    assert.equal(await run(new Date('2026-12-27T10:00:00Z')), 1); // j-1
+    assert.equal(await run(new Date('2026-12-28T10:00:00Z')), 1); // the day
+    assert.equal(await run(new Date('2027-03-14T10:00:00Z')), 1); // Ana's day
+    await new Promise(r => setTimeout(r, 50));
+    assert.ok(sent.some(p => p.title === '🎂 Anniversaire de Ben dans 7 jours'), JSON.stringify(sent));
+    assert.ok(sent.some(p => p.title === 'Joyeux anniversaire Ben 🎂'));
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});

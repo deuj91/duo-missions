@@ -78,7 +78,7 @@ export function DeliverySettings() {
   const [, bump] = useState(0);
   return (
     <section className="deliveryset" aria-label="Livraison de repas">
-      <p className="f">Livraison de repas <small className="muted">(le bouton « Commander » des restaurants et commerces)</small></p>
+      <p className="f">Livraison de repas <small className="muted">(le bouton « Commander » des restos et commerces)</small></p>
       {[['CY', 'À Chypre'], ['FR', 'En France']].map(([c, l]) => (
         <div key={c} className="dl-row">
           <span>{l}</span>

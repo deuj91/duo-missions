@@ -109,7 +109,7 @@ async def main():
 
             step("Moi : « Léa dit oui » avec la commande ; il marque « acheté » → Léa est prévenue")
             await toast(moi, "dit oui", "latte vanille")
-            await moi.locator(".tabs [role=tab]", has_text="Brief").click()
+            await moi.locator(".tabs [role=tab]", has_text="Nous").click()
             offer = moi.get_by_test_id("offer").first
             await expect(offer).to_contain_text("latte vanille")
             await offer.get_by_role("button", name="C'est acheté ✓").click()
@@ -117,8 +117,8 @@ async def main():
             await toast(lea, "a ta commande")
             await moi.screenshot(path=str(SHOTS / "sv4-achete.png"))
 
-            step("Sans lieu : Léa propose une glace depuis le Brief, Moi dit non merci")
-            await lea.locator(".tabs [role=tab]", has_text="Brief").click()
+            step("Sans lieu : Léa propose une glace depuis « Nous », Moi dit non merci")
+            await lea.locator(".tabs [role=tab]", has_text="Nous").click()
             await lea.get_by_role("button", name=re.compile("Je sors")).click()
             await lea.get_by_label("Autre chose à proposer").fill("Une glace 🍦")
             await lea.get_by_role("button", name="Proposer à Moi", exact=True).click()

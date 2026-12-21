@@ -70,11 +70,11 @@ async def main():
             await expect(menu.get_by_test_id("person-couple")).to_contain_text("Lyna (Léa (test))")
             await moi.screenshot(path=str(SHOTS / "gr1-surnom.png"))
             await menu.get_by_role("button", name="Fermer le menu").click()
-            await expect(moi.locator(".tabs .duo-tab")).to_contain_text("Lyna")
+            await expect(moi.locator(".duo-title")).to_contain_text("Lyna")
             await moi.get_by_role("button", name=re.compile("^Messages")).click()
             await expect(moi.get_by_role("dialog", name="Discussions").get_by_test_id("conv").first).to_contain_text("Lyna")
             await moi.get_by_role("button", name="Fermer les discussions").click()
-            await expect(lea.locator(".tabs .duo-tab")).not_to_contain_text("Lyna")  # only on Moi's phone
+            await expect(lea.locator(".duo-title")).not_to_contain_text("Lyna")  # only on Moi's phone
 
             step("Un cercle : renommé par un membre (tout le monde est prévenu), l'admin bannit puis lève le ban")
             st, b = api("POST", "/api/circles", {"name": "Potes", "emoji": "🍻", "members": [api("GET", "/api/state", None, ltok)[1]["me"]["id"], api("GET", "/api/state", None, otok)[1]["me"]["id"]]}, mtok)

@@ -1,10 +1,15 @@
 import { useRef, useState } from 'react';
 import { store } from './lib.js';
 
+const ICONS = {
+  map: <path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,
+  safe: <path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6zM8.6 12.3l2.3 2.3 4.6-4.8" />,
+  win: <path d="M7 4h10v4a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20.5h7M9.5 17h5v3.5h-5z" />,
+};
 const STEPS = [
-  { emoji: '💞', title: 'Bienvenue sur Loove', text: 'Donnez-vous des missions sur la vraie carte de votre ville. Chaque mission validée rapporte des points à échanger contre des récompenses.' },
-  { emoji: '👥', title: 'Tout ton cercle', text: 'Invite tes amis avec ton lien, crée des cercles, discute, envoie photos et vocaux, et propose des activités à une personne ou à tout un groupe.' },
-  { emoji: '✨', title: 'Ton humeur, tes matchs', text: 'Dis comment tu te sens, même différemment selon les personnes. Si un proche ressent la même chose : c\'est un MATCH, avec une idée à faire ensemble.' },
+  { icon: 'map', title: 'Des missions sur votre vraie ville', text: 'Un café à rapporter, un resto à réserver, une surprise : envoie une mission à ton duo, sur la carte. Elle la réussit, elle gagne des points.' },
+  { icon: 'safe', title: 'Toujours là l\'un pour l\'autre', text: '« Je rentre » suit ton trajet en direct jusqu\'à la maison, le SOS prévient tes proches en 2 secondes, et vos lieux vous préviennent tout seuls.' },
+  { icon: 'win', title: 'Montez de niveau ensemble', text: 'Points, niveaux, récompenses à s\'offrir, cagnotte commune et rappels d\'anniversaires : chaque petit geste compte.' },
 ];
 
 /** Three cards for someone who just arrived; swipe or tap "Suivant". Shown once per account and phone. */
@@ -24,12 +29,12 @@ export default function Welcome({ me }) {
       onTouchEnd={e => { const dx = e.changedTouches[0].clientX - (x0.current ?? 0); if (dx < -50 && !last) setI(i + 1); else if (dx > 50 && i) setI(i - 1); x0.current = null; }}>
       <button className="link wl-skip" onClick={end}>Passer</button>
       <div className="wl-card" key={i}>
-        <p className="wl-emoji" aria-hidden="true">{s.emoji}</p>
+        <div className="wl-orb" aria-hidden="true"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{ICONS[s.icon]}</svg></div>
         <h1 id="wl-t">{s.title}</h1>
         <p>{s.text}</p>
         {last && (
           <div className="wl-geo">
-            <p className="small">📍 Loove a besoin de ta position pour la carte, les missions qui se valident à l'arrivée et les alertes.</p>
+            <p className="small">Loove a besoin de ta position pour la carte, les trajets et les missions qui se valident à l'arrivée.</p>
             <button className="btn ghost sm" disabled={geo === 'ok'} onClick={() => {
               if (!navigator.geolocation) { setGeo('no'); return; }
               navigator.geolocation.getCurrentPosition(() => setGeo('ok'), e => setGeo(e.code === 1 ? 'no' : 'later'), { timeout: 15000 });
@@ -41,7 +46,7 @@ export default function Welcome({ me }) {
       <div className="wl-dots" role="img" aria-label={`Étape ${i + 1} sur ${STEPS.length}`}>{STEPS.map((_, k) => <i key={k} className={k === i ? 'on' : ''} />)}</div>
       <div className="row">
         {i > 0 && <button className="btn ghost" onClick={() => setI(i - 1)}>Retour</button>}
-        <button className="btn" onClick={() => (last ? end() : setI(i + 1))}>{last ? 'C\'est parti 🚀' : 'Suivant'}</button>
+        <button className="btn" onClick={() => (last ? end() : setI(i + 1))}>{last ? 'C\'est parti' : 'Suivant'}</button>
       </div>
     </div>
   );

@@ -137,6 +137,25 @@ function localNow(tz, now = new Date()) {
     return new Date(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
   } catch { return now; }
 }
+// date of birth: a real past date, "YYYY-MM-DD"
+function birthDate(v) {
+  const s = String(v ?? '').trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  const d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (!d || d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
+  if (+m[1] < 1900 || d.getTime() > Date.now()) return null;
+  return s;
+}
+// days from a local day to the next birthday (0 = today); 29 February is celebrated on the 28th in other years
+function daysToBirthday(birth, local) {
+  if (!birth) return null;
+  const [, mo, da] = birth.split('-').map(Number);
+  const today = new Date(local.getFullYear(), local.getMonth(), local.getDate());
+  const on = y => { const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; return new Date(y, mo - 1, mo === 2 && da === 29 && !leap ? 28 : da); };
+  let next = on(today.getFullYear());
+  if (next < today) next = on(today.getFullYear() + 1);
+  return Math.round((next - today) / 86400000);
+}
 const mapTx = r => ({
   id: r.id, owner: r.owner, by: r.by_user, kind: r.kind, amount: r.amount_cents, note: r.note,
   missionId: r.mission_id || null, proofId: r.proof_id || null, createdAt: iso(r.created_at),
@@ -256,7 +275,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub, v;
     try { ({ sub, v } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v, share_battery, sos_contacts, battery FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v, share_battery, sos_contacts, battery, birth_date FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     // a password change signs out every other phone
     if ((v || 0) !== (u.token_v || 0)) return res.status(401).json({ error: 'Session expirée, reconnecte-toi' });
@@ -275,13 +294,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const email = text(b.email, 'Email', 3, 254).toLowerCase();
     if (!EMAIL.test(email)) fail(400, 'Email invalide');
     const name = text(b.name, 'Prénom', 1, 24);
+    // asked by the app at sign-up (older apps don't send it: asked later in the app)
+    const birth = b.birthDate == null || b.birthDate === '' ? null : birthDate(b.birthDate);
+    if (b.birthDate && !birth) fail(400, 'Date de naissance invalide');
     if (typeof b.password !== 'string' || b.password.length < 8) fail(400, 'Mot de passe : 8 caractères minimum');
     if (b.password.length > 200) fail(400, 'Mot de passe trop long');
     const [exists] = await db.query('SELECT 1 FROM users WHERE email=$1', [email]);
     if (exists) fail(409, 'Un compte existe déjà avec cet email');
     const u = { id: crypto.randomUUID(), email, name };
     try {
-      await db.query('INSERT INTO users(id,email,name,pass_hash,share_loc) VALUES($1,$2,$3,$4,true)', [u.id, email, name, await hashPassword(b.password)]);
+      await db.query('INSERT INTO users(id,email,name,pass_hash,share_loc,birth_date) VALUES($1,$2,$3,$4,true,$5)', [u.id, email, name, await hashPassword(b.password), birth]);
     } catch (e) {
       if (e.code === '23505') fail(409, 'Un compte existe déjà avec cet email');
       throw e;
@@ -371,7 +393,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function stateFor(user) {
     const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
-      sosContacts: JSON.parse(user.sos_contacts || 'null'),
+      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date || null,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     if (!user.couple_id) {
       const circle = await circleFor(user, null);
@@ -380,7 +402,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cid = user.couple_id;
     const [[couple], members, missions, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target, accent FROM couples WHERE id=$1', [cid]),
-      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date FROM users WHERE couple_id=$1', [cid]),
       db.query('SELECT * FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 500', [cid]),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
@@ -400,6 +422,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       battery: batteryOf(m),
       pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
       online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
+      birthday: m.birth_date ? m.birth_date.slice(5) : null, // day and month only: the year (age) stays private
     } : null);
     const partner0 = pub(members.find(m => m.id !== user.id));
     const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [user.id])).map(r => [r.target, r.name]));
@@ -433,7 +456,12 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.patch('/api/me', auth, async (req, res) => {
     const b = req.body || {};
     if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.tz === undefined
-      && b.gender === undefined && b.placeAlerts === undefined && b.shareBattery === undefined) fail(400, 'Rien à modifier');
+      && b.gender === undefined && b.placeAlerts === undefined && b.shareBattery === undefined && b.birthDate === undefined) fail(400, 'Rien à modifier');
+    if (b.birthDate !== undefined) {
+      const birth = birthDate(b.birthDate);
+      if (!birth) fail(400, 'Date de naissance invalide');
+      await db.query('UPDATE users SET birth_date=$1 WHERE id=$2', [birth, req.user.id]);
+    }
     if (b.shareBattery !== undefined) {
       if (typeof b.shareBattery !== 'boolean') fail(400, 'Valeur invalide');
       await db.query(`UPDATE users SET share_battery=$1${b.shareBattery ? '' : ', battery=NULL, battery_at=NULL'} WHERE id=$2`, [b.shareBattery, req.user.id]);
@@ -450,7 +478,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       const tz = String(b.tz);
       try { if (tz.length > 60) throw 0; new Intl.DateTimeFormat('fr', { timeZone: tz }); } catch { fail(400, 'Fuseau horaire invalide'); }
       await db.query('UPDATE users SET tz=$1 WHERE id=$2', [tz, req.user.id]);
-      if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.gender === undefined && b.placeAlerts === undefined) return res.json({ ok: true });
+      if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.gender === undefined && b.placeAlerts === undefined && b.birthDate === undefined) return res.json({ ok: true });
     }
     if (b.payRevolut !== undefined) await db.query('UPDATE users SET pay_revolut=$1 WHERE id=$2', [payHandle(b.payRevolut, 'revolut.me'), req.user.id]);
     if (b.payPaypal !== undefined) await db.query('UPDATE users SET pay_paypal=$1 WHERE id=$2', [payHandle(b.payPaypal, 'paypal.me'), req.user.id]);
@@ -1659,14 +1687,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   // everything about the people around someone: partner, friends, circles, and every conversation with its unread count
   async function circleFor(user, partner) {
-    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.seen_at, f.created_at AS since FROM friendships f
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, f.created_at AS since FROM friendships f
       JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE (f.user_a=$1 OR f.user_b=$1) ORDER BY u.name`, [user.id]);
     const circles = await db.query(`SELECT c.id, c.name, c.emoji, c.created_at, cm.joined_at, cm.last_read_at FROM circles c JOIN circle_members cm ON cm.circle_id=c.id AND cm.user_id=$1 ORDER BY c.created_at`, [user.id]);
-    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
+    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
     const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [user.id])).map(r => [r.target, r.name]));
     for (const u of [...friends, ...members]) if (nicks.has(u.id) && !u.realName) { u.realName = u.name; u.name = nicks.get(u.id); }
     const person = (u, relation) => ({ id: u.id, name: u.name, ...(u.realName ? { realName: u.realName } : {}), avatarId: u.avatar_id || null, relation, online: isOnline(u.id),
-      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null });
+      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null });
     const friendIds = new Set(friends.map(f => f.id));
     const rel = id => (partner && id === partner.id ? 'couple' : friendIds.has(id) ? 'friend' : 'circle');
     const convs = [];
@@ -2442,10 +2470,38 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return sent;
   }
   app.locals.runDailyChallenge = runDailyChallenge;
+
+  /* ---------- birthdays: one's partner and people are reminded 7 days before, the day before and on the day (from 9 am, their time) ---------- */
+  async function runBirthdays(now = new Date()) {
+    const users = await db.query('SELECT id, name, couple_id, tz, birth_date FROM users WHERE birth_date IS NOT NULL');
+    let sent = 0;
+    for (const u of users) {
+      const local = localNow(u.tz, now);
+      if (local.getHours() < 9) continue;
+      const n = daysToBirthday(u.birth_date, local);
+      const stage = n === 7 ? 'j7' : n === 1 ? 'j1' : n === 0 ? 'j0' : null;
+      if (!stage) continue;
+      const year = new Date(local.getFullYear(), local.getMonth(), local.getDate() + n).getFullYear();
+      const [first] = await db.query(`INSERT INTO settings(key,value) VALUES($1,'1') ON CONFLICT (key) DO NOTHING RETURNING key`, [`bday:${u.id}:${year}:${stage}`]);
+      if (!first) continue;
+      const partner = u.couple_id ? await partnerOf(db.query, u) : null;
+      const ids = [...new Set([...(partner ? [partner.id] : []), ...(await relatedIds(u.id))])];
+      const when = new Date(local.getFullYear(), local.getMonth(), local.getDate() + n).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+      const alert = stage === 'j7' ? { title: `🎂 Anniversaire de ${u.name} dans 7 jours`, body: `${when[0].toUpperCase()}${when.slice(1)}. Une idée de cadeau ou de surprise ?` }
+        : stage === 'j1' ? { title: `🎂 Anniversaire de ${u.name} demain`, body: 'Pense à ta surprise et à ton message.' }
+          : { title: `🎉 C'est l'anniversaire de ${u.name} aujourd'hui`, body: 'Souhaite-lui dans Loove.' };
+      notifyUsers(ids, { kind: 'birthday', by: u.id, stage }, alert);
+      if (stage === 'j0') notifyUsers([u.id], { kind: 'birthday', by: 'loove', stage: 'me' }, { title: `Joyeux anniversaire ${u.name} 🎂`, body: 'Toute l\'équipe Loove te souhaite une belle journée.' });
+      sent++;
+    }
+    return sent;
+  }
+  app.locals.runBirthdays = runBirthdays;
   app.locals.weekStart = weekStart;
   const recapTimer = setInterval(() => {
     runWeeklyRecap().catch(e => logger.warn?.(`recap: ${e.message}`));
     runDailyChallenge().catch(e => logger.warn?.(`défi: ${e.message}`));
+    runBirthdays().catch(e => logger.warn?.(`anniversaires: ${e.message}`));
   }, 5 * 60_000);
   recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);

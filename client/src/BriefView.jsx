@@ -53,11 +53,18 @@ function Challenge({ challenge, missions, me, partner, busy, onChallenge, onOpen
   );
 }
 
-export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy, onMissions, toast }) {
+export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy, onMissions, toast, embedded = false }) {
   const byDue = (a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || b.createdAt.localeCompare(a.createdAt);
   const toValidate = missions.filter(m => m.fromUser === me.id && m.status === 'done');
   const forMe = missions.filter(m => m.toUser === me.id && m.status !== 'validated').sort(byDue);
   const given = missions.filter(m => m.fromUser === me.id && m.status === 'open').sort(byDue);
+  if (embedded) return (
+    <div className="brief-in">
+      {challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
+      <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />
+      <Dates toast={toast} dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
+    </div>
+  );
   return (
     <div className="view brief-view" tabIndex={-1}>
       <div className="vhead">
@@ -92,7 +99,7 @@ function Dates({ dates, me, partner, now, myPos, busy, onDate, toast }) {
   if (!live.length) return null;
   return (
     <section className="bsec dates" aria-label="Rendez-vous">
-      <h3>Rendez-vous 💘<span className="count">{live.length}</span></h3>
+      <h3>Rendez-vous<span className="count">{live.length}</span></h3>
       <div className="list">
         {live.map(d => {
           const t = PLACE_TYPES[d.type];

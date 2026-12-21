@@ -55,8 +55,14 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
 function Fold({ id, title, summary, children, defaultOpen = false }) {
   const [open, setOpen] = useState(() => { const v = store.get(`dm_fold_${id}`); return v == null ? defaultOpen : v === '1'; });
   const toggle = () => setOpen(o => { store.set(`dm_fold_${id}`, o ? '0' : '1'); return !o; });
+  const box = useRef(null);
+  useEffect(() => {
+    const on = e => { if (e.detail !== id) return; setOpen(true); store.set(`dm_fold_${id}`, '1'); setTimeout(() => box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 60); };
+    window.addEventListener('dm-fold', on);
+    return () => window.removeEventListener('dm-fold', on);
+  }, [id]);
   return (
-    <section className={`fold${open ? ' open' : ''}`}>
+    <section className={`fold${open ? ' open' : ''}`} ref={box} data-fold={id}>
       <button className="fold-head" aria-expanded={open} onClick={toggle}>
         <span className="ptitle">{title}</span>
         <span className="fold-sum">{summary}</span>
@@ -67,7 +73,52 @@ function Fold({ id, title, summary, children, defaultOpen = false }) {
   );
 }
 
-export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walletTodo = 0, onGo, now = Date.now(), toast, children }) {
+/** Upcoming birthdays of my partner and my people (the next 30 days), and mine. */
+function upcomingBirthdays(state, now) {
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  const inDays = md => {
+    if (!md) return null;
+    const [mo, da] = md.split('-').map(Number);
+    const on = y => { const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; return new Date(y, mo - 1, mo === 2 && da === 29 && !leap ? 28 : da); };
+    let d = on(today.getFullYear()); if (d < today) d = on(today.getFullYear() + 1);
+    return { n: Math.round((d - today) / 86400000), d };
+  };
+  const people = [state.partner, ...Object.values(state.circle?.people || {})].filter(Boolean);
+  const seen = new Set();
+  const out = [];
+  for (const p of people) {
+    if (seen.has(p.id) || !p.birthday) continue;
+    seen.add(p.id);
+    const x = inDays(p.birthday);
+    if (x && x.n <= 30) out.push({ id: p.id, name: p.name, ...x });
+  }
+  const mine = state.me.birthDate && inDays(state.me.birthDate.slice(5));
+  if (mine && mine.n === 0) out.push({ id: state.me.id, name: state.me.name, me: true, ...mine });
+  return out.sort((a, b) => a.n - b.n);
+}
+const dayLabel = d => d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function BirthAsk({ busy, onBirth }) {
+  const [v, setV] = useState('');
+  const [later, setLater] = useState(() => Date.now() - Number(store.get('loove_birth_later') || 0) < 7 * 86400_000);
+  if (later) return null;
+  return (
+    <form className="birthask" onSubmit={e => { e.preventDefault(); if (v) onBirth(v); }}>
+      <span className="ba-ic" aria-hidden="true">🎂</span>
+      <div className="ba-tx">
+        <label htmlFor="ba-date"><b>Ta date de naissance</b></label>
+        <small>Pour que tes proches pensent à ton anniversaire. Ils ne voient que le jour et le mois.</small>
+        <div className="inline">
+          <input className="in" id="ba-date" type="date" required min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={v} onChange={e => setV(e.target.value)} />
+          <button className="btn sm" type="submit" disabled={busy || !v}>Enregistrer</button>
+        </div>
+        <button type="button" className="link" onClick={() => { store.set('loove_birth_later', String(Date.now())); setLater(true); }}>Plus tard</button>
+      </div>
+    </form>
+  );
+}
+
+export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walletTodo = 0, onGo, now = Date.now(), toast, children, brief = null, progress = null, onBirth }) {
   const { me, partner, missions, balances, couple } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const hearts = complicity(missions);
@@ -79,14 +130,15 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
   const left = me.slot === 'A' ? me : partner, right = me.slot === 'A' ? partner : me;
   const week = weekScore(missions, [left.id, right.id], weekStartLocal(now));
   const run = streaks(missions, me.id, now);
+  const bdays = upcomingBirthdays(state, now);
 
   // everything waiting for me, in one place
   const todo = [
-    [missions.filter(m => m.fromUser === me.id && m.status === 'done').length, n => `${n} mission${n > 1 ? 's' : ''} à valider`, () => onGo?.('brief')],
-    [missions.filter(m => m.toUser === me.id && m.status === 'open').length, n => `${n} mission${n > 1 ? 's' : ''} à faire`, () => onGo?.('brief')],
-    [(state.dates || []).filter(d => d.status === 'pending' && d.to === me.id).length, n => `${n} rendez-vous à accepter`, () => onGo?.('brief')],
-    [(state.offers || []).filter(o => o.status === 'pending' && o.to === me.id).length, n => `${n} service${n > 1 ? 's' : ''} proposé${n > 1 ? 's' : ''} : réponds vite`, () => onGo?.('brief')],
-    [(state.offers || []).filter(o => o.status === 'accepted' && o.from === me.id).length, n => `${n} commande${n > 1 ? 's' : ''} à prendre pour ${state.partner?.name || 'l\'autre'}`, () => onGo?.('brief')],
+    [missions.filter(m => m.fromUser === me.id && m.status === 'done').length, n => `${n} mission${n > 1 ? 's' : ''} à valider`, () => onGo?.('missions')],
+    [missions.filter(m => m.toUser === me.id && m.status === 'open').length, n => `${n} mission${n > 1 ? 's' : ''} à faire`, () => onGo?.('missions')],
+    [(state.dates || []).filter(d => d.status === 'pending' && d.to === me.id).length, n => `${n} rendez-vous à accepter`, () => document.querySelector('.bsec.dates')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
+    [(state.offers || []).filter(o => o.status === 'pending' && o.to === me.id).length, n => `${n} service${n > 1 ? 's' : ''} proposé${n > 1 ? 's' : ''} : réponds vite`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
+    [(state.offers || []).filter(o => o.status === 'accepted' && o.from === me.id).length, n => `${n} commande${n > 1 ? 's' : ''} à prendre pour ${state.partner?.name || 'l\'autre'}`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
     [walletTodo, n => `${n} transfert${n > 1 ? 's' : ''} d'argent à traiter`, onWallet],
   ].filter(([n]) => n > 0);
 
@@ -114,15 +166,21 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         </div>
       </div>
 
-      {todo.length > 0 && (
-        <section className="nowcard" aria-label="À faire maintenant">
-          <h3>À faire maintenant</h3>
-          {todo.map(([n, label, go]) => (
-            <button key={label(n)} className="now-item" onClick={go}><span className="dot" aria-hidden="true" />{label(n)}<span className="go" aria-hidden="true">›</span></button>
-          ))}
-        </section>
-      )}
-
+      <section className="nowcard" aria-label="Aujourd'hui">
+        <h3>Aujourd'hui</h3>
+        {bdays.map(b => (
+          <div key={b.id} className={`bday${b.n === 0 ? ' today' : ''}`} data-testid="birthday">
+            <span className="bd-ic" aria-hidden="true">🎂</span>
+            <span>{b.me ? <b>Joyeux anniversaire {b.name} !</b> : b.n === 0 ? <><b>C'est l'anniversaire de {b.name}</b> aujourd'hui</> : <>Anniversaire de <b>{b.name}</b> {b.n === 1 ? 'demain' : `dans ${b.n} jours`}<small>{dayLabel(b.d)}</small></>}</span>
+          </div>
+        ))}
+        {todo.map(([n, label, go]) => (
+          <button key={label(n)} className="now-item" onClick={go}><span className="dot" aria-hidden="true" />{label(n)}<span className="go" aria-hidden="true">›</span></button>
+        ))}
+        {!todo.length && !bdays.length && <p className="muted small now-empty">Rien qui attend : envoie une mission ou relève le défi du jour.</p>}
+      </section>
+      {!me.birthDate && onBirth && <BirthAsk busy={busy} onBirth={onBirth} />}
+      {brief}
       <button className="panel potpanel card" onClick={onWallet} aria-label="Ouvrir la cagnotte">
         <span className="panel-head"><span className="ptitle">Cagnotte</span><span className="link">Ouvrir ›</span></span>
         <span className="pots">
@@ -131,25 +189,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         </span>
         {walletTodo > 0 && <span className="todo-money">{walletTodo} transfert{walletTodo > 1 ? 's' : ''} à traiter ›</span>}
       </button>
-
-      <div className="panel card moodcard" aria-label="Mood">
-        <div className="panel-head">
-          <h3>Mood</h3>
-          <button className="link" onClick={() => { window.dispatchEvent(new Event('dm-mood')); document.querySelector('.moodbar')?.scrollIntoView?.({ block: 'nearest' }); }}>
-            {state.moods?.[me.id]?.day === dayKey() ? 'Changer mon mood' : 'Donner mon mood'}
-          </button>
-        </div>
-        {[me, partner].map(u => {
-          const md = state.moods?.[u.id];
-          const today = md && md.day === dayKey();
-          return (
-            <p key={u.id} className="mood-row" data-testid={u.id === me.id ? 'mood-me' : 'mood-partner'}>
-              <span className="mood-who" style={{ color: COLORS[u.slot] }}>{u.id === me.id ? 'Toi' : u.name}</span>
-              <span className="mood-val">{today ? `${MOODS[md.mood]?.emoji} ${md.mood === 'other' ? `« ${md.note} »` : MOODS[md.mood]?.label}` : 'Pas encore donné aujourd\'hui'}</span>
-            </p>
-          );
-        })}
-      </div>
 
       <div className="panel card goalcard">
         <div className="panel-head">
@@ -173,16 +212,21 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         </>) : <p className="muted small">Un rêve à deux (un voyage, un resto…) : chaque mission réussie vous en rapproche.</p>}
       </div>
 
-      <Fold id="list" title="Liste de courses 🛒" summary="Partagée en direct">
+      <Fold id="list" title="Liste de courses" summary="Partagée en direct">
         <ShopList scope={`couple:${state.couple.id}`} title="du couple" me={me} names={{ [partner.id]: partner.name }} toast={toast || (() => {})} />
       </Fold>
-      <Fold id="album" title="Souvenirs 📸" summary="Vos photos, mission après mission" defaultOpen>
+      <Fold id="album" title="Souvenirs" summary="Vos photos, mission après mission" defaultOpen>
         <Album scope={`couple:${state.couple.id}`} title="Votre album" me={me} names={{ [partner.id]: partner.name }} toast={toast || (() => {})} compact
           missions={state.missions.filter(m => m.status === 'validated').slice(-20).reverse()} />
       </Fold>
       <Fold id="shop" title="Boutique" summary={`${state.rewards.filter(r => r.offeredBy === partner.id).length} récompense${state.rewards.filter(r => r.offeredBy === partner.id).length > 1 ? 's' : ''} · ${money(bal(me.id).balance)}`}>
         {children}
       </Fold>
+      {progress && (
+        <Fold id="progress" title="Progrès et succès" summary={`Niv. ${rankOf(bal(me.id).earned).level} · ${rankOf(bal(me.id).earned).title}`}>
+          {progress}
+        </Fold>
+      )}
     </div>
   );
 }

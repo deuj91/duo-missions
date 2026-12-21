@@ -163,7 +163,7 @@ async def main():
             await moi.get_by_role("button", name="Fermer la recherche").click()
             await expect(moi.locator(".msearch")).to_have_count(0)
             await expect(card).to_have_count(0)
-            await expect(moi.locator(".mapbar")).to_be_visible()
+            await expect(moi.locator(".searchpill")).to_be_visible()
             # closed: every usual place comes back
             await expect(mapel).to_have_attribute("data-found", "0")
             await expect(mapel).to_have_attribute("data-places-on", "1")

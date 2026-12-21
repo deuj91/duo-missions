@@ -123,7 +123,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
   const act = async (fn, msg) => { try { const r = await fn(); await reload(); if (msg) toast(...msg); return r || true; } catch (e) { toast(e.message, '', 'bad'); return false; } };
 
   return (<>
-    <button ref={btn} className={`peoplebtn${open ? ' on' : ''}`} aria-expanded={open} aria-controls="people-menu" data-testid="people-btn"
+    <button ref={btn} className={`peoplebtn${open ? ' on' : ''}`} aria-expanded={open} aria-controls="people-menu" data-testid="people-btn" aria-label={open ? 'Fermer mes proches' : `Mes proches${pending + unread > 0 ? `, ${pending + unread} nouveauté${pending + unread > 1 ? 's' : ''}` : ''}`}
       onClick={() => (open ? close() : setOpen(true))}
       onTouchStart={e => { start.current = e.touches[0].clientY; }}
       onTouchMove={e => { if (!open && start.current != null && start.current - e.touches[0].clientY > 28) { start.current = null; setOpen(true); } }}>

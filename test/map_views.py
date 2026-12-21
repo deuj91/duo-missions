@@ -35,6 +35,7 @@ async def run(port, key):
             await expect(m).to_have_attribute("data-ready", "1", timeout=20000)
 
             step("Satellite : photos aériennes, puis retour au plan")
+            if not await p.locator(".layers-pop").count(): await p.locator(".ctl.layers").click()
             await p.get_by_role("button", name="Vue satellite").click()
             await expect(m).to_have_attribute("data-sat", "1")
             for _ in range(40):
@@ -45,10 +46,12 @@ async def run(port, key):
             assert vis == "visible", vis
             await p.screenshot(path=str(SHOTS / "mv1-satellite.png"))
             await p.reload(); await expect(m).to_have_attribute("data-sat", "1", timeout=20000)  # remembered
+            if not await p.locator(".layers-pop").count(): await p.locator(".ctl.layers").click()
             await p.get_by_role("button", name="Vue satellite (revenir au plan)").click()
             await expect(m).to_have_attribute("data-sat", "0")
 
             step("Street View : bouton, puis un tap sur la carte")
+            if not await p.locator(".layers-pop").count(): await p.locator(".ctl.layers").click()
             await p.get_by_role("button", name=re.compile("Vue de la rue")).click()
             await expect(p.locator(".pickbar")).to_contain_text("voir la rue")
             box = await m.bounding_box()

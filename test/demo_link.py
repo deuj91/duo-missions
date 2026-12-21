@@ -27,7 +27,7 @@ async def main():
                 p.on("pageerror", lambda e: errs.append(str(e)))
                 p.on("console", lambda m: errs.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
                 await p.goto(f"{URL}/demo?key=k3y-demo{who}")
-                await expect(p.locator(".tabs .duo-tab")).to_have_text(name, timeout=10000)
+                await expect(p.locator(".duo-title .dt-name")).to_have_text(name, timeout=10000)
                 assert p.url.rstrip("/") == URL, f"l'adresse garde la session : {p.url}"
                 await expect(p.locator(".pin-wrap .pin:not(.draft)")).to_have_count(5)
                 await p.screenshot(path=str(HERE / "screens" / f"demo{who.replace('&as=', '-') or '-moi'}.png"))

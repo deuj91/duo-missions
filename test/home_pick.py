@@ -119,7 +119,7 @@ async def main():
             zz = api("GET", "/api/state", None, mtok)[1]["circle"]["zones"]["mine"][0]
             assert (zz["lat"], zz["lng"]) == (35.18, 33.37), zz
 
-            step("Mes lieux : enregistrer un lieu trouvé ⭐, le revoir sur la carte, dans la recherche et dans Réglages")
+            step("Mes lieux : enregistrer un lieu trouvé ⭐, le revoir sur la carte, dans la recherche et dans Proches › Mes lieux")
             if await menu.get_by_role("button", name="Fermer le menu").is_visible(): await menu.get_by_role("button", name="Fermer le menu").click()
             api("PUT", "/api/me/home", {"lat": 35.176, "lng": 33.36}, mtok)
             await moi.reload(); await expect(moi.locator(".tabs")).to_be_visible()
@@ -138,13 +138,13 @@ async def main():
             await moi.locator(".msquick.mine .chip", has_text="Bureau").click()
             await expect(card).to_contain_text("Bureau")
             await moi.get_by_role("button", name="Fermer la recherche").click()
-            await moi.get_by_role("button", name="Réglages", exact=True).click()
-            sec = moi.get_by_role("region", name="Mes lieux")
-            await expect(sec.get_by_test_id("zone")).to_have_count(2)
-            await expect(sec).to_contain_text("Adresse enregistrée")
+            await moi.get_by_test_id("people-btn").click()
+            await menu.get_by_role("button", name=re.compile("^Mes lieux")).click()
+            await expect(menu.get_by_test_id("zone")).to_have_count(2)
+            await expect(menu).to_contain_text("Adresse enregistrée")
             await moi.screenshot(path=str(SHOTS / "hp3-mes-lieux.png"))
             # in "je rentre": my places as one-tap destinations
-            await moi.keyboard.press("Escape")
+            await menu.get_by_role("button", name="Fermer le menu").click()
             await moi.get_by_test_id("people-btn").click()
             await menu.get_by_role("button", name=re.compile("Je rentre")).click()
             await menu.get_by_role("radio", name=re.compile("Un autre lieu")).click()

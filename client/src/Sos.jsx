@@ -149,7 +149,7 @@ export function SosSettings({ state, toast, onMe }) {
   };
   return (
     <section className="sosset" aria-label="SOS et batterie">
-      <p className="f">🆘 Contacts SOS <small className="muted">(un appui long de 2 s sur SOS les prévient, avec ta position en direct pendant 1 h)</small></p>
+      <p className="f">Contacts SOS <small className="muted">(un appui de 2 s sur SOS les prévient, avec ta position en direct pendant 1 h)</small></p>
       {!all.length ? <p className="muted small">Ajoute ton couple ou des amis pour pouvoir les prévenir.</p> : (
         <ul className="pick">
           {all.map(p => (

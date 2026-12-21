@@ -1325,3 +1325,278 @@ html[data-theme=light] .levelup { background: radial-gradient(circle at 50% 42%,
 .taxi-app small { color: var(--muted); font-size: 11.5px; }
 .waking.offline { display: flex; align-items: center; gap: 8px; }
 .waking.offline svg { flex: none; color: var(--goldt); }
+
+/* =====================================================================
+   Design v7 — « Néon » : Loove comme le HUD d'un jeu posé sur ta ville
+   · une seule pièce forte : la barre du bas, capsule de verre avec l'orbe « Proches »
+   · surfaces en verre sombre, une lumière rose → violet, le cyan pour ce qui est « en direct »
+   · titres en phrase (pas de majuscules partout), chiffres dans la police condensée du jeu
+   ===================================================================== */
+:root {
+  --night: #090c22; --bg: #0d1130; --bg2: #090c22; --panel: #151a3d; --panel2: #1d2350;
+  --violet: #7c5cff; --cyan: #3fd6ff; --sun: #ffb347;
+  --glass: linear-gradient(180deg, rgb(255 255 255 / .055), rgb(255 255 255 / .022));
+  --glass-solid: rgb(21 26 61 / .78); --glass-line: rgb(255 255 255 / .08); --glass-top: rgb(255 255 255 / .13);
+  --grad: linear-gradient(135deg, #ff3d8b 0%, #c040e0 55%, #7c5cff 100%);
+  --glow: 0 10px 30px -8px rgb(255 61 139 / .55);
+  --r-xl: 24px; --r-lg: 20px; --r: 16px; --r-sm: 12px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --dockw: min(calc(100vw - 24px), 520px); --dockl: calc((100vw - var(--dockw)) / 2); --col: calc((var(--dockw) - 80px) / 4);
+}
+html[data-theme=light] {
+  --bg: #f3f1fb; --bg2: #ebe8f6; --panel: #ffffff; --panel2: #f1eefa;
+  --glass: linear-gradient(180deg, rgb(255 255 255 / .96), rgb(255 255 255 / .86));
+  --glass-solid: rgb(255 255 255 / .86); --glass-line: rgb(27 29 51 / .09); --glass-top: rgb(255 255 255 / 1);
+  --glow: 0 10px 26px -10px rgb(212 20 95 / .45);
+}
+
+/* ---------- the night behind everything (not on the map) ---------- */
+html[data-shell], html[data-shell] body { background: var(--bg2); }
+html[data-shell] .views { background:
+  radial-gradient(120% 60% at 0% 0%, rgb(124 92 255 / .16), transparent 60%),
+  radial-gradient(90% 50% at 100% 100%, rgb(255 61 139 / .12), transparent 65%), var(--bg); }
+html[data-theme=light][data-shell] .views { background:
+  radial-gradient(120% 60% at 0% 0%, rgb(124 92 255 / .10), transparent 60%),
+  radial-gradient(90% 50% at 100% 100%, rgb(255 61 139 / .08), transparent 65%), var(--bg); }
+
+/* ---------- top bar: the couple on the left, settings on the right ---------- */
+html[data-shell] .shell .tabbar { position: relative; z-index: 22; min-height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 8px 0 12px;
+  display: flex; align-items: center; justify-content: flex-start; gap: 4px; background: var(--bg2); border-bottom: 1px solid var(--glass-line); }
+html[data-shell] .duo-title { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px 0 4px; margin-right: auto; border-radius: 99px; max-width: calc(100% - 60px); }
+html[data-shell] .duo-title:active { background: var(--glass-line); }
+.dt-faces { display: flex; flex: none; }
+.dt-faces > * { box-shadow: 0 0 0 2px var(--bg2); border-radius: 50%; }
+.dt-faces > * + * { margin-left: -9px; }
+.dt-name { font-size: 17px; font-weight: 800; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-shell] .shell .gear { width: 44px; height: 44px; border-radius: 50%; color: var(--ink); }
+
+/* ---------- the dock: a floating glass capsule, the « Proches » orb in its middle ---------- */
+html[data-shell] .shell { padding-bottom: calc(86px + var(--safe-b)); }
+html[data-shell] .shell .tabs { left: var(--dockl); right: auto; width: var(--dockw); bottom: calc(10px + var(--safe-b)); height: 64px; padding: 0;
+  grid-template-columns: var(--col) var(--col) 80px var(--col) var(--col); border-radius: 24px;
+  background: var(--glass-solid); border: 1px solid var(--glass-line); box-shadow: 0 18px 40px -12px rgb(0 0 0 / .6), inset 0 1px 0 var(--glass-top);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); }
+html[data-theme=light][data-shell] .shell .tabs { box-shadow: 0 14px 34px -14px rgb(40 30 90 / .35), inset 0 1px 0 var(--glass-top); }
+html[data-shell] .shell .tabs::after { display: none; }
+html[data-shell] .shell .tabs .nav-map { grid-column: 1; } html[data-shell] .shell .tabs .nav-missions { grid-column: 2; } html[data-shell] .shell .tabs .nav-duo { grid-column: 5; }
+html[data-shell] .shell .tabs button, html[data-shell] .chatbtn { position: relative; grid-row: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 0; padding: 0;
+  font-family: var(--ui); font-size: 10.5px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--mute); background: none; border-radius: 18px; transition: color .2s; }
+html[data-shell] .shell .tabs button[aria-selected=true] { color: var(--ink); }
+html[data-shell] .shell .tabs button[aria-selected=true] .nav-ic { color: var(--pink-text); filter: drop-shadow(0 0 8px rgb(255 61 139 / .55)); }
+html[data-shell] .shell .tabs button[aria-selected=true]::before { content: ''; position: absolute; bottom: 6px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 3px; background: var(--grad); box-shadow: 0 0 10px rgb(255 61 139 / .8); }
+html[data-shell] .shell .tabs button:active, html[data-shell] .chatbtn:active { transform: scale(.94); }
+html[data-shell] .shell .tabs button { transition: transform .15s var(--ease), color .2s; }
+html[data-shell] .shell .tabs .duo-tab { position: relative; top: auto; left: auto; height: auto; max-width: none; background: none; }
+html[data-shell] .shell .tabs .duo-tab::before { box-shadow: none; }
+html[data-shell] .shell .tabs .duo-tab:not([aria-selected=true])::before { display: none; }
+html[data-shell] .shell .tabs .duo-tab .badge, html[data-shell] .shell .tabs button .badge, html[data-shell] .chatbtn .badge { position: absolute; top: 7px; left: calc(50% + 6px); margin: 0; min-width: 17px; height: 17px; padding: 0 4px; display: grid; place-items: center; font-size: 10.5px;
+  border-radius: 99px; background: var(--pink); color: #fff; box-shadow: 0 0 0 2px var(--bg2); }
+html[data-shell] .chatbtn { position: fixed; z-index: 25; bottom: calc(10px + var(--safe-b)); left: calc(var(--dockl) + 2 * var(--col) + 80px); width: var(--col); height: 64px; }
+html[data-shell] body:has(.sheet.on) .chatbtn, html[data-shell] body:has(.chat) .chatbtn, html[data-shell] body:has(.confirm) .chatbtn { visibility: hidden; }
+/* the orb */
+html[data-shell] .peoplebtn, html[data-shell] body:has(.mapview:not(.off)) .peoplebtn { left: 50%; transform: translateX(-50%); bottom: calc(18px + var(--safe-b)); z-index: 26;
+  width: 62px; height: 62px; border-radius: 50%; background: var(--grad); color: #fff; border: 0;
+  box-shadow: 0 0 0 5px var(--bg2), 0 0 0 6px rgb(255 255 255 / .08), 0 12px 28px -6px rgb(255 61 139 / .7); }
+html[data-shell] .peoplebtn:not(.on)::after { content: 'Proches'; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 1px; font-size: 0; }
+html[data-shell] .peoplebtn .pb-faces svg { width: 26px; height: 26px; }
+html[data-shell] .peoplebtn:active { transform: translateX(-50%) scale(.93); }
+html[data-shell] .peoplebtn.on { background: var(--panel2); box-shadow: 0 0 0 5px var(--bg2); }
+html[data-shell] .peoplebtn .badge { box-shadow: 0 0 0 2px var(--bg2); border: 0; background: #fff; color: var(--pink-strong); top: -2px; right: -2px; }
+@keyframes orb-pulse { 0%, 100% { box-shadow: 0 0 0 5px var(--bg2), 0 0 0 6px rgb(255 255 255 / .08), 0 12px 28px -6px rgb(255 61 139 / .7); }
+  50% { box-shadow: 0 0 0 5px var(--bg2), 0 0 0 9px rgb(255 61 139 / .25), 0 12px 32px -4px rgb(255 61 139 / .9); } }
+html[data-shell] .peoplebtn:has(.badge):not(.on) { animation: orb-pulse 2.4s ease-in-out infinite; }
+html[data-shell] .toasts { bottom: calc(92px + var(--safe-b)); }
+html[data-shell] .shell .mapview .fab.add { bottom: 18px; }
+
+/* ---------- views: they arrive when you change tab (only then) ---------- */
+@keyframes v-in { from { opacity: 0; transform: translateY(8px); } }
+html[data-shell] .views > .view:not(.mapview) { animation: v-in .32s var(--ease) both; }
+
+/* ---------- type ---------- */
+.bsec h3, .h3, .pp-sec h3 { text-transform: none; letter-spacing: -.01em; font-size: 15px; font-weight: 750; color: var(--ink); margin: 26px 4px 10px; display: flex; align-items: baseline; gap: 8px; }
+.bsec h3 .count, .h3 .count { font-size: 13px; font-weight: 700; color: var(--mute); }
+.view .title, .sheet .title { letter-spacing: -.03em; }
+.kpi b, .tile b, .f-pts, .vs b, .season-score b, .cash, .pot b { font-family: var(--cond); letter-spacing: .01em; }
+.kpi small, .tile small, .vs small, .pot small, .ch-tag, .mi-h { text-transform: none; letter-spacing: 0; font-weight: 650; }
+
+/* ---------- surfaces: glass, with a light edge on top ---------- */
+.panel, .nowcard, .challenge, .list, .kpi, .tile, .rank, .fold, .bsec .date, .offer, .birthask, .ach, .item, .pp-card, .setgroup {
+  background: var(--glass); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-top); }
+.panel, .nowcard, .challenge, .fold, .birthask, .setgroup { border-radius: var(--r-lg); }
+.list { border-radius: var(--r-lg); }
+.kpi, .tile, .ach, .rank { border-radius: var(--r); }
+.challenge { background: radial-gradient(130% 120% at 100% 0%, rgb(124 92 255 / .28), transparent 55%), radial-gradient(120% 120% at 0% 100%, rgb(255 61 139 / .18), transparent 55%), var(--glass); }
+.challenge::before { width: 3px; background: var(--grad); }
+html[data-theme=light] .challenge { background: radial-gradient(130% 120% at 100% 0%, rgb(124 92 255 / .14), transparent 55%), radial-gradient(120% 120% at 0% 100%, rgb(255 61 139 / .10), transparent 55%), var(--glass); }
+
+/* ---------- buttons ---------- */
+.btn { border-radius: 14px; background: var(--grad); box-shadow: var(--glow); transition: transform .15s var(--ease), box-shadow .2s, opacity .2s; }
+.btn:active:not(:disabled) { transform: scale(.97); box-shadow: none; }
+.btn.ghost { background: rgb(var(--fg) / .07); box-shadow: inset 0 1px 0 var(--glass-top); border: 1px solid var(--glass-line); color: var(--ink); }
+.btn.danger { background: transparent; box-shadow: none; }
+.btn:disabled { box-shadow: none; }
+.seg { background: rgb(var(--fg) / .05); border-color: var(--glass-line); border-radius: 14px; }
+.seg button[aria-pressed=true], .seg button[aria-selected=true] { background: var(--grad); color: #fff; box-shadow: 0 6px 16px -8px rgb(255 61 139 / .8); }
+.missions-seg button[aria-selected=true] { background: var(--panel2); color: var(--ink); box-shadow: inset 0 1px 0 var(--glass-top), 0 2px 8px rgb(0 0 0 / .25); }
+html[data-theme=light] .missions-seg button[aria-selected=true] { background: #fff; }
+.in { background: rgb(var(--fg) / .045); border-color: var(--glass-line); border-radius: 14px; transition: border-color .2s, box-shadow .2s; }
+.in:focus { outline: none; border-color: color-mix(in srgb, var(--pink) 70%, transparent); box-shadow: 0 0 0 4px rgb(255 61 139 / .16); }
+.chip { border-color: var(--glass-line); background: rgb(var(--fg) / .05); transition: transform .15s var(--ease); }
+.chip:active { transform: scale(.96); }
+.chip.on, .chip[aria-checked=true], .chip[aria-pressed=true] { background: var(--grad); border-color: transparent; color: #fff; }
+.link { color: var(--pink-text); text-decoration: none; font-weight: 650; }
+
+/* ---------- sheets & toasts: glass ---------- */
+.sheet { border-radius: 28px 28px 0 0; border-color: var(--glass-line); background: color-mix(in srgb, var(--panel) 94%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 -20px 60px rgb(0 0 0 / .45); }
+.sheet .grab { background: rgb(var(--fg) / .2); }
+.toast { border: 1px solid var(--glass-line); border-left: 0; border-radius: 18px; background: var(--glass-solid); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 16px 40px -10px rgb(0 0 0 / .55), inset 0 1px 0 var(--glass-top); position: relative; padding-left: 18px; }
+.toast::before { content: ''; position: absolute; left: 7px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--grad); }
+
+/* ---------- Nous: the duo ---------- */
+.view.duo { padding-bottom: calc(30px + var(--safe-b)); }
+.view.duo > *:not(.stage) { margin-left: 14px; margin-right: 14px; }
+.stage.hero { border-radius: 0 0 32px 32px; box-shadow: 0 20px 50px -20px rgb(192 64 224 / .55); }
+.statsbar.kpis { margin-top: -26px; position: relative; z-index: 2; gap: 8px; }
+.statsbar.kpis .kpi { background: var(--glass-solid); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.nowcard { padding: 16px; margin-top: 16px; }
+.nowcard h3 { margin: 0 0 8px; font-size: 18px; }
+.now-item { border-radius: 14px; padding: 12px 10px; }
+.now-item:active { background: rgb(var(--fg) / .06); }
+.now-item .dot { background: var(--grad); box-shadow: 0 0 10px rgb(255 61 139 / .7); }
+.now-empty { margin: 2px 0 0; }
+.bday { display: flex; align-items: center; gap: 12px; padding: 12px; margin: 0 0 6px; border-radius: 14px; background: linear-gradient(90deg, rgb(255 179 71 / .14), rgb(255 61 139 / .10)); }
+.bday .bd-ic { font-size: 24px; line-height: 1; }
+.bday span { display: flex; flex-direction: column; line-height: 1.3; }
+.bday small { color: var(--mute); font-size: 13px; text-transform: none; }
+.bday small::first-letter { text-transform: uppercase; }
+.bday.today { background: var(--grad); color: #fff; }
+.birthask { display: flex; gap: 12px; padding: 16px; margin-top: 14px; }
+.birthask .ba-ic { font-size: 28px; line-height: 1; }
+.birthask .ba-tx { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.birthask small { color: var(--mute); font-size: 13.5px; }
+.birthask .link { align-self: flex-start; min-height: 32px; color: var(--mute); }
+.fold { margin-top: 12px; overflow: hidden; }
+.fold-head { padding: 16px; }
+.fold .chev { transition: transform .25s var(--ease); }
+.fold.open .chev { transform: rotate(180deg); }
+.fold-body { animation: v-in .25s var(--ease) both; }
+.progress-in { padding: 0 14px 16px; }
+.progress-in .panel, .progress-in .tile, .progress-in .ach, .progress-in .rank { background: rgb(var(--fg) / .035); box-shadow: none; }
+.brief-in { margin-top: 4px; }
+
+/* ---------- missions list ---------- */
+.missions-view { padding-top: 18px; }
+.brief { transition: background .15s; }
+.bicon { box-shadow: 0 0 0 3px rgb(var(--fg) / .04); }
+
+/* ---------- map cards ---------- */
+.mcard { border-radius: var(--r-xl); background: var(--glass-solid); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 24px 60px -16px rgb(0 0 0 / .7), inset 0 1px 0 var(--glass-top); }
+.mcard::before { background: var(--grad); width: 56px; }
+
+/* taxi tiles: their own colour only on the letter */
+.taxi-app { background: rgb(var(--fg) / .05); border-color: var(--glass-line); }
+.taxi-app small { color: var(--mute); }
+/* the views run under the floating dock (the map too): content keeps clear of it */
+html[data-shell] .shell { padding-bottom: 0; }
+html[data-shell] .views > .view:not(.mapview) { padding-bottom: calc(112px + var(--safe-b)); }
+html[data-shell] .view.duo, html[data-theme=light][data-shell] .view.duo { background: transparent; }
+html[data-shell] .mapview .fab.add, html[data-shell] .shell .mapview .fab.add { bottom: calc(96px + var(--safe-b)); }
+
+/* ---------- map HUD: a search bar on top, three round controls on the right ---------- */
+html[data-shell] .mapctl { right: 14px; bottom: calc(172px + var(--safe-b)); gap: 10px; }
+html[data-shell] .mapctl .ctl { width: 48px; height: 48px; border-radius: 16px; background: var(--glass-solid); color: var(--ink); border: 1px solid var(--glass-line);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 10px 24px -8px rgb(0 0 0 / .55), inset 0 1px 0 var(--glass-top); transition: transform .15s var(--ease); }
+html[data-shell] .mapctl .ctl:active { transform: scale(.93); }
+html[data-shell] .mapctl .ctl.on { color: #fff; background: var(--grad); border-color: transparent; }
+html[data-shell] .mapctl .ctl.locate.on { background: var(--glass-solid); color: var(--cyan); box-shadow: 0 0 0 2px rgb(63 214 255 / .55), 0 10px 24px -8px rgb(0 0 0 / .55); }
+html[data-shell] .mapctl .ctl.mate-btn { padding: 0; border-radius: 50%; overflow: hidden; }
+.searchpill { position: absolute; z-index: 501; top: 12px; left: 14px; right: 14px; height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 18px;
+  border-radius: 18px; background: var(--glass-solid); border: 1px solid var(--glass-line); color: var(--mute); font-size: 15.5px; font-weight: 550; text-align: left;
+  -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); box-shadow: 0 12px 30px -10px rgb(0 0 0 / .55), inset 0 1px 0 var(--glass-top); }
+.searchpill svg { color: var(--pink-text); flex: none; }
+.searchpill:active { transform: scale(.99); }
+.layers-pop { position: absolute; right: 60px; top: 0; width: 232px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px;
+  border-radius: 20px; background: var(--glass-solid); border: 1px solid var(--glass-line); -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: 0 20px 44px -12px rgb(0 0 0 / .65), inset 0 1px 0 var(--glass-top); transform-origin: 100% 20px; animation: pop-in .22s var(--ease) both; }
+@keyframes pop-in { from { opacity: 0; transform: scale(.92); } }
+html[data-shell] .layers-pop .lp { width: auto; height: auto; min-height: 66px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border-radius: 14px;
+  background: rgb(var(--fg) / .05); border: 1px solid transparent; box-shadow: none; color: var(--ink); font-size: 12px; font-weight: 650; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-shell] .layers-pop .lp b { font-family: var(--cond); font-size: 20px; line-height: 22px; }
+html[data-shell] .layers-pop .lp.on { background: var(--grad); color: #fff; }
+html[data-shell] .layers-pop .lp:active { transform: scale(.95); }
+html[data-shell] .mapview .fab.add { width: 58px; height: 58px; border-radius: 20px; right: 14px; background: var(--grad); box-shadow: var(--glow), 0 0 0 1px rgb(255 255 255 / .12) inset; font-size: 0; }
+html[data-shell] .mapview .fab.add::before, html[data-shell] .mapview .fab.add::after { content: ''; position: absolute; left: 50%; top: 50%; width: 22px; height: 3px; margin: -1.5px 0 0 -11px; border-radius: 3px; background: #fff; }
+html[data-shell] .mapview .fab.add::after { transform: rotate(90deg); }
+html[data-shell] .mapview .fab.add:active { transform: scale(.93); }
+
+/* ---------- settings: grouped cards ---------- */
+.setgroup { padding: 4px 16px 16px; margin: 14px 0 0; }
+.setgroup .sg-t { margin: 14px 0 4px; font-size: 17px; font-weight: 800; letter-spacing: -.015em; font-family: var(--ui); text-transform: none; color: var(--ink); }
+.setgroup .setting { padding: 12px 0; border-top: 1px solid var(--glass-line); }
+.setgroup .sg-t + .setting { border-top: 0; }
+.setgroup .sosset, .setgroup .deliveryset { border-top: 1px solid var(--glass-line); margin-top: 4px; padding-top: 4px; }
+.setgroup .appearance { margin: 0; }
+.setgroup .me-row { margin: 8px 0 0; }
+.setgroup .setsec { margin-top: 14px; }
+.sheet .setgroup:first-of-type { margin-top: 6px; }
+html[data-shell] .ctl.searchpill { width: auto; height: 50px; display: flex; place-items: initial; border-radius: 18px; border-width: 1px; }
+.searchpill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn:disabled { background: rgb(var(--fg) / .07); color: var(--mute); opacity: 1; box-shadow: none; }
+/* the drawer has its own close button: the orb steps aside while it is open */
+html[data-shell] .peoplebtn.on { opacity: 0; pointer-events: none; transform: translateX(-50%) scale(.6); transition: opacity .2s, transform .2s var(--ease); }
+html[data-shell] .pp-body { padding-bottom: calc(40px + var(--safe-b)); }
+html[data-shell] .people { bottom: 0; }
+
+/* ---------- create a mission: 1 Quoi ? 2 Où ? 3 options ---------- */
+.create .cstep { margin-top: 16px; padding: 4px 14px 16px; border-radius: var(--r-lg); background: var(--glass); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-top); }
+.create .cs-t { display: flex; align-items: center; gap: 10px; margin: 12px 0 8px; font-size: 17px; font-weight: 800; letter-spacing: -.015em; list-style: none; cursor: default; }
+.create .cs-t::-webkit-details-marker { display: none; }
+.create .cs-t i { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; font-weight: 800; background: rgb(var(--fg) / .08); color: var(--ink); }
+.create .cstep.done .cs-t i, .create .cstep:focus-within .cs-t i { background: var(--grad); color: #fff; }
+.create .cs-t small { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--mute); }
+.create details.more-opts > summary { cursor: pointer; margin-bottom: 0; padding: 2px 0; }
+.create details.more-opts[open] > summary { margin-bottom: 8px; }
+.create details.more-opts > summary::after { content: ''; width: 9px; height: 9px; border-right: 2px solid var(--mute); border-bottom: 2px solid var(--mute); transform: rotate(45deg); margin: -4px 4px 0 6px; transition: transform .2s; }
+.create details.more-opts[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
+.create .row.send { position: sticky; bottom: 0; padding: 12px 0 4px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--panel) 96%, transparent) 30%); }
+.create .ideas { margin-top: 2px; }
+.opts label input:checked + span { background: var(--grad); border-color: transparent; color: #fff; }
+/* light theme: the white category icons sit on a night disc (they were white on white) */
+html[data-theme=light] .pin-head, html[data-theme=light] .bicon { background: #232a5c; }
+
+/* ---------- first screen: a synthwave sun over the city grid ---------- */
+.gate { position: relative; flex-direction: column; justify-content: flex-start; padding-top: max(18px, env(safe-area-inset-top)); background: linear-gradient(180deg, #120a32 0%, #2b0f4f 38%, #0d1130 70%); isolation: isolate; }
+.horizon { position: relative; flex: none; width: 100%; max-width: 420px; height: 190px; margin: 0 auto -54px; overflow: hidden; z-index: -1; }
+.horizon .sun { position: absolute; left: 50%; top: 18px; width: 190px; height: 190px; margin-left: -95px; border-radius: 50%;
+  background: linear-gradient(180deg, #ffe27a 0%, #ffb347 30%, #ff5c8a 62%, #c040e0 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 52%, transparent 52%, transparent 56%, #000 56%, #000 64%, transparent 64%, transparent 69%, #000 69%, #000 75%, transparent 75%, transparent 81%, #000 81%, #000 86%, transparent 86%);
+  mask-image: linear-gradient(180deg, #000 52%, transparent 52%, transparent 56%, #000 56%, #000 64%, transparent 64%, transparent 69%, #000 69%, #000 75%, transparent 75%, transparent 81%, #000 81%, #000 86%, transparent 86%);
+  filter: drop-shadow(0 0 30px rgb(255 92 138 / .65)); animation: sun-rise 1.2s var(--ease) both; }
+@keyframes sun-rise { from { transform: translateY(40px); opacity: 0; } }
+.horizon .grid { position: absolute; left: -40%; right: -40%; bottom: 0; height: 70px; transform: perspective(160px) rotateX(58deg); transform-origin: 50% 100%;
+  background: repeating-linear-gradient(90deg, rgb(255 61 139 / .7) 0 1.5px, transparent 1.5px 34px), repeating-linear-gradient(0deg, rgb(124 92 255 / .65) 0 1.5px, transparent 1.5px 16px);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 60%); mask-image: linear-gradient(180deg, transparent, #000 60%); }
+.gate .card { position: relative; background: rgb(13 17 48 / .72); border: 1px solid rgb(255 255 255 / .09); border-radius: 26px; padding: 22px 20px;
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 30px 70px -20px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .1); }
+.gate .brand.big { font-size: 46px; letter-spacing: .08em; text-align: center; margin: 0 0 6px; background: linear-gradient(180deg, #fff 20%, #ffb3d0 60%, #ff3d8b); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgb(255 61 139 / .55)); }
+.gate .lead { text-align: center; color: #d9dcf6; font-size: 15px; margin-bottom: 16px; }
+html[data-theme=light] .gate { background: linear-gradient(180deg, #120a32 0%, #2b0f4f 38%, #0d1130 70%); color-scheme: dark; --ink: #f3f5ff; --mute: #b3b9de; --fg: 255 255 255; --bg2: #11152b; color: #f3f5ff; }
+
+/* welcome cards: one glowing orb per idea */
+.welcome { background: radial-gradient(120% 70% at 50% 0%, #3b1670 0%, #120a32 55%, #090c22 100%); }
+.wl-orb { width: 112px; height: 112px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); box-shadow: 0 0 0 10px rgb(255 61 139 / .12), 0 0 0 22px rgb(124 92 255 / .08), 0 20px 50px -10px rgb(255 61 139 / .7); }
+.wl-card h1 { font-family: var(--ui); text-transform: none; font-size: 28px; letter-spacing: -.025em; line-height: 1.15; }
+.wl-card p { color: #d4d8f3; }
+.horizon { height: 176px; margin-bottom: -16px; }
+.horizon .sun { top: 6px; width: 176px; height: 176px; margin-left: -88px; }
+.welcome .row { width: 100%; max-width: 380px; flex-wrap: nowrap; }
+/* the mission / place card stays clear of the search bar and of the + button above the dock */
+html[data-shell] .mapview .mcard { top: 72px; max-height: calc(100% - 260px - var(--safe-b)); }
+/* drawer open: the orb turns into its close button (the same button opens and closes) */
+html[data-shell] .peoplebtn.on { opacity: 1; pointer-events: auto; transform: translateX(-50%); z-index: 1210 !important; background: var(--panel2); box-shadow: 0 0 0 5px var(--bg2), inset 0 1px 0 var(--glass-top); font-size: 0; }
+html[data-shell] .peoplebtn.on::before { content: ''; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px;
+  background: linear-gradient(45deg, transparent 45%, var(--ink) 45%, var(--ink) 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--ink) 45%, var(--ink) 55%, transparent 55%); }
+html[data-shell] .peoplebtn.on > * { display: none !important; }
+html[data-shell] .pp-body { padding-bottom: calc(96px + var(--safe-b)); }
+html[data-shell] .mapctl { z-index: 710; }
+html[data-shell] .askshare { bottom: calc(96px + var(--safe-b)); right: 78px; border-radius: var(--r-lg); background: var(--glass-solid); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); border: 1px solid var(--glass-line); box-shadow: 0 20px 44px -12px rgb(0 0 0 / .6), inset 0 1px 0 var(--glass-top); }

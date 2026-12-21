@@ -85,14 +85,11 @@ async def main():
             await toast(moi, "Humeur de Léa (test) aujourd'hui")
             await tab(moi, "duo")
             await expect(moi.get_by_test_id("their-mood")).to_contain_text("je suis débordée au boulot")
-            await expect(moi.get_by_test_id("mood-partner")).to_contain_text("je suis débordée au boulot")
-            await expect(moi.get_by_test_id("mood-me")).to_contain_text("Pas encore donné")
-            # the "Mood" card brings the question back
-            await moi.locator(".moodcard").get_by_role("button", name="Donner mon mood").click()
+            # my own mood: asked from my portrait (« Mon humeur ? »), then shown there
+            await moi.locator(".fighter.mine .f-mood").click()
             await moi.locator(".moodbar").get_by_role("radio", name=re.compile("En forme")).click()
             await moi.locator(".moodbar").get_by_role("button", name="Juste partager mon humeur").click()
-            await expect(moi.get_by_test_id("mood-me")).to_contain_text("En forme")
-            await expect(moi.locator(".moodcard")).to_contain_text("Changer mon mood")
+            await expect(moi.get_by_test_id("my-mood")).to_contain_text("En forme")
             await moi.locator(".view.duo").screenshot(path=str(SHOTS / "f0-duo-humeur.png"))
 
             step("Mission dictée à la voix, répétée chaque semaine, réussie dès l'arrivée")
@@ -100,6 +97,7 @@ async def main():
             await moi.click(".fab.add")
             await moi.get_by_role("button", name="Dicter la mission").click()
             await expect(moi.locator("#mt")).to_have_value("Rapporter du pain frais pour ce soir")
+            await moi.locator(".more-opts > summary").click()
             await moi.locator(".opts label", has_text="Chaque semaine").click()
             await expect(moi.locator(".sheet.on")).to_contain_text("la suivante se créera toute seule")
             await moi.locator("label.check").click()
@@ -177,7 +175,7 @@ async def main():
             await d.get_by_role("button", name="J'accepte ✓").click()
             await expect(lea.locator(".pass.on")).to_contain_text("Rendez-vous accepté")
             await toast(moi, "a accepté")
-            await tab(moi, "Brief")
+            await tab(moi, "Nous")
             await expect(moi.get_by_test_id("date")).to_contain_text("C'est noté pour vous deux")
             await moi.get_by_test_id("date").get_by_role("button", name="Itinéraire").click()
             assert len(await moi.get_by_test_id("date").locator(".navapps a").all()) == 3
@@ -194,7 +192,7 @@ async def main():
             await expect(lea.locator("#mt")).to_have_count(0)  # no form to fill
             await toast(lea, "Défi relevé")
             await toast(moi, "relève le défi du jour")
-            await tab(lea, "Brief")
+            await tab(lea, "Nous")
             await expect(ch).to_contain_text("à toi de jouer")
             mid = next(m["id"] for m in api("GET", "/api/state", None, ltok)[1]["missions"] if m.get("challengeDay") and m["toUser"] == lea_id)
             assert api("POST", f"/api/missions/{mid}/done", {}, ltok)[0] == 200
@@ -208,7 +206,8 @@ async def main():
             assert any(m["title"].lower() == title.lower() and m["toUser"] != lea_id for m in api("GET", "/api/state", None, mtok)[1]["missions"])
 
             step("Saison du mois et nouveaux trophées")
-            await tab(lea, "Progr")
+            await tab(lea, "Nous")
+            await lea.get_by_role("button", name=re.compile("Progrès et succès")).click()
             await expect(lea.get_by_test_id("season")).to_contain_text("2")  # the mission + the daily challenge
             await expect(lea.locator(".season")).to_contain_text("Saison de")
             names = await lea.locator(".ach b").all_inner_texts()

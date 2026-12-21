@@ -39,10 +39,13 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
     } catch { setErr('Recherche indisponible pour le moment.'); } finally { setSearching(false); }
   }
 
+  const extras = !!(draft.recur || draft.autoDone || (draft.dueKey && draft.dueKey !== 'none') || draft.budget);
   return (
-    <form onSubmit={e => { e.preventDefault(); if (ready) onSubmit(); }}>
-      <p className="muted">Pour <b style={{ color: COLORS[partner.slot] }}>{partner.name}</b></p>
+    <form className="create" onSubmit={e => { e.preventDefault(); if (ready) onSubmit(); }}>
+      <p className="muted">Pour <b style={{ color: COLORS[partner.slot] }}>{partner.name}</b> · <span className="cash">+1 point</span> si elle est réussie</p>
 
+      <section className="cstep" aria-label="Quoi ?">
+        <h3 className="cs-t"><i aria-hidden="true">1</i>Quoi ?</h3>
       <div className="ideas" aria-label="Idées de missions">
         {IDEAS.map(([t, c]) => (
           <button type="button" key={t} className="idea" onClick={() => setDraft(d => ({ ...d, title: t, category: c }))}>
@@ -71,6 +74,38 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
         </div>
       </fieldset>
 
+      </section>
+
+      <section className={`cstep${draft.pos ? ' done' : ''}`} aria-label="Où ?">
+        <h3 className="cs-t"><i aria-hidden="true">2</i>Où ?</h3>
+      <div className={`place${draft.pos ? ' set' : ''}`}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>
+        <span>{draft.pos ? (draft.address || 'Point choisi sur la carte') : 'Choisis où se passe la mission'}</span>
+      </div>
+      <div className="row tight">
+        <button type="button" className="btn ghost" onClick={onPickMap}>Toucher la carte</button>
+        <button type="button" className="btn ghost" disabled={!geo.pos} onClick={() => onPlace(geo.pos)}>Ma position</button>
+      </div>
+      <div className="inline" style={{ marginTop: 10 }}>
+        <input className="in" type="search" placeholder="Ou cherche une adresse, un lieu…" value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') search(e); }} aria-label="Chercher une adresse" />
+        <button type="button" className="btn ghost" onClick={search} disabled={searching || q.trim().length < 3}>{searching ? '…' : 'Chercher'}</button>
+      </div>
+      {err && <p className="muted">{err}</p>}
+      {results?.length > 0 && (
+        <div className="results">
+          {results.map((r, i) => (
+            <button type="button" key={i} className="result" onClick={() => { onPlace({ lat: r.lat, lng: r.lng }, r.label); setResults(null); setQ(''); }}>
+              <b>{r.label}</b><small>{r.detail}</small>
+            </button>
+          ))}
+        </div>
+      )}
+
+      </section>
+
+      <details className="cstep more-opts" open={extras || undefined}>
+        <summary className="cs-t"><i aria-hidden="true">3</i>Plus d'options<small>échéance, répétition, budget</small></summary>
       <fieldset className="fs">
         <legend className="f">Répéter</legend>
         <div className="opts">
@@ -85,8 +120,6 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
         <input type="checkbox" checked={!!draft.autoDone} onChange={e => set('autoDone', e.target.checked)} />
         <span><b>Réussie dès l'arrivée sur place</b><small>La mission se valide toute seule quand {partner.name} arrive à l'adresse (position activée).</small></span>
       </label>
-
-      <p className="muted small">Mission réussie : <b className="cash">+1 point</b> pour {partner.name}.</p>
 
       <fieldset className="fs">
         <legend className="f">Échéance</legend>
@@ -114,32 +147,9 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
       {!budgetOk ? <p className="err">Montant invalide (ex. 45,90 — 10 000 € max).</p>
         : <p className="muted small">{parseEuros(draft.budget) ? `${eur(parseEuros(draft.budget))} iront dans la cagnotte de ${partner.name} pour payer l'achat.` : 'Pour un achat : la somme va dans sa cagnotte dès l\'envoi.'}</p>}
 
-      <label className="f">Lieu</label>
-      <div className={`place${draft.pos ? ' set' : ''}`}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>
-        <span>{draft.pos ? (draft.address || 'Point choisi sur la carte') : 'Choisis où se passe la mission'}</span>
-      </div>
-      <div className="row tight">
-        <button type="button" className="btn ghost" onClick={onPickMap}>Toucher la carte</button>
-        <button type="button" className="btn ghost" disabled={!geo.pos} onClick={() => onPlace(geo.pos)}>Ma position</button>
-      </div>
-      <div className="inline" style={{ marginTop: 10 }}>
-        <input className="in" type="search" placeholder="Ou cherche une adresse, un lieu…" value={q} onChange={e => setQ(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') search(e); }} aria-label="Chercher une adresse" />
-        <button type="button" className="btn ghost" onClick={search} disabled={searching || q.trim().length < 3}>{searching ? '…' : 'Chercher'}</button>
-      </div>
-      {err && <p className="muted">{err}</p>}
-      {results?.length > 0 && (
-        <div className="results">
-          {results.map((r, i) => (
-            <button type="button" key={i} className="result" onClick={() => { onPlace({ lat: r.lat, lng: r.lng }, r.label); setResults(null); setQ(''); }}>
-              <b>{r.label}</b><small>{r.detail}</small>
-            </button>
-          ))}
-        </div>
-      )}
+      </details>
 
-      <div className="row"><button className="btn" type="submit" disabled={!ready || busy}>Envoyer la mission à {partner.name}</button></div>
+      <div className="row send"><button className="btn" type="submit" disabled={!ready || busy}>Envoyer la mission à {partner.name}</button></div>
       {!draft.pos && <p className="muted center">Il manque le lieu de la mission.</p>}
     </form>
   );

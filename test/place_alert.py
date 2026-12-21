@@ -52,13 +52,14 @@ async def main():
             await moi.goto(f"{URL}/demo?key=k"); await lea.goto(f"{URL}/demo?key=k&as=lea")
             await expect(moi.locator(".tabs")).to_be_visible(); await expect(lea.locator(".tabs")).to_be_visible()
 
-            step("Réglages : Moi choisit la version mec, le réglage d'alerte est actif par défaut")
+            step("Réglages : le réglage d'alerte est actif par défaut (le « ton des alertes » n'est plus proposé)")
             await moi.locator(".gear:not(.chatbtn)").click()
             sheet = moi.locator(".sheet.on")
-            await expect(sheet.get_by_text("Le ton des alertes que tu reçois")).to_be_visible()
-            await sheet.get_by_text("Version mec 😎").click()
-            await expect(sheet.get_by_role("radio", name="Version mec 😎")).to_be_checked()
+            await expect(sheet.get_by_text("Le ton des alertes que tu reçois")).to_have_count(0)
             await expect(sheet.get_by_test_id("place-alerts")).to_have_text("Désactiver")
+            # an account that had chosen a tone keeps it (set here through the API)
+            tok = await moi.evaluate("localStorage.dm_token")
+            urllib.request.urlopen(urllib.request.Request(URL + "/api/me", method="PATCH", data=json.dumps({"gender": "m"}).encode(), headers={"content-type": "application/json", "authorization": f"Bearer {tok}"}))
             await moi.screenshot(path=str(SHOTS / "pa1-reglages.png"))
             await moi.keyboard.press("Escape")
 

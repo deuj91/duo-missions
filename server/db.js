@@ -471,6 +471,8 @@ CREATE INDEX IF NOT EXISTS zones_user ON zones(user_id);
 -- V22: the daily challenge, taken up by oneself (validated by the partner) or sent in one tap
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
+-- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
+ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
 -- location on for everyone (once): partners always see each other while the app is open
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'loc_on_v1') THEN

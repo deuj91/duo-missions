@@ -3,7 +3,7 @@ import { api, store } from './lib.js';
 
 export default function Auth({ onToken }) {
   const [mode, setMode] = useState('register');
-  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [f, setF] = useState({ name: '', birthDate: '', email: '', password: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = k => e => setF({ ...f, [k]: e.target.value });
@@ -55,10 +55,11 @@ export default function Auth({ onToken }) {
 
   return (
     <main className="gate">
+      <div className="horizon" aria-hidden="true"><span className="sun" /><span className="grid" /></div>
       <form className="card" onSubmit={submit}>
         <div className="brand big">LOOVE</div>
         {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Loove</p>}
-        <p className="lead">Donnez-vous des missions du quotidien sur la vraie carte de votre ville. Chaque mission validée rapporte des points à échanger contre des récompenses.</p>
+        <p className="lead">Le jeu de votre couple, sur la vraie carte de votre ville. Des missions, des trajets suivis en direct, des points à gagner ensemble.</p>
         <div className="seg wide" role="tablist">
           <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setErr(''); }}>Créer un compte</button>
           <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { setMode('login'); setErr(''); }}>Se connecter</button>
@@ -66,6 +67,9 @@ export default function Auth({ onToken }) {
         {mode === 'register' && (<>
           <label className="f" htmlFor="name">Prénom</label>
           <input className="in" id="name" autoComplete="given-name" maxLength={24} required value={f.name} onChange={set('name')} />
+          <label className="f" htmlFor="birth">Date de naissance</label>
+          <input className="in" id="birth" type="date" autoComplete="bday" required min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={f.birthDate} onChange={set('birthDate')} aria-describedby="birth-help" />
+          <small className="muted" id="birth-help">Tes proches sont prévenus avant ton anniversaire. Ils ne voient que le jour et le mois.</small>
         </>)}
         <label className="f" htmlFor="email">Email</label>
         <input className="in" id="email" type="email" autoComplete="email" inputMode="email" required value={f.email} onChange={set('email')} />

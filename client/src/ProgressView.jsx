@@ -17,7 +17,7 @@ function RankCard({ user, earned, onReplay }) {
   );
 }
 
-export default function ProgressView({ state, now, onReplay }) {
+export default function ProgressView({ state, now, onReplay, embedded = false }) {
   const { me, partner, missions, purchases, balances } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const s = statsFor(me.id, missions, purchases, now, { dates: state.dates || [], otherId: partner.id });
@@ -41,8 +41,8 @@ export default function ProgressView({ state, now, onReplay }) {
   const lead = week[me.id] === week[partner.id] ? (week[me.id] ? 'Égalité pour l\'instant' : 'La semaine commence : à vous de jouer !')
     : `${week[me.id] > week[partner.id] ? 'Tu mènes' : `${partner.name} mène`} · récap dimanche soir`;
   return (
-    <div className="view progress-view" tabIndex={0} aria-label="Progression">
-      <h2 className="title">Progression</h2>
+    <div className={embedded ? 'progress-in' : 'view progress-view'} tabIndex={embedded ? undefined : 0} aria-label="Progression">
+      {!embedded && <h2 className="title">Progression</h2>}
       <section className="panel weekly" aria-label="Score de la semaine">
         <div className="panel-head"><h3>Cette semaine</h3><small className="muted">missions faites pour l'autre</small></div>
         {[me, partner].map(u => (

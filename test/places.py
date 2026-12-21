@@ -67,6 +67,7 @@ async def main():
             assert "Bar Le Néon" in kinds and "Zara Ledra" in kinds, kinds
             await p.screenshot(path=str(SHOTS / "places-jour.png"))
             # the side button hides every place icon, and shows them again
+            if not await p.locator(".layers-pop").count(): await p.locator(".ctl.layers").click()
             await p.get_by_role("button", name=re.compile("Masquer les lieux")).click()
             await expect(mapel).to_have_attribute("data-places", "0", timeout=10000)
             await expect(p.get_by_role("button", name="Afficher les lieux")).to_have_attribute("aria-pressed", "true")
@@ -184,9 +185,12 @@ async def main():
             print("« Mission ici » : titre, catégorie et lieu préremplis, mission envoyée")
 
             # night: the neon glow under the big roads
-            await p.locator(".gear:not(.chatbtn)").click()
-            await p.locator(".sheet.on .opts label").filter(has_text=re.compile(r"^Nuit$")).click()
-            await p.locator(".sheet.on .x").click()
+            # (the style is chosen in the map's « Calques » menu: auto → jour → nuit)
+            if not await p.locator(".layers-pop").count(): await p.locator(".ctl.layers").click()
+            for _ in range(3):
+                if await mapel.get_attribute("data-style") == "night" and "nuit" in (await p.locator(".mapctl [aria-label^='Style de carte']").get_attribute("aria-label")): break
+                await p.locator(".mapctl [aria-label^='Style de carte']").click(); await p.wait_for_timeout(300)
+            await p.locator(".ctl.layers").click()
             await p.evaluate("document.querySelector('.mapview .map')._map.jumpTo({center:[33.3655,35.1730], zoom:15})")
             await expect(mapel).to_have_attribute("data-style", "night")
             glow = await p.evaluate("document.querySelector('.mapview .map')._map.getStyle().layers.filter(l => l.id.endsWith('-glow')).map(l => document.querySelector('.mapview .map')._map.getPaintProperty(l.id, 'line-opacity'))")
@@ -195,6 +199,7 @@ async def main():
             await p.screenshot(path=str(SHOTS / "places-nuit.png"))
 
             # 2D / 3D switch
+            if not await p.locator(".layers-pop").count(): await p.locator(".ctl.layers").click()
             await p.locator(".ctl.v3d").click()
             await expect(mapel).to_have_attribute("data-view", "2d")
             await until(p, "document.querySelector('.mapview .map')._map.getPitch() < 1")
@@ -213,16 +218,15 @@ async def main():
             print("vue 3D (bâtiments, caméra inclinée) ↔ 2D, trajet animé")
 
             # can be hidden
-            await p.locator(".gear:not(.chatbtn)").click()
-            await p.locator(".setting", has_text="Bonnes adresses").get_by_role("button", name="Masquer").click()
-            await p.locator(".sheet.on .x").click()
+            if not await p.locator(".layers-pop").count(): await p.locator(".ctl.layers").click()
+            await p.get_by_role("button", name=re.compile("Masquer les lieux")).click()
             await expect(mapel).to_have_attribute("data-places", "0", timeout=8000)
             await p.reload()
             await p.locator(".tabs [role=tab]", has_text="Carte").click()
             await expect(p.locator(".mapview .map[data-ready='1']")).to_be_attached(timeout=20000)
             await p.wait_for_timeout(1500)
             assert await p.locator(".mapview .map").get_attribute("data-places") in ("0", None)
-            print("masquées dans les réglages : plus aucune icône, même après rechargement")
+            print("masquées depuis Calques : plus aucune icône, même après rechargement")
             await br.close()
     finally:
         srv.terminate()

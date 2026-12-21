@@ -43,7 +43,7 @@ async def run(srv,dev,a,b,errs):
         await p.goto('http://localhost:3998'); await expect(p.locator('.tabs')).to_be_visible()
         await expect(p.locator('.locwarn')).to_contain_text('Localisation désactivée',timeout=8000); await expect(p.locator('.geoerr')).to_have_count(0)
         await expect(p.locator('.ctl.locate')).to_be_disabled()
-        for name in ['Brief','Progr','Carte']:
+        for name in ['Missions','Nous','Carte']:
             await p.locator('.tabs [role=tab]',has_text=name).click()
             w=await p.evaluate('document.documentElement.scrollWidth')
             assert w<=320, f'{name}: la page déborde ({w}px)'
@@ -79,7 +79,7 @@ async def run(srv,dev,a,b,errs):
         await q.goto('http://localhost:5199'); await expect(q.locator('.tabs')).to_be_visible(timeout=20000)
         await q.locator('.tabs [role=tab]',has_text='Carte').click()
         await expect(q.locator('.pin-wrap .pin:not(.draft)')).to_have_count(1)
-        for name in ['Brief','Progr','Carte']: await q.locator('.tabs [role=tab]',has_text=name).click()
+        for name in ['Missions','Nous','Carte']: await q.locator('.tabs [role=tab]',has_text=name).click()
         await q.locator('.tabs .duo-tab').click()
         print('mode dev : cartes =',await q.evaluate("document.querySelectorAll('.maplibregl-map').length"))
         await br.close()
