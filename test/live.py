@@ -108,7 +108,8 @@ async def main():
             await toast(lea, "bien arrivé", "au resto")
 
             step("Liste partagée du couple : Léa ajoute, Moi coche, en direct")
-            if await menu.get_by_role("button", name="Fermer le menu").is_visible(): await menu.get_by_role("button", name="Fermer le menu").click()
+            try: await menu.get_by_role("button", name="Fermer le menu").click(timeout=3000)
+            except Exception: pass  # the menu may have closed by itself after sending
             await moi.locator(".duo-tab").click(); await lea.locator(".duo-tab").click()
             for p in (moi, lea): await p.get_by_role("button", name=re.compile("Liste de courses")).click()
             await lea.get_by_label("Ajouter à la liste du couple").fill("Lait")

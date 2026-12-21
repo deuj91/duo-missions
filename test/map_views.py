@@ -55,7 +55,10 @@ async def run(port, key):
             await p.get_by_role("button", name=re.compile("Vue de la rue")).click()
             await expect(p.locator(".pickbar")).to_contain_text("voir la rue")
             box = await m.bounding_box()
-            await p.mouse.click(box["x"] + 120, box["y"] + 420)
+            # an empty spot of the map (no pin, no place icon under the finger)
+            spot = await p.evaluate("""(() => { for (const y of [420, 480, 540, 360, 600, 300]) for (const x of [120, 80, 180, 240]) {
+                const e = document.elementFromPoint(x, y); if (e && e.tagName === 'CANVAS' || (e && e.classList.contains('leaflet-tile'))) return [x, y]; } return [120, 420]; })()""")
+            await p.mouse.click(spot[0], spot[1])
             sv = p.get_by_test_id("streetview")
             await expect(sv).to_be_visible()
             if key:

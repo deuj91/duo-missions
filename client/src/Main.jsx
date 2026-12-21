@@ -11,6 +11,7 @@ class MapBoundary extends Component {
   componentDidCatch(error) { this.props.onError(error); }
   render() { return this.state.failed ? null : this.props.children; }
 }
+import { useDuo, DuoPicker } from './DuoPick.jsx';
 import LevelUp from './LevelUp.jsx';
 import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
@@ -399,6 +400,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const tabs = [['map', 'Carte'], ['missions', 'Missions'], ['duo', 'Nous']];
   const tabsRef = useRef(null);
   const [layers, setLayers] = useState(false);
+  // my duo of the moment (my couple by default, or a friend), chosen from the title
+  const { duo, people: duoPeople, choose: chooseDuo, isCouple } = useDuo(state);
+  const [, bumpDuo] = useState(0);
+  const duoConv = duo && !isCouple ? (state.circle?.convs || []).find(v => v.kind === 'dm' && v.with?.includes(duo.id)) : null;
   useEffect(() => { if (tab !== 'map' || sel || place) setLayers(false); }, [tab, sel, place]);
   const viewsRef = useRef(null);
   useSwipeTabs(viewsRef, { order: tabs.map(t => t[0]), tab, setTab: k => { setPicking(false); setTab(k); }, enabled: !sheet && !picking && !photo });
@@ -415,12 +420,13 @@ export default function Main({ state: raw, reload, logout, fb }) {
             </button>
           ))}
         </nav>
-        <button className="duo-title" onClick={() => { setPicking(false); setTab('duo'); }} aria-label={`${me.name} & ${partner.name} : voir votre duo`}>
-          <span className="dt-faces" aria-hidden="true"><Avatar user={me} size={26} /><Avatar user={partner} size={26} /></span>
-          <span className="dt-name">{me.name} & {partner.name}</span>
+        <button className="duo-title" onClick={() => setSheet('duo')} aria-haspopup="dialog" aria-label={`Mon duo du moment : ${me.name} & ${(duo || partner).name}. Changer de duo`}>
+          <span className="dt-faces" aria-hidden="true" key={(duo || partner).id}><Avatar user={me} size={28} /><Avatar user={duo || partner} size={28} /></span>
+          <span className="dt-name">{me.name} & {(duo || partner).name}</span>
+          <svg className="dt-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </button>
         {partner && (
-          <button className="chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-chat'))}>
+          <button className="chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-chat', duoConv ? { detail: { conv: duoConv.id } } : undefined))}>
             <svg className="nav-ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z" /></svg>
             <span className="nav-l">Messages</span>
             {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
@@ -601,7 +607,9 @@ export default function Main({ state: raw, reload, logout, fb }) {
               </div>
             </div>
           )}
-          <button className="fab add" aria-label="Nouvelle mission" onClick={startCreate}>+</button>
+          {isCouple
+            ? <button className="fab add" aria-label="Nouvelle mission" onClick={startCreate}>+</button>
+            : <button className="fab add" aria-label={`Proposer une activité à ${duo.name}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'activity', target: { kind: 'user', id: duo.id, name: duo.name } } }))}>+</button>}
         </section>
 
         {tab === 'duo' && (
@@ -664,6 +672,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
           }, () => toast('Dépense enregistrée', eur(amount)))} />
       </Sheet>
 
+      <Sheet open={sheet === 'duo'} onClose={closeSheet} title="Mon duo du moment">
+        <DuoPicker people={duoPeople} duo={duo} onChoose={id => { chooseDuo(id); bumpDuo(n => n + 1); setSheet(null); const p = duoPeople.find(x => x.id === id); if (p) toast(`Duo : ${me.name} & ${p.name}`, p.relation === 'couple' ? 'Ton couple' : 'Messages, « Je rentre » et activités choisis d\'avance'); }}
+          onInvite={() => { setSheet(null); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); }} />
+      </Sheet>
       <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
         <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
           accent={state.couple.accent} onAccent={a => { setAccent(a); act(() => api('PUT', '/couple/accent', { accent: a }), () => {}); }}

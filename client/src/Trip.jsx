@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { currentDuoId } from './DuoPick.jsx';
 import { TaxiRow } from './Taxi.jsx';
 import { api, fmtKm } from './lib.js';
 import { isNative, backgroundLocation } from './native.js';
@@ -33,7 +34,7 @@ function Who({ c, people, setPeople, circles, setCircles }) {
 }
 
 export function TripForm({ c, busyAct, onDone, toast }) {
-  const [people, setPeople] = useState(c.partner ? [c.partner.id] : []);
+  const [people, setPeople] = useState(() => { const d = currentDuoId(); return d && (c.byId?.[d] || c.partner?.id === d) ? [d] : c.partner ? [c.partner.id] : []; });
   const [circles, setCircles] = useState([]);
   const [mode, setMode] = useState('car');
   const [dest, setDest] = useState('home'); // "je rentre": home first, even before it is set (it is chosen right there)
@@ -97,7 +98,7 @@ export function TripForm({ c, busyAct, onDone, toast }) {
 }
 
 export function ArrivedForm({ c, busyAct, onDone }) {
-  const [people, setPeople] = useState(c.partner ? [c.partner.id] : []);
+  const [people, setPeople] = useState(() => { const d = currentDuoId(); return d && (c.byId?.[d] || c.partner?.id === d) ? [d] : c.partner ? [c.partner.id] : []; });
   const [circles, setCircles] = useState([]);
   const [where, setWhere] = useState('');
   const [err, setErr] = useState('');
