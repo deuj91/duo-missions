@@ -43,6 +43,29 @@ async def main():
             ok = ok and shown < 2.5
             await ctx.unroute(re.compile(r"/api/state"))
 
+            # 1c) a request lost on the network (weak 5G, server waking): it never answers. The app must not stay
+            #     stuck on it: coming back online / to front asks again at once, and otherwise it is cut after 25 s
+            lost = []
+            async def black_hole(route):
+                lost.append(1)
+                if len(lost) == 1: return  # never answered, like a request lost on the way
+                await route.continue_()
+            await ctx.route(re.compile(r"/api/state"), black_hole)
+            await p.reload()
+            await expect(p.locator(".waking")).to_be_visible(timeout=5000)
+            await p.wait_for_timeout(4500)
+            await p.evaluate("window.dispatchEvent(new Event('online'))")
+            await expect(p.locator(".waking")).to_have_count(0, timeout=8000)
+            print(f"requête perdue sur le réseau : nouvel essai dès le retour du réseau, données reçues ({len(lost)} requêtes)")
+            await ctx.unroute(re.compile(r"/api/state"))
+            lost.clear()
+            await ctx.route(re.compile(r"/api/state"), black_hole)
+            t0 = time.time(); await p.reload()
+            await expect(p.locator(".waking")).to_be_visible(timeout=5000)
+            await expect(p.locator(".waking")).to_have_count(0, timeout=45000)
+            print(f"requête perdue, sans rien toucher : coupée puis relancée seule, données reçues en {time.time() - t0:.0f} s")
+            await ctx.unroute(re.compile(r"/api/state"))
+
             # 1b) the host answers with its own "application loading" page (Render free tier waking up)
             WAKE = "<!doctype html><title>Render</title><h1>APPLICATION LOADING</h1>"
             hits = []

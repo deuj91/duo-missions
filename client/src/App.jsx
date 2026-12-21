@@ -34,6 +34,7 @@ export default function App() {
   const fb = useFeedback();
   const { toast, banner } = fb;
   const inflight = useRef(null);
+  const inflightCtl = useRef(null), inflightAt = useRef(0);
   const liveLoc = useRef(null);
   const again = useRef(false);
 
@@ -91,15 +92,21 @@ export default function App() {
   }, [logout]);
 
   /* load the whole state; coalesce bursts of sync events into one extra request */
-  const reload = useCallback(async () => {
-    if (inflight.current) { again.current = true; return inflight.current; }
-    inflight.current = (async () => {
+  // force: a tap on « Réessayer » (or the app coming back to front) drops a request that is still waiting
+  // and starts a new one, so a request lost on the network can never block the app.
+  const reload = useCallback(async (force) => {
+    if (inflight.current && !(force === true && Date.now() - inflightAt.current > 4000)) { again.current = true; return inflight.current; }
+    inflightCtl.current?.abort();
+    const ctl = new AbortController();
+    inflightCtl.current = ctl; inflightAt.current = Date.now();
+    const mine = (async () => {
       try {
         do {
           again.current = false;
-          let s = await api('GET', '/state');
+          let s = await api('GET', '/state', null, { signal: ctl.signal });
           // a cut-off answer must never replace the state: ask again, twice at most
-          for (let k = 0; k < 2 && !s?.me?.id; k++) { await new Promise(r => setTimeout(r, 800)); s = await api('GET', '/state'); }
+          for (let k = 0; k < 2 && !s?.me?.id; k++) { await new Promise(r => setTimeout(r, 800)); s = await api('GET', '/state', null, { signal: ctl.signal }); }
+          if (ctl.signal.aborted) return;
           if (!s?.me?.id) throw new Error('Réponse incomplète du serveur, réessaie dans un instant');
           // a live position received while this request was in flight must not be replaced by an older one
           const live = liveLoc.current;
@@ -114,10 +121,12 @@ export default function App() {
           try { const j = JSON.stringify(s); if (j.length < 1_500_000) store.set('dm_state', j); } catch { /* storage full */ }
         } while (again.current);
       } catch (e) {
+        if (ctl.signal.aborted) return; // replaced by a newer request
         if (e.status !== 401) setError(e.message);
-      } finally { inflight.current = null; }
+      } finally { if (inflight.current === mine) inflight.current = null; }
     })();
-    return inflight.current;
+    inflight.current = mine;
+    return mine;
   }, []);
 
   useEffect(() => { if (token) reload(); }, [token, reload]);
@@ -127,7 +136,7 @@ export default function App() {
     if (!token || fresh) { setWaking(false); setStuck(false); return undefined; }
     const t = setTimeout(() => setWaking(true), 1500);
     // still nothing: ask again every 10 s, and after 45 s say so plainly (never an endless spinner)
-    const again = setInterval(() => reload(), 10_000);
+    const again = setInterval(() => reload(Date.now() - inflightAt.current > 20_000 ? true : undefined), 10_000);
     const late = setTimeout(() => setStuck(true), 45_000);
     return () => { clearTimeout(t); clearInterval(again); clearTimeout(late); };
   }, [token, fresh, reload]);
@@ -247,14 +256,15 @@ export default function App() {
       const active = document.visibilityState === 'visible';
       // tell the partner at once that the app went to the background or came back
       fetch('/api/presence', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ c: CONN, active }) }).catch(() => {});
-      if (active) reload();
+      if (active) reload(true);
     };
+    const online = () => reload(true);
     document.addEventListener('visibilitychange', vis);
-    window.addEventListener('online', reload);
+    window.addEventListener('online', online);
     return () => {
       closed = true; es?.close(); clearTimeout(retry);
       document.removeEventListener('visibilitychange', vis);
-      window.removeEventListener('online', reload);
+      window.removeEventListener('online', online);
     };
   }, [token, room, reload, toast]);
 
@@ -423,8 +433,8 @@ export default function App() {
       <main className="gate"><div className="card center">
         <div className="brand big">LOOVE</div>
         {error
-          ? <><p className="err">{error}</p><div className="row"><button className="btn" onClick={reload}>Réessayer</button><button className="btn ghost" onClick={logout}>Se déconnecter</button></div></>
-          : stuck ? <><p className="muted">{stuckHelp}</p><div className="row"><button className="btn" onClick={reload}>Réessayer</button></div></>
+          ? <><p className="err">{error}</p><div className="row"><button className="btn" onClick={() => reload(true)}>Réessayer</button><button className="btn ghost" onClick={logout}>Se déconnecter</button></div></>
+          : stuck ? <><p className="muted">{stuckHelp}</p><div className="row"><button className="btn" onClick={() => reload(true)}>Réessayer</button></div></>
             : <p className="muted"><span className="dotpulse" /> {waking ? 'Réveil du serveur… (jusqu\'à une minute après une longue pause)' : 'Chargement…'}</p>}
       </div></main>
     );
@@ -444,7 +454,7 @@ export default function App() {
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && <SosAlert state={state} />}
       {state && waking && !fresh && (stuck || error
-        ? <div className="waking stuck" role="alert"><span>{error && !stuck ? error : stuckHelp}</span><button className="btn sm" onClick={reload}>Réessayer</button></div>
+        ? <div className="waking stuck" role="alert"><span>{error && !stuck ? error : stuckHelp}</span><button className="btn sm" onClick={() => reload(true)}>Réessayer</button></div>
         : <div className="waking" role="status"><span className="dotpulse" /> Réveil du serveur… tes dernières données s'affichent en attendant</div>)}
       {fb.view}
     </>

@@ -14,22 +14,35 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export async function api(method, url, body) {
+// a request lost on a weak network (or during a server wake-up) must never hang forever:
+// past the limit it is cut and fails, so the app can ask again. `signal` lets a caller cut it sooner.
+export const API_TIMEOUT = { GET: 25_000, other: 90_000 };
+export async function api(method, url, body, { signal, timeout } = {}) {
   const token = getToken();
-  let res;
+  const ctl = new AbortController();
+  const limit = timeout || (method === 'GET' ? API_TIMEOUT.GET : API_TIMEOUT.other);
+  const timer = setTimeout(() => ctl.abort(), limit);
+  const onAbort = () => ctl.abort();
+  signal?.addEventListener('abort', onAbort);
+  let res, data;
   try {
     res = await fetch(`/api${url}`, {
       method,
+      cache: 'no-store',
+      signal: ctl.signal,
       headers: {
         ...(body ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
     });
+    data = await res.json().catch(() => ({}));
   } catch {
-    throw new ApiError(0, 'Pas de connexion internet');
+    throw new ApiError(0, ctl.signal.aborted && !signal?.aborted ? 'Le serveur met trop de temps à répondre, nouvel essai…' : 'Pas de connexion internet');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && token) {
       setToken(null);
