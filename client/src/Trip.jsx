@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { TaxiRow } from './Taxi.jsx';
 import { api, fmtKm } from './lib.js';
 import { isNative, backgroundLocation } from './native.js';
 import PlacePick from './PlacePick.jsx';
@@ -6,7 +7,7 @@ import { readBattery, batteryLabel } from './battery.js';
 
 /* "Je rentre": a trip shared with chosen people, with a live arrival time; "bien arrivé·e" in one tap */
 
-const MODES = [['walk', '🚶', 'À pied'], ['bike', '🚲', 'Vélo'], ['car', '🚗', 'Voiture'], ['transit', '🚌', 'Bus']];
+const MODES = [['walk', '🚶', 'À pied'], ['bike', '🚲', 'Vélo'], ['car', '🚗', 'Voiture'], ['transit', '🚌', 'Bus'], ['taxi', '🚕', 'Taxi']];
 const hhmm = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const mins = iso => Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60000));
 
@@ -31,7 +32,7 @@ function Who({ c, people, setPeople, circles, setCircles }) {
   );
 }
 
-export function TripForm({ c, busyAct, onDone }) {
+export function TripForm({ c, busyAct, onDone, toast }) {
   const [people, setPeople] = useState(c.partner ? [c.partner.id] : []);
   const [circles, setCircles] = useState([]);
   const [mode, setMode] = useState('car');
@@ -74,6 +75,9 @@ export function TripForm({ c, busyAct, onDone }) {
       <div className="opicks" role="radiogroup" aria-label="Moyen de transport">
         {MODES.map(([k, e, l]) => <button type="button" key={k} role="radio" aria-checked={mode === k} className={`chip${mode === k ? ' on' : ''}`} onClick={() => setMode(k)}>{e} {l}</button>)}
       </div>
+      {mode === 'taxi' && (dest === 'home' ? (c.home && !homeEdit) : place) && (
+        <TaxiRow place={dest === 'home' ? { lat: c.home.lat, lng: c.home.lng, name: 'Maison', address: c.home.address } : place} toast={toast} label="Commander le taxi" />
+      )}
       <Who c={c} people={people} setPeople={setPeople} circles={circles} setCircles={setCircles} />
       {err && <p className="err small" role="alert">{err}</p>}
       <div className="row">

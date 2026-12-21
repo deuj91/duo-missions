@@ -465,7 +465,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- "je rentre": a trip shared with chosen people, live arrival time, "bien arrivé·e" ---------- */
-  const SPEED = { walk: 1.35, bike: 4.2, car: 8.5, transit: 6 }; // m/s in town
+  const SPEED = { walk: 1.35, bike: 4.2, car: 8.5, transit: 6, taxi: 8.5 }; // m/s in town
   const ROUTE = 1.3; // roads are longer than a straight line
   const ARRIVE_M = 120;
   const etaFor = (dist, mode, speed) => new Date(Date.now() + (dist * ROUTE) / Math.max(speed || 0, SPEED[mode] * 0.5) * 1000);

@@ -275,6 +275,10 @@ export default function App() {
     if (q.get('chat') === '1') { const conv = q.get('conv') || undefined; history.replaceState(null, '', '/'); setTimeout(() => window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })), 80); }
   }, [!!state]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = !!state?.partner;
+  // the app opens on the copy kept on the phone, which may not have this (new) mission yet:
+  // wait for it, or for the fresh data from the server, before opening it
+  const linkMission = new URLSearchParams(location.search).get('m');
+  const hasLinked = !!(linkMission && state?.missions?.some(x => x.id === linkMission));
   useEffect(() => {
     if (!ready) return;
     const q = new URLSearchParams(location.search);
@@ -282,9 +286,10 @@ export default function App() {
     let place = null;
     try { const p = JSON.parse(q.get('pl') || 'null'); if (p && Number.isFinite(p.lat) && Number.isFinite(p.lng)) place = { name: String(p.name || '').slice(0, 120), kind: String(p.kind || ''), lat: p.lat, lng: p.lng }; } catch { /* bad link */ }
     if (!id && !place) return;
+    if (id && !place && !hasLinked && !fresh) return; // not there yet: try again with the next data
     history.replaceState(null, '', '/');
     setTimeout(() => window.dispatchEvent(new CustomEvent('dm-open', { detail: place ? { kind: 'place_alert', place } : { id } })), 50);
-  }, [ready]);
+  }, [ready, hasLinked, fresh]);
 
   /* notifications from what the partner did */
   // friends, circles and activities: for everyone, with or without a couple

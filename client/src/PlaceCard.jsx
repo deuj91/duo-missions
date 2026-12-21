@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { OrderButton } from './Delivery.jsx';
+import { TaxiRow } from './Taxi.jsx';
 import { distanceKm, fmtKm, navApps, store, reverseStreetTown, browserApps, api } from './lib.js';
 import { PLACE_TYPES, googleUrl, nearbyPhotos } from './places.js';
 import { openState, weekLines } from '../../shared/hours.js';
@@ -139,6 +140,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
                 onClick={() => { store.set('dm_nav', a.id); setStep(null); }}>{a.label}</a>
             ))}
           </div>
+          <TaxiRow place={{ ...place, name: title }} toast={toast} />
           <button className="more" onClick={() => setStep(null)}>Annuler</button>
         </div>
       ) : step === 'date' ? (

@@ -1313,3 +1313,13 @@ html[data-shell] .pp-body { padding-bottom: calc(76px + var(--safe-b)); }
 @media (prefers-reduced-motion: reduce) { .levelup .lu-lock { display: none; } .levelup .lu-text { opacity: 1; transform: none; margin-top: 0; } }
 html[data-theme=light] .levelup { background: radial-gradient(circle at 50% 42%, #3b2a86 0%, #14122e 72%); }
 .lu-replay { display: block; margin-top: 4px; font-size: 13px; }
+
+/* ---------- taxi ---------- */
+.taxirow { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hair, rgba(255,255,255,.08)); }
+.taxirow .state { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; }
+.taxiapps { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.taxi-app { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--hair, rgba(255,255,255,.1)); background: var(--card, rgba(255,255,255,.04)); color: inherit; text-align: left; font: inherit; cursor: pointer; min-height: 48px; }
+.taxi-app:active { transform: scale(.97); }
+.taxi-app i { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-style: normal; font-weight: 800; background: var(--app); color: var(--ink); }
+.taxi-app span { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.taxi-app small { color: var(--muted); font-size: 11.5px; }

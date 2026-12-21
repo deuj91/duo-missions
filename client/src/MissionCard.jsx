@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { TaxiRow } from './Taxi.jsx';
 import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros } from './lib.js';
 import { Photo } from './ui.jsx';
 
@@ -13,7 +14,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast }) {
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
@@ -92,6 +93,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
                 onClick={() => { store.set('dm_nav', a.id); setStep(null); }}>{a.label}</a>
             ))}
           </div>
+          <TaxiRow place={{ lat: m.lat, lng: m.lng, name: m.place || m.title }} toast={toast} />
           <button className="more" onClick={() => setStep(null)}>Annuler</button>
         </div>
       ) : step === 'proof' ? (

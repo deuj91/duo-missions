@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TaxiRow } from './Taxi.jsx';
 import { distanceKm, fmtKm, fmtDate, initial, money, catIcon, COLORS, navApps, store } from './lib.js';
 import { PLACE_TYPES } from './places.js';
 import { OffersSection } from './Offers.jsx';
@@ -52,7 +53,7 @@ function Challenge({ challenge, missions, me, partner, busy, onChallenge, onOpen
   );
 }
 
-export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy, onMissions }) {
+export default function BriefView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, challenge, onChallenge, dates = [], onDate, offers = [], onOffer, onNewOffer, busy, onMissions, toast }) {
   const byDue = (a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || b.createdAt.localeCompare(a.createdAt);
   const toValidate = missions.filter(m => m.fromUser === me.id && m.status === 'done');
   const forMe = missions.filter(m => m.toUser === me.id && m.status !== 'validated').sort(byDue);
@@ -65,7 +66,7 @@ export default function BriefView({ missions, me, partner, newIds, myPos, now, o
       </div>
       {challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
       <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />
-      <Dates dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
+      <Dates toast={toast} dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
       <button className="brief-sum" onClick={onMissions} aria-label="Voir les missions en cours">
         <span><b>{forMe.length}</b> pour toi</span>
         <span><b>{given.length}</b> chez {partner.name}</span>
@@ -85,7 +86,7 @@ const whenLabel = (iso, now) => {
 };
 
 /** Dates: proposals to answer, proposals waiting, and the next ones agreed. */
-function Dates({ dates, me, partner, now, myPos, busy, onDate }) {
+function Dates({ dates, me, partner, now, myPos, busy, onDate, toast }) {
   const [nav, setNav] = useState(null);
   const live = dates.filter(d => (d.status === 'pending' || d.status === 'accepted') && Date.parse(d.at) > now - 3 * 3600_000).sort((a, b) => a.at.localeCompare(b.at));
   if (!live.length) return null;
@@ -108,9 +109,10 @@ function Dates({ dates, me, partner, now, myPos, busy, onDate }) {
               {d.note && <p className="d-note">« {d.note} »</p>}
               <p className="d-state">{d.status === 'accepted' ? 'C\'est noté pour vous deux ✓' : forMe ? `${partner.name} te propose ce rendez-vous` : `En attente de la réponse de ${partner.name}`}</p>
               {nav === d.id ? (
-                <div className="navapps">
+                <><div className="navapps">
                   {navApps().map((a, i) => <a key={a.id} className={`btn sm${i ? ' ghost' : ''}`} href={a.url(d)} target="_blank" rel="noreferrer" onClick={() => { store.set('dm_nav', a.id); setNav(null); }}>{a.label}</a>)}
                 </div>
+                <TaxiRow place={{ lat: d.lat, lng: d.lng, name: d.place }} toast={toast} /></>
               ) : (
                 <div className="row tight">
                   {forMe && <button className="btn ghost sm" disabled={busy} onClick={() => onDate(d, 'decline')}>Pas dispo</button>}

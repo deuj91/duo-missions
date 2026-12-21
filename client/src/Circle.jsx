@@ -153,7 +153,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
           {pane?.kind === 'circle' && <NewCircle c={c} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'invite' && <Invite me={state.me} busyAct={act} />}
           {pane?.kind === 'person' && <PersonActions p={pane.target} busyAct={act} onDone={() => setPane(null)} />}
-          {pane?.kind === 'trip' && <TripForm c={c} busyAct={act} onDone={close} />}
+          {pane?.kind === 'trip' && <TripForm c={c} busyAct={act} onDone={close} toast={toast} />}
           {pane?.kind === 'zones' && <ZonesPane c={c} busyAct={act} />}
           {pane?.kind === 'arrived' && <ArrivedForm c={c} busyAct={act} onDone={close} />}
           {pane?.kind === 'polls' && <Polls g={c.circles.find(x => x.id === pane.target.id) || pane.target} c={c} me={state.me} busyAct={act} />}

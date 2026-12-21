@@ -495,7 +495,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           )}
           {sel && !picking && (
             <MissionCard
-              m={sel} me={me} nameOf={nameOf} myPos={geo.pos} isNew={fresh === sel.id} busy={busy} now={now}
+              m={sel} me={me} nameOf={nameOf} myPos={geo.pos} isNew={fresh === sel.id} busy={busy} now={now} toast={toast}
               onClose={() => setSelected(null)}
               onPhoto={setPhoto}
               myPot={myPot}
@@ -601,7 +601,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             />
           </DuoView>
         )}
-        {tab === 'brief' && <BriefView missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
+        {tab === 'brief' && <BriefView toast={toast} missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
           busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}
           offers={state.offers || []} onOffer={offerAct} onNewOffer={sendOffer}
           onChallenge={how => act(() => api('POST', '/challenge', { action: how, ...(geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }), m => {
