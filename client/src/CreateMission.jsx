@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Avatar } from './ui.jsx';
 import { COLORS, CATEGORIES, IDEAS, catIcon, searchPlaces, duePresets, parseEuros, eur } from './lib.js';
 import { useDictation, MicButton } from './ui.jsx';
 
@@ -7,7 +8,7 @@ const toLocalInput = d => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export default function CreateMission({ draft, setDraft, partner, geo, busy, onPickMap, onPlace, onSubmit }) {
+export default function CreateMission({ draft, setDraft, partner, people = [], geo, busy, onPickMap, onPlace, onSubmit }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
@@ -25,8 +26,7 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
   }));
   const set = (k, v) => setDraft(d => ({ ...d, [k]: v }));
   const dueOk = !draft.due || Date.parse(draft.due) > Date.now();
-  const budgetOk = !String(draft.budget || '').trim() || parseEuros(draft.budget) != null;
-  const ready = draft.title.trim().length >= 2 && draft.pos && dueOk && budgetOk;
+  const ready = draft.title.trim().length >= 2 && draft.pos && dueOk;
 
   async function search(e) {
     e.preventDefault();
@@ -39,10 +39,22 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
     } catch { setErr('Recherche indisponible pour le moment.'); } finally { setSearching(false); }
   }
 
-  const extras = !!(draft.recur || draft.autoDone || (draft.dueKey && draft.dueKey !== 'none') || draft.budget);
+  const extras = !!(draft.recur || draft.autoDone || (draft.dueKey && draft.dueKey !== 'none'));
   return (
     <form className="create" onSubmit={e => { e.preventDefault(); if (ready) onSubmit(); }}>
-      <p className="muted">Pour <b style={{ color: COLORS[partner.slot] }}>{partner.name}</b> · <span className="cash">+1 point</span> si elle est réussie</p>
+      {people.length > 1 ? (
+        <div className="forwho" role="radiogroup" aria-label="Pour qui ?">
+          <span className="f">Pour qui ?</span>
+          <div className="fw-list">
+            {people.map(p => (
+              <button key={p.id} type="button" role="radio" aria-checked={partner.id === p.id} className={`fw${partner.id === p.id ? ' on' : ''}`} onClick={() => setDraft(d => ({ ...d, to: p.id }))}>
+                <Avatar user={p} size={30} /><span>{p.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <p className="muted">Pour <b style={{ color: COLORS[partner.slot] || '#b98cff' }}>{partner.name}</b> · <span className="cash">+1 point</span> si elle est réussie</p>
 
       <section className="cstep" aria-label="Quoi ?">
         <h3 className="cs-t"><i aria-hidden="true">1</i>Quoi ?</h3>
@@ -105,7 +117,7 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
       </section>
 
       <details className="cstep more-opts" open={extras || undefined}>
-        <summary className="cs-t"><i aria-hidden="true">3</i>Plus d'options<small>échéance, répétition, budget</small></summary>
+        <summary className="cs-t"><i aria-hidden="true">3</i>Plus d'options<small>échéance, répétition</small></summary>
       <fieldset className="fs">
         <legend className="f">Répéter</legend>
         <div className="opts">
@@ -138,14 +150,6 @@ export default function CreateMission({ draft, setDraft, partner, geo, busy, onP
         )}
         {!dueOk && <p className="err">Cette heure est déjà passée.</p>}
       </fieldset>
-
-      <label className="f" htmlFor="mb">Budget à lui confier (facultatif)</label>
-      <div className="amount">
-        <input className="in" id="mb" inputMode="decimal" autoComplete="off" placeholder="ex. 60" value={draft.budget || ''} onChange={e => set('budget', e.target.value)} />
-        <span aria-hidden="true">€</span>
-      </div>
-      {!budgetOk ? <p className="err">Montant invalide (ex. 45,90 — 10 000 € max).</p>
-        : <p className="muted small">{parseEuros(draft.budget) ? `${eur(parseEuros(draft.budget))} iront dans la cagnotte de ${partner.name} pour payer l'achat.` : 'Pour un achat : la somme va dans sa cagnotte dès l\'envoi.'}</p>}
 
       </details>
 

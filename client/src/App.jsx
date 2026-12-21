@@ -5,7 +5,7 @@ import { MOODS } from '../../shared/moods.js';
 import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from './lib.js';
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
-import { ChatHub, MatchOverlay, InviteAccept, SoloHome } from './Circle.jsx';
+import { ChatHub, MatchOverlay, InviteAccept } from './Circle.jsx';
 import Welcome from './Welcome.jsx';
 import Main from './Main.jsx';
 import { useFeedback } from './ui.jsx';
@@ -37,7 +37,10 @@ export default function App() {
   }, []);
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
-  const [solo, setSolo] = useState(() => store.get('loove_solo') === '1' || !!store.get('loove_invite'));
+  // everyone has the full app (couple, friends, or alone for now); the couple screen opens on demand
+  const [pairing, setPairing] = useState(() => !!new URLSearchParams(location.search).get('code')); // an invitation link opens the couple screen
+  useEffect(() => { const on = () => setPairing(true); window.addEventListener('dm-pair', on); return () => window.removeEventListener('dm-pair', on); }, []);
+  useEffect(() => { if (state?.partner) setPairing(false); }, [state?.partner?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const fb = useFeedback();
   const { toast, banner } = fb;
   const inflight = useRef(null);
@@ -122,7 +125,7 @@ export default function App() {
             s.partner = { ...s.partner, location: live.location };
           }
           setState(s);
-          setAccent(s.couple?.accent || 'rose');
+          setAccent(s.couple?.accent || store.get('loove_accent') || 'rose');
           setFresh(true);
           setError('');
           try { const j = JSON.stringify(s); if (j.length < 1_500_000) store.set('dm_state', j); } catch { /* storage full */ }
@@ -418,24 +421,6 @@ export default function App() {
       else if (o.to === me && o.status === 'bought') toast(`${pName} a ta commande 🎁`, o.reply || o.what);
       else if (o.status === 'cancelled' && p.status !== 'cancelled') toast(`${pName} a annulé`, o.what, 'bad');
     }
-    // money: a transfer for me, a transfer sent, confirmed or refused by my partner
-    const oldT = new Map((before.wallet?.tx || []).map(t => [t.id, t]));
-    const openWallet = () => window.dispatchEvent(new Event('dm-wallet'));
-    for (const t of state.wallet?.tx || []) {
-      const o = oldT.get(t.id);
-      const iReceive = t.kind === 'credit' ? t.owner === me : (t.kind === 'withdraw' && t.by !== me);
-      const amt = eur(t.amount), what = t.note ? ` · ${t.note}` : '';
-      if (t.by === me) { // something I started: my partner answered
-        if (o && o.status === 'pending' && t.status === 'approved') toast(`${pName} a bien reçu ${amt} ✓`, t.kind === 'credit' ? `C'est dans sa cagnotte${what}` : 'Retour confirmé');
-        else if (o && o.status === 'pending' && t.status === 'refused') toast(`${pName} n'a pas reçu ${amt}`, 'Vérifie ton paiement', 'bad', openWallet);
-        continue;
-      }
-      if (iReceive && t.status === 'pending') {
-        if (!o && !t.missionId) toast(t.kind === 'credit' ? `${pName} t'envoie ${amt}` : `${pName} te rend ${amt}`, 'Confirme quand l\'argent est arrivé', '', openWallet);
-        else if (o && !o.sentAt && t.sentAt) toast(`${pName} t'a envoyé ${amt}`, 'Vérifie ton compte et confirme', '', openWallet);
-      }
-      if (!o && t.kind === 'spend' && !t.missionId) toast(`${pName} a utilisé sa cagnotte`, `${amt}${what}`);
-    }
   }, [state, toast, banner]);
 
   let screen;
@@ -450,11 +435,9 @@ export default function App() {
             : <p className="muted"><span className="dotpulse" /> {waking ? 'Réveil du serveur… (jusqu\'à une minute après une longue pause)' : 'Chargement…'}</p>}
       </div></main>
     );
-  } else if (!state.couple || !state.partner) {
-    // no couple (yet): the circle of friends is the home; forming a couple stays one tap away
-    screen = solo
-      ? <SoloHome state={state} reload={reload} logout={logout} toast={toast} onCouple={() => { store.set('loove_solo', null); setSolo(false); }} />
-      : <Pair state={state} reload={reload} logout={logout} onSolo={() => { store.set('loove_solo', '1'); setSolo(true); }} />;
+  } else if (pairing && !state.partner) {
+    // forming a couple: opened from the app, and left the same way
+    screen = <Pair state={state} reload={reload} logout={logout} onSolo={() => setPairing(false)} />;
   } else screen = <Main state={state} reload={reload} logout={logout} fb={fb} />;
 
   return (

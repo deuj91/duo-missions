@@ -26,7 +26,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
   useEffect(() => { setFull(false); setStep(null); setShot(null); setErr(''); setSpent(''); }, [m.id, m.status]);
   const spentC = parseEuros(spent);
   const spentBad = spent.trim() !== '' && (spentC == null || spentC > myPot);
-  const askSpent = mineToDo && (m.budget > 0 || myPot > 0);
+  const askSpent = false; // the money pot is gone from the app
   const long = m.description.length > 110 || m.description.split('\n').length > 3;
 
   async function pick(e) {
@@ -61,19 +61,6 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
         {km != null && <b className="km">{fmtKm(km)}</b>}
       </p>
 
-      {m.budget > 0 && (() => {
-        const st = budgetTx?.status || 'cancelled';
-        const text = st === 'approved' ? (mineToDo ? 'reçu dans ta cagnotte ✓' : `reçu par ${nameOf(m.toUser)} ✓`)
-          : st === 'pending' ? (iGave ? (budgetTx.sentAt ? `envoyé · ${nameOf(m.toUser)} doit confirmer` : 'à envoyer') : (budgetTx.sentAt ? 'envoyé : confirme la réception' : `pas encore envoyé par ${nameOf(m.fromUser)}`))
-            : st === 'refused' ? 'pas reçu' : 'annulé';
-        return (
-          <div className={`budget ${st}`}>
-            <span>💶 Budget {eur(m.budget)}</span>
-            <small>{text}{m.spent != null && m.status !== 'open' ? ` · dépensé ${eur(m.spent)}` : ''}</small>
-            {st === 'pending' && m.status === 'open' && <button className="more" onClick={onWallet}>{iGave ? (budgetTx.sentAt ? 'Voir le transfert' : 'Envoyer l\'argent') : 'Confirmer la réception'} ›</button>}
-          </div>
-        );
-      })()}
 
       {m.proofId && m.status !== 'open' && (
         <div className="proof"><Photo id={m.proofId} alt={`Preuve : ${m.title}`} onOpen={onPhoto} /><span>Photo envoyée par {nameOf(m.toUser)}</span></div>

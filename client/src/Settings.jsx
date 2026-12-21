@@ -4,7 +4,7 @@ import { ACCENTS, setTheme, themeChoice } from './theme.js';
 import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 
-export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock, accent, onAccent, extra = null, apps = null }) {
+export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onDeleted, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock, accent, onAccent, extra = null, apps = null, couple = true }) {
   const [name, setName] = useState(me.name);
   const [rev, setRev] = useState(me.pay?.revolut || '');
   const [pp, setPp] = useState(me.pay?.paypal || '');
@@ -64,11 +64,11 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
       <section className="setgroup" aria-label="Partage et sécurité">
         <h3 className="sg-t">Partage et sécurité</h3>
         <div className="setting">
-          <span><b>Partager ma position avec {partner.name}</b><small>{me.shareLocation ? `${partner.name} te voit en direct quand ton app est ouverte` : 'Ta position reste sur ton téléphone'}</small></span>
+          <span><b>Partager ma position avec {couple ? partner.name : 'mes proches'}</b><small>{me.shareLocation ? `${couple ? `${partner.name} te voit` : 'Tes proches te voient'} en direct quand ton app est ouverte` : 'Ta position reste sur ton téléphone'}</small></span>
           <button className={`btn sm${me.shareLocation ? ' ghost' : ''}`} disabled={busy} onClick={() => onShare(!me.shareLocation)}>{me.shareLocation ? 'Arrêter' : 'Partager'}</button>
         </div>
         <div className="setting">
-          <span><b>Prévenir {partner.name} quand je m'installe quelque part</b><small>{!me.shareLocation ? 'Demande le partage de ta position' : me.placeAlerts ? 'Après 5 min dans un bar, un resto, un café ou une boutique' : 'Désactivé : personne n\'est prévenu'}</small></span>
+          <span><b>Prévenir {couple ? partner.name : 'mes proches'} quand je m'installe quelque part</b><small>{!me.shareLocation ? 'Demande le partage de ta position' : me.placeAlerts ? 'Après 5 min dans un bar, un resto, un café ou une boutique' : 'Désactivé : personne n\'est prévenu'}</small></span>
           <button className={`btn sm${me.placeAlerts ? ' ghost' : ''}`} disabled={busy} data-testid="place-alerts" onClick={() => onMe?.({ placeAlerts: !me.placeAlerts })}>{me.placeAlerts ? 'Désactiver' : 'Activer'}</button>
         </div>
         {extra}
@@ -88,18 +88,6 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         )}
       </section>
 
-      <section className="setgroup" aria-label="Cagnotte">
-        <h3 className="sg-t">Recevoir l'argent de la cagnotte</h3>
-        <form onSubmit={e => { e.preventDefault(); onPay({ payRevolut: rev.trim(), payPaypal: pp.trim() }); }}>
-          <p className="muted small">{partner.name} pourra t'envoyer l'argent en un tap.</p>
-          <label className="f" htmlFor="prev">Revolut</label>
-          <input className="in" id="prev" maxLength={60} autoCapitalize="off" autoCorrect="off" placeholder="revolut.me/ton-identifiant" value={rev} onChange={e => setRev(e.target.value)} />
-          <label className="f" htmlFor="ppp">PayPal</label>
-          <input className="in" id="ppp" maxLength={60} autoCapitalize="off" autoCorrect="off" placeholder="paypal.me/ton-identifiant" value={pp} onChange={e => setPp(e.target.value)} />
-          {payChanged && <div className="row"><button className="btn" type="submit" disabled={busy}>Enregistrer mes comptes</button></div>}
-        </form>
-      </section>
-
       {apps && (
         <section className="setgroup" aria-label="Applis préférées">
           <h3 className="sg-t">Applis préférées</h3>
@@ -113,13 +101,14 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
 
       <section className="setgroup" aria-label="Compte">
         <h3 className="sg-t">Compte</h3>
-        <p className="muted">Connecté·e avec <b>{partner.name}</b> · code <b className="mono">{code}</b></p>
+        {couple ? <p className="muted">En couple avec <b>{partner.name}</b> · code <b className="mono">{code}</b></p>
+          : <button className="btn ghost" onClick={() => window.dispatchEvent(new Event('dm-pair'))}>Former mon couple</button>}
         <p className="muted">{me.email}</p>
         <div className="row tight">
           <button className="btn ghost" onClick={share}>Partager le lien de l'app</button>
           <button className="btn ghost" onClick={onLogout}>Se déconnecter</button>
         </div>
-        <Danger blocked={blocked} onUnblock={onUnblock} onDeleted={onLogout} toast={toast} />
+        <Danger blocked={blocked} onUnblock={onUnblock} onDeleted={onDeleted || onLogout} toast={toast} />
         <p className="small"><a className="link" href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
       </section>
     </>

@@ -45,7 +45,7 @@ export default function Pair({ state, reload, logout, onSolo }) {
           </form>
         </>)}
         {err && <p className="err" role="alert">{err}</p>}
-        {onSolo && <div className="row"><button className="btn ghost" onClick={onSolo}>Continuer sans couple : amis et cercles 👋</button></div>}
+        {onSolo && <div className="row"><button className="btn ghost" onClick={onSolo}>Plus tard : aller dans l'app</button></div>}
         <div className="row"><button className="link" onClick={logout}>Se déconnecter</button></div>
       </div>
     </main>

@@ -106,10 +106,33 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now() }) {
         <p className="fd-row"><span>Anniversaire</span><b>{bday ? `${bday}${signOf(duo.birthday) ? ` · ${signOf(duo.birthday).sym} ${signOf(duo.birthday).name}` : ''}` : 'pas encore renseigné'}</b></p>
         {duo.mood && <p className="fd-row"><span>Son humeur envers toi</span><b>{duo.mood.mood === 'other' ? duo.mood.note : `${MOODS[duo.mood.mood]?.emoji || ''} ${MOODS[duo.mood.mood]?.label || ''}`}</b></p>}
       </section>
-      <button className="panel fd-couple" onClick={onCouple}>
-        <span><b>Revenir à mon couple</b><small>Missions, points, cagnotte et défis avec {state.partner?.name}</small></span>
+      <button className="panel fd-couple" onClick={onCouple || (() => window.dispatchEvent(new Event('dm-pair')))}>
+        {onCouple ? <span><b>Revenir à mon couple</b><small>Défis du jour, rendez-vous et récompenses avec {state.partner?.name}</small></span>
+          : <span><b>Former mon couple</b><small>Défis du jour, rendez-vous, récompenses à deux</small></span>}
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>
+    </div>
+  );
+}
+
+/* « Nous » before anyone: Loove is played with someone */
+export function NoDuo({ me }) {
+  const go = (name, detail) => window.dispatchEvent(new CustomEvent(name, detail ? { detail } : undefined));
+  return (
+    <div className="view duo friend-duo noduo" tabIndex={-1}>
+      <section className="stage hero" aria-label="Ton duo">
+        <div className="portraits fighters">
+          <div className="fighter left mine"><Face user={me} color="#4fb3ff" /><div className="f-info"><div className="pname">{me.name}</div></div></div>
+          <div className="vs fd-mid" aria-hidden="true"><small>Duo</small><b className="fd-amp">&amp;</b><i>à venir</i></div>
+          <div className="fighter right"><div className="f-art nd-empty" style={{ '--c': '#b98cff' }}><span aria-hidden="true">?</span></div><div className="f-info"><div className="pname">Ton duo</div></div></div>
+        </div>
+      </section>
+      <section className="nowcard nd-card">
+        <h3>Loove se joue à deux</h3>
+        <p className="muted">Ton couple, un ami, une amie, ta sœur… Invite quelqu'un : vous vous enverrez des missions sur la carte, avec des points à gagner.</p>
+        <button className="btn" onClick={() => go('dm-people', { pane: 'invite' })}>Inviter un proche</button>
+        <button className="btn ghost" onClick={() => go('dm-pair')}>Former mon couple</button>
+      </section>
     </div>
   );
 }

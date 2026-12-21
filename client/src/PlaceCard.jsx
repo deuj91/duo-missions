@@ -50,6 +50,7 @@ const toLocalInput = d => {
 };
 
 export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, onOffer, onStreet, onSave, saved, busy, toast }) {
+  if (!partner?.id) { onDate = null; onOffer = null; } // rendez-vous and errands are for a couple
   const t = PLACE_TYPES[place.type] || PLACE_TYPES.restaurant;
   const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos' | 'date'
   const [when, setWhen] = useState('');
@@ -180,7 +181,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
         </div>
         <OrderButton place={{ ...place, name: title }} toast={toast} />
         <div className="row">
-          <button className="btn ghost" onClick={() => { setWhen(toLocalInput(suggestTime(place.type))); setStep('date'); }}>Rendez-vous ici</button>
+          {onDate && <button className="btn ghost" onClick={() => { setWhen(toLocalInput(suggestTime(place.type))); setStep('date'); }}>Rendez-vous ici</button>}
           <button className="btn" onClick={() => onMission(place)}>Mission ici</button>
         </div>
         {onOffer && <button className="btn ghost offerbtn" onClick={() => setStep('offer')}>Je passe ici : je lui prends quelque chose ?</button>}

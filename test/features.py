@@ -144,7 +144,7 @@ async def main():
             step("La répétition s'arrête sur demande")
             await tab(moi, "Missions")
             await moi.get_by_role("tab", name=re.compile("En cours")).click()
-            await moi.locator(".bsec", has_text="Chez Léa").locator(".brief", has_text="Rapporter du pain frais").click()
+            await moi.locator(".bsec", has_text="Données par toi").locator(".brief", has_text="Rapporter du pain frais").click()
             await moi.locator(".mcard").get_by_role("button", name="Arrêter la répétition").click()
             await toast(moi, "Répétition arrêtée")
             await expect(moi.locator(".mcard .chips")).not_to_contain_text("Chaque semaine")

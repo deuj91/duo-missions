@@ -7,9 +7,9 @@ const ICONS = {
   win: <path d="M7 4h10v4a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20.5h7M9.5 17h5v3.5h-5z" />,
 };
 const STEPS = [
-  { icon: 'map', title: 'Des missions sur votre vraie ville', text: 'Un café à rapporter, un resto à réserver, une surprise : envoie une mission à ton duo, sur la carte. Elle la réussit, elle gagne des points.' },
+  { icon: 'map', title: 'Des missions sur votre vraie ville', text: 'Un café à rapporter, un resto à réserver, une surprise : envoie une mission à ton amour ou à un ami, sur la carte. Il la réussit, il gagne des points.' },
   { icon: 'safe', title: 'Toujours là l\'un pour l\'autre', text: '« Je rentre » suit ton trajet en direct jusqu\'à la maison, le SOS prévient tes proches en 2 secondes, et vos lieux vous préviennent tout seuls.' },
-  { icon: 'win', title: 'Montez de niveau ensemble', text: 'Points, niveaux, récompenses à s\'offrir, cagnotte commune et rappels d\'anniversaires : chaque petit geste compte.' },
+  { icon: 'win', title: 'Montez de niveau ensemble', text: 'Points, niveaux, récompenses à s\'offrir et rappels d\'anniversaires : chaque petit geste compte.' },
 ];
 
 /** Three cards for someone who just arrived; swipe or tap "Suivant". Shown once per account and phone. */
@@ -37,7 +37,7 @@ export default function Welcome({ me }) {
             <p className="small">Loove a besoin de ta position pour la carte, les trajets et les missions qui se valident à l'arrivée.</p>
             <button className="btn ghost sm" disabled={geo === 'ok'} onClick={() => {
               if (!navigator.geolocation) { setGeo('no'); return; }
-              navigator.geolocation.getCurrentPosition(() => setGeo('ok'), e => setGeo(e.code === 1 ? 'no' : 'later'), { timeout: 15000 });
+              navigator.geolocation.getCurrentPosition(() => setGeo('ok'), e => setGeo(e.code === 1 ? 'no' : 'later'), { timeout: 15000, maximumAge: 60000 });
             }}>{geo === 'ok' ? 'Position activée ✓' : 'Activer ma position'}</button>
             {geo === 'no' && <p className="small err">Refusée : tu pourras l'autoriser dans les réglages du téléphone.</p>}
           </div>

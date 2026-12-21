@@ -255,7 +255,6 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast })
               <span className="g-tools">
                 <button onClick={() => setPane({ kind: 'polls', target: g })} aria-label={`Sondages du cercle ${g.name}`}>📊 Sondages{openPolls(g.id) > 0 && <i className="cnt">{openPolls(g.id)}</i>}</button>
                 <button onClick={() => setPane({ kind: 'list', target: { scope: `circle:${g.id}`, title: g.name } })} aria-label={`Liste partagée du cercle ${g.name}`}>🛒 Liste</button>
-                <button onClick={() => setPane({ kind: 'album', target: { scope: `circle:${g.id}`, title: g.name } })} aria-label={`Souvenirs du cercle ${g.name}`}>📸 Souvenirs</button>
                 <button onClick={() => setPane({ kind: 'board', target: g })} aria-label={`Classement du cercle ${g.name}`}>🏆 Classement</button>
                 <button onClick={() => setPane({ kind: 'cset', target: g })} aria-label={`Réglages du cercle ${g.name}`}>⚙️ Réglages</button>
               </span>
@@ -630,7 +629,7 @@ function Board({ g, c, me }) {
           </li>
         ))}
       </ol>
-      <p className="muted small">+2 quand ton activité réunit du monde, +1 par « J'en suis », +1 par souvenir partagé.</p>
+      <p className="muted small">+2 quand ton activité réunit du monde, +1 par « J'en suis ».</p>
     </div>
   );
 }

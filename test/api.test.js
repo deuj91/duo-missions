@@ -121,7 +121,7 @@ test('cycle de vie d\'une mission', async () => {
   assert.equal(m.status, 201);
   missionId = m.body.id;
   assert.equal(m.body.dueAt, null);
-  assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, intrus)).status, 409);
+  assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, intrus)).status, 404); // not one of their missions
   assert.equal((await call('POST', `/api/missions/${missionId}/done`, null, lucas)).status, 403);
   assert.equal((await call('POST', `/api/missions/${missionId}/validate`, null, lucas)).status, 409);
   assert.equal((await call('POST', '/api/missions/inexistante/done', null, lea)).status, 404);
@@ -354,7 +354,7 @@ test('annuler une mission : les deux peuvent, jamais après validation ; budget 
   assert.equal((await call('POST', `/api/missions/${m.id}/done`, null, lea)).status, 409);
   // celle qui l'a reçue aussi, même après « c'est fait » ; un budget en attente est annulé
   m = await mk(lucas, { budget: 2000 });
-  assert.equal((await call('POST', `/api/missions/${m.id}/cancel`, null, intrus)).status, 409);
+  assert.equal((await call('POST', `/api/missions/${m.id}/cancel`, null, intrus)).status, 404);
   r = await call('POST', `/api/missions/${m.id}/cancel`, null, lea);
   assert.equal(r.status, 200);
   const st = await state(lea);
@@ -515,7 +515,7 @@ test('réactions et petits mots sur une mission terminée', async () => {
   assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '❤️', note: 'Merci mon cœur' }, lucas)).status, 200);
   assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '😂' }, lea)).status, 200);
   assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '🔥', note: 'Le meilleur' }, lucas)).status, 200, 'modifiable');
-  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '❤️' }, intrus)).status, 409);
+  assert.equal((await call('PUT', `/api/missions/${id}/reaction`, { emoji: '❤️' }, intrus)).status, 404);
   let m = (await state(lea)).missions.find(x => x.id === id);
   assert.equal(m.reactions.length, 2);
   const mine = m.reactions.find(x => x.note);
@@ -1591,5 +1591,44 @@ test('ajouter au calendrier : lien unique .ics pour une mission à échéance, r
     assert.equal((await c2('POST', '/api/calendar', { kind: 'mission', id: m.body.id }, c)).status, 404); // not theirs
     assert.equal((await c2('POST', '/api/calendar', { kind: 'nope' }, a)).status, 400);
     assert.equal((await fetch(B + '/calendrier/inconnu.ics')).status, 404);
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('missions entre amis (sans couple) : envoyer, faire, valider, points ; un inconnu ne peut pas', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const sam = await reg('sam@amis.fr'), tom = await reg('tom@amis.fr'), zoe = await reg('zoe@amis.fr');
+    const ids = {};
+    for (const [k, t] of Object.entries({ sam, tom, zoe })) ids[k] = (await c2('GET', '/api/state', null, t)).body.me.id;
+    // Sam and Tom become friends
+    const inv = (await c2('GET', '/api/invite', null, sam)).body.code;
+    assert.ok([200, 201].includes((await c2('POST', '/api/friends', { code: inv }, tom)).status));
+    // no recipient and no couple: says to choose
+    assert.equal((await c2('POST', '/api/missions', { title: 'Un café', category: 'cafe', lat: 35.17, lng: 33.36 }, sam)).status, 409);
+    // a stranger: refused
+    assert.equal((await c2('POST', '/api/missions', { to: ids.zoe, title: 'Un café', category: 'cafe', lat: 35.17, lng: 33.36 }, sam)).status, 403);
+    const m = await c2('POST', '/api/missions', { to: ids.tom, title: 'Rapporter des croissants', category: 'cafe', lat: 35.17, lng: 33.36 }, sam);
+    assert.equal(m.status, 201, JSON.stringify(m.body));
+    assert.equal(m.body.toUser, ids.tom);
+    // both see it; Zoé does not
+    assert.ok((await c2('GET', '/api/state', null, tom)).body.missions.some(x => x.id === m.body.id));
+    assert.ok((await c2('GET', '/api/state', null, sam)).body.missions.some(x => x.id === m.body.id));
+    assert.ok(!(await c2('GET', '/api/state', null, zoe)).body.missions.some(x => x.id === m.body.id));
+    assert.equal((await c2('POST', `/api/missions/${m.body.id}/done`, null, zoe)).status, 404);
+    // Tom does it, Sam validates: Tom earns the point
+    assert.equal((await c2('POST', `/api/missions/${m.body.id}/done`, null, tom)).status, 200);
+    assert.equal((await c2('POST', `/api/missions/${m.body.id}/validate`, null, sam)).status, 200);
+    const st = (await c2('GET', '/api/state', null, tom)).body;
+    assert.equal(st.balances[ids.tom].earned, 1);
+    assert.equal(st.missions.find(x => x.id === m.body.id).status, 'validated');
+    // reactions and cancel work for friends too
+    assert.equal((await c2('PUT', `/api/missions/${m.body.id}/reaction`, { emoji: '🔥' }, tom)).status, 200);
+    const m2 = await c2('POST', '/api/missions', { to: ids.sam, title: 'Arroser les plantes', category: 'cafe', lat: 35.17, lng: 33.36 }, tom);
+    assert.equal(m2.status, 201);
+    assert.equal((await c2('POST', `/api/missions/${m2.body.id}/cancel`, null, sam)).status, 200);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });

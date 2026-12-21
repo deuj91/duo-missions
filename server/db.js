@@ -473,6 +473,13 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- V26: missions between any two proches (couple or friends): each mission has a pair; couple_id only for the couple
+ALTER TABLE missions ALTER COLUMN couple_id DROP NOT NULL;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS pair_id TEXT;
+UPDATE missions SET pair_id = couple_id WHERE pair_id IS NULL;
+CREATE INDEX IF NOT EXISTS missions_pair ON missions(pair_id);
+CREATE INDEX IF NOT EXISTS missions_from ON missions(from_user);
+CREATE INDEX IF NOT EXISTS missions_to ON missions(to_user);
 -- V25: an SOS stopped as a false alarm
 ALTER TABLE sos ADD COLUMN IF NOT EXISTS mistake BOOLEAN NOT NULL DEFAULT false;
 -- V24: the birthday is day + month only (the year is never kept): years already saved are erased

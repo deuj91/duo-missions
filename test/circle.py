@@ -108,7 +108,7 @@ async def main():
             await expect(ouj.get_by_role("alertdialog")).to_contain_text("Moi t'invite")
             await ouj.get_by_role("button", name="Ajouter Moi").click()
             await toast(ouj, "amis")
-            await expect(ouj.locator(".solo-hero")).to_contain_text("1 ami")
+            await expect(ouj.locator(".duo-title .dt-name")).to_have_text("Oujdi & Moi")  # no couple: his friend is his duo
             await audit(ouj, "accueil sans couple")
             await toast(moi, "Oujdi", "a rejoint")
             await btn.click()
@@ -118,9 +118,7 @@ async def main():
 
             step("Discussions : Oujdi écrit à Moi ; Moi voit la liste (couple + Oujdi) et lit")
             await ouj.get_by_role("button", name=re.compile("^Messages")).click()
-            hub = ouj.get_by_role("dialog", name="Discussions")
-            await hub.get_by_test_id("conv").filter(has_text="Moi").click()
-            dl = ouj.get_by_role("dialog", name="Messages avec Moi")
+            dl = ouj.get_by_role("dialog", name="Messages avec Moi")  # his duo is Moi: straight to the conversation
             await dl.get_by_role("textbox").fill("Salut ! Dispo ce soir ?")
             await dl.get_by_role("button", name="Envoyer", exact=True).click()
             await toast(moi, "Oujdi", "Dispo ce soir")

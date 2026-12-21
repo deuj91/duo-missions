@@ -57,7 +57,7 @@ async def main():
             assert api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, mtok)[1]["code"]}, otok)[0] == 201
             co, ouj = await phone("oujdi")
             await ouj.goto(URL); await ouj.evaluate(f"localStorage.setItem('dm_token', {json.dumps(otok)})"); await ouj.evaluate("localStorage.setItem('loove_solo', '1')"); await ouj.reload()
-            await expect(ouj.locator(".solo-hero")).to_be_visible()
+            await expect(ouj.locator(".tabs")).to_be_visible()  # no couple: the full app
 
             step("Renommer Léa en « Lyna » : partout chez Moi, et Léa reçoit le détail")
             btn = moi.get_by_test_id("people-btn"); menu = moi.locator("#people-menu")

@@ -5,17 +5,19 @@ import { PLACE_TYPES } from './places.js';
 import { OffersSection } from './Offers.jsx';
 import { DueChip } from './MissionCard.jsx';
 
-export function Brief({ m, me, partner, newIds, myPos, now, onOpen }) {
+export function Brief({ m, me, partner, newIds, myPos, now, onOpen, who }) {
   const km = distanceKm(myPos, m);
-  const from = m.fromUser === me.id ? me : partner;
+  // the other person of the mission: my couple or a friend
+  const person = id => (id === me.id ? me : who?.(id) || partner || { name: '?', slot: 'B' });
+  const from = person(m.fromUser), to = person(m.toUser);
   const st = m.status === 'cancelled' ? `Annulée le ${fmtDate(m.cancelledAt || m.createdAt)}`
     : m.status === 'validated' ? `Réussie le ${fmtDate(m.validatedAt)}`
     : m.status === 'done' ? (m.fromUser === me.id ? 'À valider' : 'En attente de validation')
-      : m.toUser === me.id ? 'À faire' : `En cours chez ${partner.name}`;
+      : m.toUser === me.id ? `À faire pour ${from.name}` : `En cours chez ${to.name}`;
   return (
     <button className={`brief${m.status === 'validated' || m.status === 'cancelled' ? ' past' : ''}${m.status === 'cancelled' ? ' cancelled' : ''}`}
       onClick={() => (m.status === 'cancelled' ? null : onOpen(m))} aria-disabled={m.status === 'cancelled' || undefined}>
-      <span className="bicon" style={{ borderColor: COLORS[m.toUser === me.id ? me.slot : partner.slot] }} dangerouslySetInnerHTML={{ __html: catIcon(m.category, 18) }} />
+      <span className="bicon" style={{ borderColor: COLORS[to.slot] || to.color || '#b98cff' }} dangerouslySetInnerHTML={{ __html: catIcon(m.category, 18) }} />
       <span className="tx">
         <span className="btop">
           <span className="ini sm" aria-hidden="true">{initial(from.name)}</span>

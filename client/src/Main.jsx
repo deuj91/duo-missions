@@ -11,7 +11,7 @@ class MapBoundary extends Component {
   componentDidCatch(error) { this.props.onError(error); }
   render() { return this.state.failed ? null : this.props.children; }
 }
-import { useDuo, DuoPicker, FriendDuo } from './DuoPick.jsx';
+import { useDuo, DuoPicker, FriendDuo, NoDuo } from './DuoPick.jsx';
 import LevelUp from './LevelUp.jsx';
 import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
@@ -21,7 +21,6 @@ import Shop from './Shop.jsx';
 import BriefView from './BriefView.jsx';
 import ProgressView from './ProgressView.jsx';
 import Settings from './Settings.jsx';
-import Wallet, { myTodo } from './Wallet.jsx';
 import PlaceCard from './PlaceCard.jsx';
 import MoodBanner from './MoodBanner.jsx';
 import { useSwipeTabs } from './swipe.js';
@@ -71,15 +70,30 @@ const NAV_ICONS = {
   missions: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>',
   duo: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
 };
+const NOBODY = { id: '', name: 'ton duo', slot: 'B' };
 const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false });
 
 export default function Main({ state: raw, reload, logout, fb }) {
   // cancelled missions are gone from the game (they stay in the data so the other phone can say so)
   const state = useMemo(() => ({ ...raw, missions: raw.missions.filter(m => m.status !== 'cancelled') }), [raw]);
-  const { me, partner, missions, rewards, purchases, balances } = state;
+  const { me, missions, rewards, purchases, balances } = state;
+  // my couple (may be none: the app works the same with friends only, or alone)
+  const couplePartner = state.partner || null;
+  const partner = couplePartner || NOBODY;
   const { toast, banner } = fb;
-  const slotOf = useCallback(id => (id === me.id ? me.slot : partner.slot), [me.id, me.slot, partner.slot]);
-  const nameOf = id => (id === me.id ? me.name : partner.name);
+  // everyone I can play with: my couple and my friends (names and colours of missions)
+  const peopleById = useMemo(() => {
+    const m = {};
+    for (const f of state.circle?.friends || []) m[f.id] = f;
+    for (const [id, p] of Object.entries(state.circle?.people || {})) m[id] ||= { id, ...p };
+    if (couplePartner) m[couplePartner.id] = couplePartner;
+    return m;
+  }, [state.circle, couplePartner]);
+  const who = useCallback(id => (id === me.id ? me : peopleById[id] || null), [me, peopleById]);
+  const slotOf = useCallback(id => (id === me.id ? me.slot : peopleById[id]?.slot || 'B'), [me.id, me.slot, peopleById]);
+  const nameOf = id => (id === me.id ? me.name : peopleById[id]?.name || 'ton proche');
+  // my duo of the moment (my couple by default, or a friend), chosen from the title
+  const { duo, people: duoPeople, choose: chooseDuo, isCouple } = useDuo(state);
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   // a new level: the padlock breaks (once per level, remembered on this phone)
   const myRank = rankOf(bal(me.id).earned);
@@ -141,7 +155,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     return () => { live = false; };
   }, [pointPick?.pos]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sv, setSv] = useState(null); // { pos, name }
-  const walletTodo = myTodo(state.wallet, me, partner);
+  const walletTodo = 0;
   const [now, setNow] = useState(Date.now());
   const [follow, setFollow] = useState(true);
   const [engine, setEngine] = useState(() => {
@@ -197,6 +211,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     if (seenWk === key) return;
     store.set('dm_recap', key);
     if (!seenWk) return; // first time ever on this phone: nothing to recap yet
+    if (!couplePartner) return;
     const last = weekScore(missions, [me.id, partner.id], wk - 7 * 86400_000, wk);
     if (last[me.id] || last[partner.id]) banner('Récap de la semaine', recapLine(me, partner, last));
   }, [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -285,7 +300,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   }, [geo.pos, geo.acc, geo.heading, sending, beat]);
   const setSharing = on => act(() => api('PATCH', '/me', { shareLocation: on }), () => {
     sent.current = { at: 0, pos: null };
-    toast(on ? 'Position partagée' : 'Position masquée', on ? `${partner.name} te voit sur sa carte quand ton app est ouverte` : `${partner.name} ne te voit plus`);
+    toast(on ? 'Position partagée' : 'Position masquée', on ? `${couplePartner ? couplePartner.name : 'Tes proches'} te ${couplePartner ? 'voit' : 'voient'} quand ton app est ouverte` : `${couplePartner ? couplePartner.name : 'Tes proches'} ne te ${couplePartner ? 'voit' : 'voient'} plus`);
   });
   // the location must stay on: asked again at every opening until it is
   const [askShare, setAskShare] = useState(true);
@@ -382,7 +397,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-wallet', w); window.removeEventListener('dm-brief', b); window.removeEventListener('dm-chat', c); };
   }, []);
 
-  const startCreate = () => { setSelected(null); setDraft(d => d || emptyDraft()); setTab('map'); setSheet('create'); };
+  const startCreate = () => { setSelected(null); setDraft(d => ({ ...(d || emptyDraft()), to: d?.to || duo?.id || null })); setTab('map'); setSheet('create'); };
   const closeSheet = useCallback(() => setSheet(null), []);
   const pickOnMap = () => { setPicking(true); setSheet(null); setTab('map'); };
   const placeDraft = async (pos, address) => {
@@ -401,7 +416,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const tabsRef = useRef(null);
   const [layers, setLayers] = useState(false);
   // my duo of the moment (my couple by default, or a friend), chosen from the title
-  const { duo, people: duoPeople, choose: chooseDuo, isCouple } = useDuo(state);
   const [, bumpDuo] = useState(0);
   const duoConv = duo && !isCouple ? (state.circle?.convs || []).find(v => v.kind === 'dm' && v.with?.includes(duo.id)) : null;
   useEffect(() => { if (tab !== 'map' || sel || place) setLayers(false); }, [tab, sel, place]);
@@ -420,12 +434,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
             </button>
           ))}
         </nav>
-        <button className="duo-title" onClick={() => setSheet('duo')} aria-haspopup="dialog" aria-label={`Mon duo du moment : ${me.name} & ${(duo || partner).name}. Changer de duo`}>
-          <span className="dt-faces" aria-hidden="true" key={(duo || partner).id}><Avatar user={me} size={28} /><Avatar user={duo || partner} size={28} /></span>
-          <span className="dt-name">{me.name} & {(duo || partner).name}</span>
+        <button className="duo-title" onClick={() => setSheet('duo')} aria-haspopup="dialog" aria-label={duo ? `Mon duo du moment : ${me.name} & ${duo.name}. Changer de duo` : 'Choisir mon duo'}>
+          <span className="dt-faces" aria-hidden="true" key={duo?.id || 'me'}><Avatar user={me} size={28} />{duo && <Avatar user={duo} size={28} />}</span>
+          <span className="dt-name">{duo ? `${me.name} & ${duo.name}` : me.name}</span>
           <svg className="dt-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </button>
-        {partner && (
+        {(
           <button className="chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-chat', duoConv ? { detail: { conv: duoConv.id } } : undefined))}>
             <svg className="nav-ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z" /></svg>
             <span className="nav-l">Messages</span>
@@ -437,10 +451,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </button>
       </header>
 
-      <MoodBanner me={me} partner={partner} myMood={state.moods?.[me.id]} busy={busy}
+      {couplePartner && <MoodBanner me={me} partner={partner} myMood={state.moods?.[me.id]} busy={busy}
         onSend={b => act(() => api('POST', '/mood', { ...b, ...(b.send && geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }),
-          r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />
-      <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />
+          r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />}
+      {couplePartner && <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />}
       {geo.denied && <LocationFix onRetry={geo.retry} />}
       <SosBars state={state} reload={reload} toast={toast} />
       <TripBar state={state} reload={reload} toast={toast} />
@@ -519,14 +533,14 @@ export default function Main({ state: raw, reload, logout, fb }) {
                 let proofId = null;
                 if (shot) proofId = (await api('POST', '/images', { kind: 'proof', data: shot })).id;
                 return api('POST', `/missions/${sel.id}/done`, { ...(proofId ? { proofId } : {}), ...(spentCents ? { spentCents } : {}) });
-              }, () => toast('Envoyée pour validation', `${partner.name} doit confirmer`))}
+              }, () => toast('Envoyée pour validation', `${nameOf(sel.fromUser)} doit confirmer`))}
               budgetTx={state.wallet?.tx?.find(t => t.missionId === sel.id && t.kind === 'credit' && t.status !== 'cancelled')}
               onWallet={() => window.dispatchEvent(new Event('dm-wallet'))}
-              onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), r => { setSelected(null); banner('Mission réussie !', `${partner.name} gagne ${money(sel.points)}${r?.next ? ' · la prochaine est prévue' : ''}`); fanfare(); })}
+              onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), r => { setSelected(null); banner('Mission réussie !', `${nameOf(sel.toUser)} gagne ${money(sel.points)}${r?.next ? ' · la prochaine est prévue' : ''}`); fanfare(); })}
               onStopRepeat={() => act(() => api('POST', `/missions/${sel.id}/stop-repeat`), () => toast('Répétition arrêtée', 'Cette mission ne reviendra plus'))}
               onReact={r => act(() => (r ? api('PUT', `/missions/${sel.id}/reaction`, r) : api('DELETE', `/missions/${sel.id}/reaction`)))}
-              onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${partner.name} doit la refaire`))}
-              onCancel={() => setAsk({ text: `Annuler « ${sel.title} » ? ${partner.name} sera prévenu·e.${sel.budget ? ' Le budget encore en attente est annulé.' : ''}`, yes: 'Annuler la mission', no: 'Garder',
+              onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${nameOf(sel.toUser)} doit la refaire`))}
+              onCancel={() => setAsk({ text: `Annuler « ${sel.title} » ? ${nameOf(sel.fromUser === me.id ? sel.toUser : sel.fromUser)} sera prévenu·e.${sel.budget ? ' Le budget encore en attente est annulé.' : ''}`, yes: 'Annuler la mission', no: 'Garder',
                 onYes: () => act(() => api('POST', `/missions/${sel.id}/cancel`), () => { setSelected(null); toast('Mission annulée', sel.title); }) })}
             />
           )}
@@ -540,14 +554,15 @@ export default function Main({ state: raw, reload, logout, fb }) {
                 () => toast('Ajouté à mes lieux ⭐', `${pl.name || 'Ce lieu'} · retrouve-le dans Proches › Mes lieux`))}
               onMission={pl => {
                 const t = PLACE_TYPES[pl.type] || PLACE_TYPES.restaurant;
-                setDraft({ ...emptyDraft(), title: pl.name ? t.title(pl.name).slice(0, 60) : '', category: t.mission, pos: { lat: pl.lat, lng: pl.lng }, address: pl.name || t.label });
+                if (!duo) { setPlace(null); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); return; }
+                setDraft({ ...emptyDraft(), to: duo.id, title: pl.name ? t.title(pl.name).slice(0, 60) : '', category: t.mission, pos: { lat: pl.lat, lng: pl.lng }, address: pl.name || t.label });
                 setPlace(null); setSelected(null); setSheet('create');
               }} />
           )}
           {!missions.length && !picking && !sel && !place && (
             <div className="empty">
               <b>Votre carte est vide</b>
-              <p>Donne ta première mission à {partner.name} avec le bouton rose.</p>
+              <p>{duo ? `Donne ta première mission à ${duo.name} avec le bouton rose.` : 'Invite un proche avec le bouton rose, puis envoyez-vous des missions.'}</p>
             </div>
           )}
           {geo.err && !geo.denied && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
@@ -605,25 +620,26 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {askShare && !me.shareLocation && !geo.denied && !picking && !sel && !place && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
               <b>📍 Active ta position</b>
-              <p>Loove a besoin de ta localisation : {partner.name} te voit en direct sur sa carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
+              <p>Loove a besoin de ta localisation : {couplePartner ? `${couplePartner.name} te voit` : 'tes proches te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
               <div className="row tight">
                 <button className="btn ghost sm" onClick={closeAskShare}>Plus tard</button>
                 <button className="btn sm" onClick={() => { closeAskShare(); setSharing(true); }}>Activer</button>
               </div>
             </div>
           )}
-          {isCouple
-            ? <button className="fab add" aria-label="Nouvelle mission" onClick={startCreate}>+</button>
-            : <button className="fab add" aria-label={`Proposer une activité à ${duo.name}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'activity', target: { kind: 'user', id: duo.id, name: duo.name } } }))}>+</button>}
+          {!duo
+            ? <button className="fab add" aria-label="Inviter un proche" onClick={() => { toast('Invite un proche', 'Vous pourrez vous envoyer des missions'); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); }}>+</button>
+            : <button className="fab add" aria-label="Nouvelle mission" onClick={startCreate}>+</button>}
         </section>
 
         {tab === 'duo' && !isCouple && duo && (
-          <FriendDuo state={state} duo={duo} now={now} onCouple={() => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); }} />
+          <FriendDuo state={state} duo={duo} now={now} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
         )}
-        {tab === 'duo' && isCouple && (
+        {tab === 'duo' && !duo && <NoDuo me={me} />}
+        {tab === 'duo' && isCouple && couplePartner && (
           <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
-            brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
+            brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}
               offers={state.offers || []} onOffer={offerAct} onNewOffer={sendOffer}
               onChallenge={how => act(() => api('POST', '/challenge', { action: how, ...(geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }), m => {
@@ -644,56 +660,42 @@ export default function Main({ state: raw, reload, logout, fb }) {
             />
           </DuoView>
         )}
-        {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate} />}
+        {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={duo ? startCreate : () => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } }))} />}
       </main>
 
       {levelUp && <LevelUp rank={levelUp} name={me.name} onClose={() => setLevelUp(null)} />}
       <Sheet open={sheet === 'create'} onClose={closeSheet} title="Nouvelle mission">
         {draft && (
           <CreateMission
-            draft={draft} setDraft={setDraft} partner={partner} geo={geo} busy={busy}
+            draft={draft} setDraft={setDraft} partner={who(draft.to) || duo || partner} people={duoPeople} geo={geo} busy={busy}
             onPickMap={pickOnMap} onPlace={placeDraft}
             onSubmit={() => act(
               () => api('POST', '/missions', {
                 title: draft.title, description: draft.description, category: draft.category, points: draft.points,
                 lat: draft.pos.lat, lng: draft.pos.lng, address: draft.address === ADDR_WAIT ? '' : draft.address, dueAt: draft.due || null,
-                budget: parseEuros(draft.budget) || 0, recur: draft.recur || null, autoDone: !!draft.autoDone,
+                recur: draft.recur || null, autoDone: !!draft.autoDone, to: draft.to || duo?.id || null,
               }),
-              m => { toast(`Mission envoyée à ${partner.name}`, m.budget ? `${m.title} · ${eur(m.budget)} dans sa cagnotte` : m.title); setDraft(null); setSheet(null); setTab('map'); setFilter('all'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
+              m => { toast(`Mission envoyée à ${nameOf(m.toUser)}`, m.title); setDraft(null); setSheet(null); setTab('map'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
             )}
           />
         )}
       </Sheet>
 
-      <Sheet open={sheet === 'wallet'} onClose={closeSheet} title="Cagnotte">
-        <Wallet state={state} busy={busy} toast={toast} onPhoto={setPhoto}
-          onOpenMission={id => { const m = missions.find(x => x.id === id); if (m) openMission(m); }}
-          onCredit={(amount, note) => act(() => api('POST', '/wallet/credit', { amount, note }), () => toast('Transfert préparé', `Envoie ${eur(amount)} à ${partner.name}, puis touche « J'ai envoyé l'argent »`))}
-          onGiveBack={(amount, note) => act(() => api('POST', '/wallet/withdraw', { amount, note }), () => toast('Montant mis de côté', `Envoie ${eur(amount)} à ${partner.name}, puis touche « J'ai envoyé l'argent »`))}
-          onAct={(t, action) => act(() => api('POST', `/wallet/${t.id}/${action}`), () => toast(
-            { sent: `${partner.name} va confirmer la réception`, cancel: 'Transfert annulé', approve: `${eur(t.amount)} confirmés ✓`, refuse: 'Transfert refusé' }[action],
-            { sent: 'Tu seras prévenu·e', cancel: '', approve: t.kind === 'credit' ? 'Ajoutés à ta cagnotte' : 'Retour d\'argent confirmé', refuse: `${partner.name} est prévenu·e` }[action],
-            action === 'refuse' ? 'bad' : ''))}
-          onSpend={(amount, note, shot) => act(async () => {
-            const proofId = shot ? (await api('POST', '/images', { kind: 'proof', data: shot })).id : null;
-            return api('POST', '/wallet/spend', { amount, note, ...(proofId ? { proofId } : {}) });
-          }, () => toast('Dépense enregistrée', eur(amount)))} />
-      </Sheet>
 
       <Sheet open={sheet === 'duo'} onClose={closeSheet} title="Mon duo du moment">
         <DuoPicker people={duoPeople} duo={duo} onChoose={id => { chooseDuo(id); bumpDuo(n => n + 1); setSheet(null); const p = duoPeople.find(x => x.id === id); if (p) toast(`Duo : ${me.name} & ${p.name}`, p.relation === 'couple' ? 'Ton couple' : 'Messages, « Je rentre » et activités choisis d\'avance'); }}
           onInvite={() => { setSheet(null); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); }} />
       </Sheet>
       <Sheet open={sheet === 'settings'} onClose={closeSheet} title="Réglages">
-        <Settings me={me} partner={partner} code={state.couple.code} busy={busy} toast={toast} onAvatar={uploadAvatar}
-          accent={state.couple.accent} onAccent={a => { setAccent(a); act(() => api('PUT', '/couple/accent', { accent: a }), () => {}); }}
+        <Settings me={me} partner={partner} couple={!!couplePartner} code={state.couple?.code || ''} busy={busy} toast={toast} onAvatar={uploadAvatar}
+          accent={state.couple?.accent || store.get('loove_accent') || 'rose'} onAccent={a => { setAccent(a); if (state.couple) act(() => api('PUT', '/couple/accent', { accent: a }), () => {}); else store.set('loove_accent', a); }}
           blocked={state.circle?.blocked || []} onUnblock={b => act(() => api('DELETE', `/blocks/${b.id}`), () => toast(`${b.name} débloqué·e`, ''))}
           onShare={setSharing} onMe={(p, msg) => act(() => api('PATCH', '/me', p), () => msg && toast(...msg))}
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
           extra={<SosSettings state={state} toast={toast} onMe={reload} />}
           apps={<DeliverySettings />}
-          onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} />
+          onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} onDeleted={logout} />
       </Sheet>
 
       <Confirm ask={ask} onClose={() => setAsk(null)} />

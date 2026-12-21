@@ -1,6 +1,7 @@
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
+import Intro, { introWanted } from './Intro.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 // fonts are part of the app (no waiting on an outside server when it opens)
 import '@fontsource/oswald/latin-500.css';
@@ -24,7 +25,13 @@ if (location.hash.startsWith('#login=')) {
   history.replaceState(null, '', '/');
 }
 
-createRoot(document.getElementById('root')).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
+// the opening animation plays over the app while it loads underneath
+const showIntro = introWanted();
+function Root() {
+  const [intro, setIntro] = useState(showIntro);
+  return <>{intro && <Intro onDone={() => setIntro(false)} />}<App /></>;
+}
+createRoot(document.getElementById('root')).render(<StrictMode><ErrorBoundary><Root /></ErrorBoundary></StrictMode>);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

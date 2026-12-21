@@ -5,7 +5,6 @@ import { Compat } from './Compat.jsx';
 import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store, seenLabel } from './lib.js';
 import { useAvatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
-import Album from './Album.jsx';
 import ShopList from './ShopList.jsx';
 import { dayKey } from '../../shared/challenges.js';
 
@@ -161,7 +160,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
     [(state.dates || []).filter(d => d.status === 'pending' && d.to === me.id).length, n => `${n} rendez-vous à accepter`, () => document.querySelector('.bsec.dates')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
     [(state.offers || []).filter(o => o.status === 'pending' && o.to === me.id).length, n => `${n} service${n > 1 ? 's' : ''} proposé${n > 1 ? 's' : ''} : réponds vite`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
     [(state.offers || []).filter(o => o.status === 'accepted' && o.from === me.id).length, n => `${n} commande${n > 1 ? 's' : ''} à prendre pour ${state.partner?.name || 'l\'autre'}`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
-    [walletTodo, n => `${n} transfert${n > 1 ? 's' : ''} d'argent à traiter`, onWallet],
   ].filter(([n]) => n > 0);
 
   return (
@@ -204,15 +202,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
       </section>
       {!me.birthDate && onBirth && <BirthAsk busy={busy} onBirth={onBirth} />}
       {brief}
-      <button className="panel potpanel card" onClick={onWallet} aria-label="Ouvrir la cagnotte">
-        <span className="panel-head"><span className="ptitle">Cagnotte</span><span className="link">Ouvrir ›</span></span>
-        <span className="pots">
-          <span className="pot" style={{ '--c': COLORS[me.slot] }}><small>Toi</small><b>{eur(state.wallet?.pots?.[me.id] || 0)}</b></span>
-          <span className="pot" style={{ '--c': COLORS[partner.slot] }}><small>{partner.name}</small><b>{eur(state.wallet?.pots?.[partner.id] || 0)}</b></span>
-        </span>
-        {walletTodo > 0 && <span className="todo-money">{walletTodo} transfert{walletTodo > 1 ? 's' : ''} à traiter ›</span>}
-      </button>
-
       <div className="panel card goalcard">
         <div className="panel-head">
           <h3>Objectif du duo</h3>
@@ -237,10 +226,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
 
       <Fold id="list" title="Liste de courses" summary="Partagée en direct">
         <ShopList scope={`couple:${state.couple.id}`} title="du couple" me={me} names={{ [partner.id]: partner.name }} toast={toast || (() => {})} />
-      </Fold>
-      <Fold id="album" title="Souvenirs" summary="Vos photos, mission après mission" defaultOpen>
-        <Album scope={`couple:${state.couple.id}`} title="Votre album" me={me} names={{ [partner.id]: partner.name }} toast={toast || (() => {})} compact
-          missions={state.missions.filter(m => m.status === 'validated').slice(-20).reverse()} />
       </Fold>
       <Fold id="shop" title="Boutique" summary={`${state.rewards.filter(r => r.offeredBy === partner.id).length} récompense${state.rewards.filter(r => r.offeredBy === partner.id).length > 1 ? 's' : ''} · ${money(bal(me.id).balance)}`}>
         {children}

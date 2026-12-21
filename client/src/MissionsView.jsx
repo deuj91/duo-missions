@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Brief } from './BriefView.jsx';
 
-/* Every mission of the couple: "En cours" (to do, waiting for a check) and "Passées" (won or cancelled) */
-export default function MissionsView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate }) {
+/* Every mission I gave or received (couple and friends): "En cours" (to do, waiting for a check) and "Passées" (won or cancelled) */
+export default function MissionsView({ missions, me, partner, newIds, myPos, now, onOpen, onCreate, who }) {
   const [part, setPart] = useState('now');
   const byDue = (a, b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) || b.createdAt.localeCompare(a.createdAt);
   const live = missions.filter(m => m.status === 'open' || m.status === 'done');
@@ -12,7 +12,7 @@ export default function MissionsView({ missions, me, partner, newIds, myPos, now
   const endAt = m => m.status === 'cancelled' ? m.cancelledAt || m.createdAt : m.validatedAt || m.createdAt;
   const past = missions.filter(m => m.status === 'validated' || m.status === 'cancelled').sort((a, b) => (endAt(b) || '').localeCompare(endAt(a) || '')).slice(0, 150);
   const won = past.filter(m => m.status === 'validated').length;
-  const props = { me, partner, newIds, myPos, now, onOpen };
+  const props = { me, partner, newIds, myPos, now, onOpen, who };
   const Section = ({ title, list, empty }) => (
     <section className="bsec">
       <h3>{title}<span className="count">{list.length}</span></h3>
@@ -32,7 +32,7 @@ export default function MissionsView({ missions, me, partner, newIds, myPos, now
       {part === 'now' ? (<>
         {toValidate.length > 0 && <Section title="À valider par toi" list={toValidate} />}
         <Section title="Pour toi" list={forMe} empty="Rien à faire pour le moment." />
-        <Section title={`Chez ${partner.name}`} list={theirs} empty={`Aucune mission en cours chez ${partner.name}.`} />
+        <Section title="Données par toi" list={theirs} empty="Aucune mission en cours chez tes proches." />
       </>) : (
         <section className="bsec">
           <p className="muted past-sum">{won} réussie{won > 1 ? 's' : ''}{past.length - won ? ` · ${past.length - won} annulée${past.length - won > 1 ? 's' : ''}` : ''}</p>

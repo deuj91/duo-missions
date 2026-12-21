@@ -75,7 +75,7 @@ async def main():
             await expect(nina.get_by_role("alert")).to_contain_text("pas identiques")
             await nina.get_by_label("Encore une fois").fill("nouveaumdp1")
             await nina.get_by_role("button", name="Enregistrer et me connecter").click()
-            await expect(nina.get_by_role("button", name=re.compile("Continuer sans couple"))).to_be_visible(timeout=10000)
+            await expect(nina.locator(".tabs")).to_be_visible(timeout=10000)  # no couple: the full app
             assert api("POST", "/api/auth/login", {"email": "nina@test.fr", "password": "nouveaumdp1"})[0] == 200
             assert "/reset" not in nina.url
 
@@ -120,21 +120,6 @@ async def main():
             await dm.get_by_role("button", name="Retour aux discussions").click(); await moi.get_by_role("button", name="Fermer les discussions").click()
             await dl.get_by_role("button", name="Retour aux discussions").click(); await lea.get_by_role("button", name="Fermer les discussions").click()
 
-            step("Album souvenirs du couple : Moi ajoute une photo, Léa la voit")
-            await moi.locator(".tabs .duo-tab").click()
-            album = moi.locator(".fold", has_text="Souvenirs")
-            await album.locator("input[type=file]").set_input_files(str(HERE / "osm-tile.png"))
-            await album.get_by_label("Légende").fill("Notre coin préféré")
-            await album.get_by_role("button", name="Ajouter aux souvenirs").click()
-            await toast(moi, "Souvenir ajouté")
-            await expect(album.locator(".al-tile")).to_have_count(1)
-            await lea.locator(".tabs .duo-tab").click()
-            la = lea.locator(".fold", has_text="Souvenirs")
-            await expect(la.locator(".al-tile")).to_have_count(1, timeout=10000)
-            await la.locator(".al-tile").click()
-            await expect(lea.locator(".al-cap")).to_contain_text("Notre coin préféré")
-            await lea.keyboard.press("Escape")
-
             step("Bloquer puis débloquer une amie (Nina)")
             mtok = await moi.evaluate("localStorage.dm_token")
             code = api("GET", "/api/invite", None, mtok)[1]["code"]
@@ -159,7 +144,7 @@ async def main():
 
             step("Nina supprime son compte")
             await nina.reload()
-            await nina.get_by_role("button", name=re.compile("Continuer sans couple")).click()
+            await expect(nina.locator(".tabs")).to_be_visible(timeout=10000)
             await nina.get_by_role("button", name="Réglages").click()
             await nina.get_by_role("button", name="Supprimer mon compte").click()
             await nina.get_by_label("Ton mot de passe pour confirmer").fill("mauvais")
