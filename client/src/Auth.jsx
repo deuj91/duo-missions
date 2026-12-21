@@ -86,6 +86,7 @@ export default function Auth({ onToken }) {
           {!(mode === 'forgot' && sent) && <button className="btn" type="submit" disabled={busy}>{busy ? 'Un instant…' : mode === 'register' ? 'Créer mon compte' : mode === 'forgot' ? 'Envoyer le lien' : 'Me connecter'}</button>}
         </div>
       </form>
+      <p className="gate-legal"><a href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
     </main>
   );
 }

@@ -1553,3 +1553,13 @@ test('date de naissance : inscription, réglages, rappels J-7 / J-1 / jour J aux
     assert.ok(sent.some(p => p.title === 'Joyeux anniversaire Ben 🎂'));
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });
+
+test('page publique confidentialité et aide (demandée par l\'App Store)', async () => {
+  for (const u of ['/confidentialite', '/aide']) {
+    const r = await call('GET', u);
+    assert.equal(r.status, 200);
+    const html = r.body.toString();
+    assert.match(html, /Supprimer ton compte/);
+    assert.match(html, /ne vend pas tes données/);
+  }
+});

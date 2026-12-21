@@ -9,6 +9,23 @@ import { dayKey } from '../../shared/challenges.js';
 const HEART = 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z';
 const CAM = 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z';
 
+/** a number that rolls to its new value (points won), instantly when motion is reduced */
+function useCountUp(value, ms = 700) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const a = from.current, b = value;
+    from.current = value;
+    if (a === b || typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(b); return undefined; }
+    let raf, t0;
+    const step = t => { t0 ??= t; const k = Math.min(1, (t - t0) / ms); setShown(Math.round(a + (b - a) * (1 - (1 - k) ** 3))); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, ms]);
+  return shown;
+}
+function Rolling({ value, fmt = v => v }) { return <>{fmt(useCountUp(value))}</>; }
+
 /** One of the two "characters": big portrait cut at an angle, name, rank and points. */
 function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
   const url = useAvatar(user.avatarId);
@@ -33,7 +50,7 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood }) {
         <div className="pname">{user.name}</div>
         {(mine || seen) && <div className={`f-seen${mine || user.online ? ' on' : ''}`} data-testid={mine ? 'my-presence' : 'their-presence'}>{mine ? 'En ligne' : seen}</div>}
         <div className="prank"><span>Niv. {rank.level}</span>{rank.title}</div>
-        <div className="f-pts">{money(balance)}</div>
+        <div className="f-pts"><Rolling value={balance} fmt={money} /></div>
         {mood && mood.day === dayKey()
           ? (mine
             ? <button className="f-mood" data-testid="my-mood" onClick={() => window.dispatchEvent(new Event('dm-mood'))} aria-label="Changer mon humeur du jour">{MOODS[mood.mood]?.emoji} {mood.mood === 'other' ? mood.note : MOODS[mood.mood]?.label}</button>
@@ -158,7 +175,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
       </section>
 
       <div className="statsbar kpis" role="list">
-        <div className="kpi" role="listitem"><small>Mes points</small><b>{money(bal(me.id).balance)}</b></div>
+        <div className="kpi" role="listitem"><small>Mes points</small><b><Rolling value={bal(me.id).balance} fmt={money} /></b></div>
         <div className="kpi" role="listitem"><small>Série</small><b>{run.current} j{run.current > 0 ? ' 🔥' : ''}</b></div>
         <div className="kpi hot" role="listitem" aria-label={`Complicité ${hearts} sur 4`}>
           <small>Complicité</small>

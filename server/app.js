@@ -1,4 +1,5 @@
 import express from 'express';
+import { privacyPage } from './pages/privacy.js';
 import compression from 'compression';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
@@ -2614,6 +2615,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     logger.warn(`[téléphone] ${JSON.stringify({ where: cut(b.where, 40), message: cut(b.message, 300), stack: cut(b.stack, 900), build: cut(b.build, 40), ua: cut(req.get('user-agent'), 180) })}`);
     res.status(204).end();
   });
+
+  // privacy policy and help: public, asked by the App Store
+  app.get(['/confidentialite', '/aide', '/privacy'], (req, res) => { res.setHeader('Cache-Control', 'public, max-age=3600'); res.type('html').send(privacyPage(process.env.SUPPORT_EMAIL || '')); });
 
   app.get('/api/health', async (req, res) => {
     await db.query('SELECT 1');

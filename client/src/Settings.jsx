@@ -119,6 +119,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <button className="btn ghost" onClick={onLogout}>Se déconnecter</button>
         </div>
         <Danger blocked={blocked} onUnblock={onUnblock} onDeleted={onLogout} toast={toast} />
+        <p className="small"><a className="link" href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
       </section>
     </>
   );

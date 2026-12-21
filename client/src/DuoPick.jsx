@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { store } from './lib.js';
-import { Avatar } from './ui.jsx';
+import { MOODS } from '../../shared/moods.js';
+import { Avatar, useAvatar } from './ui.jsx';
 
 /* « Mon duo du moment » : the person shown next to me at the top, chosen in one tap (my couple or a friend).
    It is picked in advance for messages, « Je rentre », « Bien arrivé·e » and activity ideas.
@@ -40,6 +41,72 @@ export function DuoPicker({ people, duo, onChoose, onInvite }) {
       </ul>
       {people.length < 2 && <p className="muted small">Ajoute des amis pour former d'autres duos.</p>}
       <button type="button" className="btn ghost" onClick={onInvite}>Inviter un ami sur Loove</button>
+    </div>
+  );
+}
+
+/* « Nous » with a friend: the two of us, and what we can do together right now */
+const ACT_ICONS = {
+  chat: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z" />,
+  idea: <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" />,
+  home: <><path d="M3 11 12 4l9 7" /><path d="M5 10v10h14V10" /><path d="M10 20v-5h4v5" /></>,
+  ok: <><circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.8 2.8L16 10" /></>,
+};
+function Face({ user, color }) {
+  const url = useAvatar(user.avatarId);
+  return (
+    <div className="f-art" style={{ '--c': color }}>
+      {url ? <img src={url} alt={`Photo de ${user.name}`} /> : (
+        <svg className="silhouette" viewBox="0 0 120 160" aria-hidden="true"><text x="60" y="62" textAnchor="middle">{(user.name || '?').trim().charAt(0).toUpperCase()}</text></svg>
+      )}
+    </div>
+  );
+}
+export function FriendDuo({ state, duo, onCouple, now = Date.now() }) {
+  const me = state.me;
+  const conv = (state.circle?.convs || []).find(v => v.kind === 'dm' && v.with?.includes(duo.id));
+  const bday = (() => {
+    if (!duo.birthday) return null;
+    const [mo, da] = duo.birthday.split('-').map(Number);
+    const t = new Date(now); t.setHours(0, 0, 0, 0);
+    let d = new Date(t.getFullYear(), mo - 1, da); if (d < t) d = new Date(t.getFullYear() + 1, mo - 1, da);
+    const n = Math.round((d - t) / 86400000);
+    return `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} · ${n === 0 ? 'aujourd\'hui 🎉' : n === 1 ? 'demain' : `dans ${n} jours`}`;
+  })();
+  const go = (name, detail) => window.dispatchEvent(new CustomEvent(name, detail ? { detail } : undefined));
+  const actions = [
+    ['chat', 'Écrire', `Discuter avec ${duo.name}`, () => go('dm-chat', conv ? { conv: conv.id } : undefined)],
+    ['idea', 'Proposer', 'Une activité, une sortie', () => go('dm-people', { pane: 'activity', target: { kind: 'user', id: duo.id, name: duo.name } })],
+    ['home', 'Je rentre', `${duo.name} suit ton trajet`, () => go('dm-people', { pane: 'trip' })],
+    ['ok', 'Bien arrivé·e', 'Le prévenir en un tap', () => go('dm-people', { pane: 'arrived' })],
+  ];
+  return (
+    <div className="view duo friend-duo" tabIndex={-1}>
+      <section className="stage hero" aria-label={`Votre duo : ${me.name} et ${duo.name}`}>
+        <div className="portraits fighters">
+          <div className="fighter left mine"><Face user={me} color="#4fb3ff" /><div className="f-info"><div className="pname">{me.name}</div></div></div>
+          <div className="vs fd-mid" aria-hidden="true"><small>Duo</small><b className="fd-amp">&amp;</b><i>Ami·e</i></div>
+          <div className="fighter right"><Face user={duo} color="#b98cff" /><div className="f-info"><div className="pname">{duo.name}</div>
+            <div className={`f-seen${duo.online ? ' on' : ''}`}>{duo.online ? 'En ligne' : 'Hors ligne'}</div></div></div>
+        </div>
+      </section>
+      <div className="fd-actions">
+        {actions.map(([ic, label, sub, fn]) => (
+          <button key={ic} className="fd-act" onClick={fn}>
+            <span className="fd-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{ACT_ICONS[ic]}</svg></span>
+            <b>{label}</b><small>{sub}</small>
+          </button>
+        ))}
+      </div>
+      <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>
+        <h3>{duo.name}</h3>
+        <p className="fd-row"><span>Anniversaire</span><b>{bday || 'pas encore renseigné'}</b></p>
+        {duo.mood && <p className="fd-row"><span>Son humeur envers toi</span><b>{duo.mood.mood === 'other' ? duo.mood.note : `${MOODS[duo.mood.mood]?.emoji || ''} ${MOODS[duo.mood.mood]?.label || ''}`}</b></p>}
+      </section>
+      <button className="panel fd-couple" onClick={onCouple}>
+        <span><b>Revenir à mon couple</b><small>Missions, points, cagnotte et défis avec {state.partner?.name}</small></span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      </button>
     </div>
   );
 }

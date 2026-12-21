@@ -11,7 +11,7 @@ class MapBoundary extends Component {
   componentDidCatch(error) { this.props.onError(error); }
   render() { return this.state.failed ? null : this.props.children; }
 }
-import { useDuo, DuoPicker } from './DuoPick.jsx';
+import { useDuo, DuoPicker, FriendDuo } from './DuoPick.jsx';
 import LevelUp from './LevelUp.jsx';
 import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
@@ -612,7 +612,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
             : <button className="fab add" aria-label={`Proposer une activité à ${duo.name}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'activity', target: { kind: 'user', id: duo.id, name: duo.name } } }))}>+</button>}
         </section>
 
-        {tab === 'duo' && (
+        {tab === 'duo' && !isCouple && duo && (
+          <FriendDuo state={state} duo={duo} now={now} onCouple={() => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); }} />
+        )}
+        {tab === 'duo' && isCouple && (
           <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}

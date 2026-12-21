@@ -95,8 +95,12 @@ export const useAvatar = useImage;
 /** Round avatar: the person's photo, or their initial on their colour. */
 export function Avatar({ user, size = 36, rel }) {
   const url = useAvatar(user?.avatarId);
+  // no photo: the initial on a gradient of the person's own colour (from their id), never a bare grey disc
+  const seed = String(user?.id || user?.name || '');
+  let h = 0; for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
+  const own = COLORS[user?.slot] || `hsl(${h} 80% 62%)`;
   const face = (
-    <span className="avatar" style={{ width: size, height: size, borderColor: rel ? 'transparent' : COLORS[user?.slot] || '#fff', fontSize: size * 0.45 }}>
+    <span className={`avatar${url ? '' : ' noimg'}`} style={{ width: size, height: size, borderColor: rel ? 'transparent' : own, fontSize: size * 0.45, '--av': own, '--av2': `hsl(${(h + 50) % 360} 75% 42%)` }}>
       {url ? <img src={url} alt="" /> : initial(user?.name)}
     </span>
   );
