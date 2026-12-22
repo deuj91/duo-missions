@@ -4,6 +4,8 @@
 import http2 from 'node:http2';
 import crypto from 'node:crypto';
 
+const CATEGORY = { think: 'LOOVE_THINK', ask_home: 'LOOVE_HOME', mission_new: 'LOOVE_MISSION', mission_done: 'LOOVE_VALIDATE', message: 'LOOVE_MESSAGE' };
+
 export function setupApns({ env = process.env, logger = console } = {}) {
   const keyText = (env.APNS_KEY_P8 || '').replace(/\\n/g, '\n').trim();
   const keyId = env.APNS_KEY_ID, teamId = env.APNS_TEAM_ID, bundle = env.APNS_BUNDLE_ID || 'com.loove.app';
@@ -60,8 +62,10 @@ export function setupApns({ env = process.env, logger = console } = {}) {
 
   /** A notification, the same as the web one (title, body, what to open). */
   const alert = (deviceToken, p, opts) => send(deviceToken, {
-    aps: { alert: { title: p.title, body: p.body || '' }, sound: 'default', 'thread-id': p.kind || 'loove', 'mutable-content': 1 },
-    kind: p.kind || null, id: p.id || null, conv: p.conv || null, place: p.place || null,
+    aps: { alert: { title: p.title, body: p.body || '' }, sound: 'default', 'thread-id': p.kind || 'loove', 'mutable-content': 1,
+      // the buttons under the notification (also on the Apple Watch): see ios/App/App/AppDelegate.swift
+      ...(CATEGORY[p.kind] ? { category: CATEGORY[p.kind] } : {}) },
+    kind: p.kind || null, id: p.id || null, conv: p.conv || null, place: p.place || null, by: p.by || null,
   }, { ...opts, collapse: p.kind === 'think' ? undefined : p.id ? String(p.id).slice(0, 64) : undefined });
 
   /** The trip on the lock screen / Dynamic Island: update or end it (iOS 16.1+). */

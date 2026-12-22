@@ -473,6 +473,37 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- V33: seasons: cosmetics won (frames, effects, titles, sounds) and those worn; « Pense à toi » kept for the season XP
+ALTER TABLE users ADD COLUMN IF NOT EXISTS owned TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS look TEXT NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS thinks (
+  id TEXT PRIMARY KEY,
+  from_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS thinks_from ON thinks(from_user, at);
+-- V32: missions in several steps (a quest): each step unlocks on site
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS steps TEXT;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS step_idx INTEGER NOT NULL DEFAULT 0;
+-- V31: words hidden on the map: they open only on site
+CREATE TABLE IF NOT EXISTS geo_notes (
+  id TEXT PRIMARY KEY,
+  from_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  zone_lat DOUBLE PRECISION NOT NULL,
+  zone_lng DOUBLE PRECISION NOT NULL,
+  body TEXT NOT NULL,
+  hint TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  opened_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS geo_notes_to ON geo_notes(to_user) WHERE opened_at IS NULL;
+-- V30: « double ou rien » bets
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS bet BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS bet_lost BOOLEAN NOT NULL DEFAULT false;
 -- V29: the iPhone app: its notification token (APNs), its token to start a Live Activity, and each live trip's token
 CREATE TABLE IF NOT EXISTS native_push (
   token TEXT PRIMARY KEY,

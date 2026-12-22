@@ -10,7 +10,7 @@ export function Brief({ m, me, partner, newIds, myPos, now, onOpen, who }) {
   // the other person of the mission: my couple or a friend
   const person = id => (id === me.id ? me : who?.(id) || partner || { name: '?', slot: 'B' });
   const from = person(m.fromUser), to = person(m.toUser);
-  const st = m.status === 'cancelled' ? `Annulée le ${fmtDate(m.cancelledAt || m.createdAt)}`
+  const st = m.betLost ? `😬 Pari perdu · ${fmtDate(m.cancelledAt || m.createdAt)}` : m.status === 'cancelled' ? `Annulée le ${fmtDate(m.cancelledAt || m.createdAt)}`
     : m.status === 'validated' ? `Réussie le ${fmtDate(m.validatedAt)}`
     : m.status === 'done' ? (m.fromUser === me.id ? 'À valider' : 'En attente de validation')
       : m.toUser === me.id ? `À faire pour ${from.name}` : `En cours chez ${to.name}`;
@@ -29,7 +29,7 @@ export function Brief({ m, me, partner, newIds, myPos, now, onOpen, who }) {
         </small>
         <DueChip iso={m.dueAt} now={now} status={m.status} />
       </span>
-      <span className={`cash${m.status === 'cancelled' ? ' off' : ''}`}>{money(m.points)}</span>
+      <span className={`cash${m.status === 'cancelled' && !m.betLost ? ' off' : ''}${m.betLost ? ' minus' : ''}`}>{m.betLost ? `−${money(m.points)}` : m.bet && m.status !== 'validated' ? `🎲 ${money(m.points * 2)}` : money(m.points)}</span>
     </button>
   );
 }

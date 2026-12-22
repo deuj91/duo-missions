@@ -45,7 +45,7 @@ const ago = iso => {
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, tiles, satellite = false, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
-  showPlaces = true, place = null, onPlace, found = null, myPlaces = null,
+  showPlaces = true, place = null, onPlace, found = null, myPlaces = null, territory = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -161,6 +161,19 @@ export default function MapView({
         .addTo(mineGroup.current);
     }
   }, [myPlaces]);
+  // « Territoires »
+  const terrGroup = useRef(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!terrGroup.current) terrGroup.current = L.layerGroup().addTo(m);
+    terrGroup.current.clearLayers();
+    for (const c of territory?.cells || []) {
+      const col = c.n >= 8 ? '#ffd36e' : c.n >= 3 ? '#ff3d8b' : '#7c4dff';
+      L.rectangle([[c.lat, c.lng], [c.lat + territory.size, c.lng + territory.size]], { color: col, weight: 1.5, fillColor: col, fillOpacity: 0.3, interactive: false }).addTo(terrGroup.current);
+    }
+    if (el.current) el.current.dataset.territory = String((territory?.cells || []).length);
+  }, [territory]);
   useEffect(() => () => { clearTimeout(placesTimer.current); placesReq.current?.abort(); }, []);
   // the tapped place gets a pink ring
   useEffect(() => {

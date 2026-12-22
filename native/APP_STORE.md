@@ -56,6 +56,7 @@ Compte environ 1 h la première fois, puis chaque nouvelle version se publie en 
 | Trajet en direct sur l'écran verrouillé / Dynamic Island | non | **oui** (iOS 16.2+, démarrage auto iOS 17.2+) |
 | « Continuer avec Apple » | non | **oui** |
 | Battement de cœur « Pense à toi » | vibration (Android) | **retour haptique** |
+| Boutons sous les notifications (aussi sur l'**Apple Watch**) : « Renvoyer 💓 », « Oui, je rentre 🏠 », « Valider ✓ », « Répondre ❤️ » | non | **oui** |
 
 ## Fichiers
 - `ios/App/App/LooveNative.swift` : connexion Apple + trajets en direct (pont vers le JS `client/src/native.js`).

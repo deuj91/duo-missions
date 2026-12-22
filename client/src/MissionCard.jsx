@@ -15,7 +15,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay, onReveal, onNudge, personOf }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay, onReveal, onNudge, personOf, onStep }) {
   const [sharing, setSharing] = useState(false);
   const share = async () => {
     setSharing(true);
@@ -92,6 +92,21 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
 
       {m.status === 'done' && mineToDo && <p className="state">Bravo ! En attente de validation par {nameOf(m.fromUser)}.</p>}
       {m.status === 'open' && iGave && <p className="state">En cours chez {nameOf(m.toUser)} · donnée le {fmtDate(m.createdAt)}</p>}
+      {m.steps && (
+        <ol className="quest" aria-label="Étapes de la quête" data-testid="quest">
+          {m.steps.map((s, i) => {
+            const st = i < m.stepIdx || m.status !== 'open' ? 'ok' : i === m.stepIdx ? 'now' : 'next';
+            return (
+              <li key={i} className={`q-${st}${s.locked ? ' locked' : ''}`}>
+                <span className="q-dot" aria-hidden="true">{st === 'ok' ? '✓' : s.locked ? '🔒' : i + 1}</span>
+                <span className="q-tx"><b>{s.title}</b>{!s.locked && s.address && <small>{s.address}</small>}{s.locked && <small>Se dévoile à l'étape d'avant</small>}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {m.bet && (m.status === 'open' || m.status === 'done') && <p className="chips"><span className="chip bet-chip" data-testid="bet-chip">🎲 Pari : {money(m.points * 2)} si réussie avant {new Date(m.dueAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}{new Date(m.dueAt).toDateString() !== new Date().toDateString() ? ` le ${new Date(m.dueAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}` : ''}, sinon −{money(m.points)}</span></p>}
+      {m.betLost && <p className="chips"><span className="chip bet-chip lost">😬 Pari perdu : −{money(m.points)}</span></p>}
       {m.mystery && iGave && m.status === 'open' && <p className="chips"><span className="chip" data-testid="mystery-state">🎁 {m.revealedAt ? `Découverte à ${new Date(m.revealedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : `Mystère : ${nameOf(m.toUser)} ne l'a pas encore ouverte`}</span></p>}
       {m.status === 'done' && iGave && <p className="state">{nameOf(m.toUser)} dit l'avoir faite ({fmtDate(m.doneAt)}).</p>}
       {m.status === 'validated' && <p className="state">Mission réussie le {fmtDate(m.validatedAt)}.</p>}
@@ -134,7 +149,9 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
         <div className="row">
           {m.status === 'open' && mineToDo && (<>
             <button className="btn ghost" onClick={() => setStep('nav')}>Itinéraire</button>
-            <button className="btn" disabled={busy} onClick={() => setStep('proof')}>C'est fait !</button>
+            {m.steps
+              ? <button className="btn" disabled={busy} onClick={onStep} data-testid="quest-step">J'y suis : étape {m.stepIdx + 1}/{m.steps.length}</button>
+              : <button className="btn" disabled={busy} onClick={() => setStep('proof')}>C'est fait !</button>}
           </>)}
           {m.status === 'open' && iGave && onNudge && (
             <button className="btn ghost" disabled={busy || nudgedRecently} onClick={onNudge}>{nudgedRecently ? `Relancé·e à ${new Date(m.nudgedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : `Relancer ${nameOf(m.toUser)} 👀`}</button>

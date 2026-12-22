@@ -30,7 +30,7 @@ export function useDuo(state) {
 export function DuoPicker({ people, duo, onChoose, onInvite }) {
   return (
     <div className="duopick">
-      <p className="muted small">Choisis avec qui tu joues maintenant. Il est choisi d'avance pour les messages, « Je rentre » et les idées d'activités. Les missions à points restent avec ton couple.</p>
+      <p className="muted small">Choisis avec qui tu joues maintenant : missions, messages, « Je rentre » et idées sont préparés pour ce duo.</p>
       <ul className="dp-list" role="radiogroup" aria-label="Mon duo du moment">
         {people.map(p => (
           <li key={p.id}>
@@ -101,7 +101,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
           </button>
         ))}
       </div>
-      <div className="think-row"><ThinkButton user={duo} /></div>
+      <div className="think-row"><div className="think-btns"><ThinkButton user={duo} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}>📍 À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}>💌 Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}>✨ Organiser une soirée</button></div></div>
       {recap}
       <Compat a={me.birthDate} b={duo.birthday} nameA={me.name} nameB={duo.name} />
       <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>

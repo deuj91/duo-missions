@@ -3,7 +3,7 @@ import { BirthPick, birthOk } from './BirthPick.jsx';
 import { signOf } from './zodiac.js';
 import { Compat } from './Compat.jsx';
 import { ThinkButton, useThinkPress } from './Think.jsx';
-import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store, seenLabel } from './lib.js';
+import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store, seenLabel, lookOf, TITLES } from './lib.js';
 import { useAvatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
 import ShopList from './ShopList.jsx';
@@ -41,7 +41,7 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday, on
   const seen = mine ? '' : seenLabel(user, now);
   return (
     <div className={`portrait fighter ${side}${mine ? ' mine' : ''}`} style={{ '--c': COLORS[user.slot] }}>
-      <div className={`f-art${mine ? '' : ' think-ok'}`} {...(mine ? {} : press)}>
+      <div className={`f-art${mine ? '' : ' think-ok'}${lookOf(user.id).frame ? ` ${lookOf(user.id).frame}` : ''}`} {...(mine ? {} : press)}>
         {url
           ? <img src={url} alt={`Photo de ${user.name}`} draggable={false} />
           : (
@@ -54,7 +54,7 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday, on
       <div className="f-info">
         <div className="pname">{user.name}</div>
         {(mine || seen) && <div className={`f-seen${mine || user.online ? ' on' : ''}`} data-testid={mine ? 'my-presence' : 'their-presence'}>{mine ? 'En ligne' : seen}</div>}
-        <div className="prank"><span>Niv. {rank.level}</span>{rank.title}</div>
+        <div className="prank"><span>Niv. {rank.level}</span>{TITLES[lookOf(user.id).title] || rank.title}</div>
         {sign && <div className="f-sign" aria-label={`Signe : ${sign.name}`}><b aria-hidden="true">{sign.sym}</b>{sign.name}</div>}
         <div className="f-pts"><Rolling value={balance} fmt={money} /></div>
         {mood && mood.day === dayKey()
@@ -179,7 +179,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
           <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} onThink={thought} mood={state.moods?.[right.id]} birthday={right.id === me.id ? me.birthDate : right.birthday} />
         </div>
       </section>
-      {partner && <div className="think-row"><div><ThinkButton user={partner} toast={toast} /><small>ou appui long sur sa photo</small></div></div>}
+      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}>📍 À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}>💌 Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}>✨ Organiser une soirée</button></div><small>Pense à toi : ou appui long sur sa photo</small></div></div>}
 
       <div className="statsbar kpis" role="list">
         <div className="kpi" role="listitem"><small>Mes points</small><b><Rolling value={bal(me.id).balance} fmt={money} /></b></div>

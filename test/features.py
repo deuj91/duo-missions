@@ -100,7 +100,7 @@ async def main():
             await moi.locator(".more-opts > summary").click()
             await moi.locator(".opts label", has_text="Chaque semaine").click()
             await expect(moi.locator(".sheet.on")).to_contain_text("la suivante se créera toute seule")
-            await moi.locator("label.check:not(.mystery)").click()
+            await moi.locator("label.check", has_text="Réussie dès l'arrivée").click()
             await moi.get_by_role("button", name="Ma position").click()
             await moi.screenshot(path=str(SHOTS / "f1-creation.png"))
             await moi.get_by_role("button", name=re.compile("Envoyer la mission")).click()

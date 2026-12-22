@@ -82,12 +82,19 @@ const mapMission = r => ({
   dueAt: iso(r.due_at), proofId: r.proof_id || null, budget: r.budget_cents || 0, spent: r.spent_cents ?? null,
   cancelledBy: r.cancelled_by || null, cancelledAt: iso(r.cancelled_at),
   recur: r.recur || null, seriesId: r.series_id || null, autoDone: !!r.auto_done, autoAt: iso(r.auto_at), fromMood: r.from_mood || null,
-  mystery: !!r.mystery, revealedAt: iso(r.revealed_at), nudgedAt: iso(r.nudged_at),
+  mystery: !!r.mystery, revealedAt: iso(r.revealed_at), nudgedAt: iso(r.nudged_at), bet: !!r.bet, betLost: !!r.bet_lost,
+  steps: r.steps ? JSON.parse(r.steps) : null, stepIdx: r.step_idx || 0,
 });
 // a mystery mission is hidden from the one who must do it, until they open it
 const hidden = (r, viewer) => !!r.mystery && !r.revealed_at && r.to_user === viewer && r.status === 'open';
 const MYSTERY = 'Mission mystère';
-const missionFor = (r, viewer) => (hidden(r, viewer) ? { ...mapMission(r), title: MYSTERY, description: '', category: 'surprise', masked: true } : mapMission(r));
+// a quest: the one doing it sees only the steps reached so far
+const lockSteps = (m, r, viewer) => {
+  if (!m.steps || r.to_user !== viewer || r.status !== 'open') return m;
+  const last = m.steps.length - 1;
+  return { ...m, steps: m.steps.map((s, i) => (i <= m.stepIdx ? s : { title: i === last ? 'Étape finale' : `Étape ${i + 1}`, locked: true })) };
+};
+const missionFor = (r, viewer) => lockSteps(hidden(r, viewer) ? { ...mapMission(r), title: MYSTERY, description: '', category: 'surprise', masked: true } : mapMission(r), r, viewer);
 const mapReward = r => ({ id: r.id, offeredBy: r.offered_by, title: r.title, cost: r.cost, createdAt: iso(r.created_at) });
 const mapPurchase = r => ({
   id: r.id, rewardId: r.reward_id, title: r.title, cost: r.cost, buyer: r.buyer, seller: r.seller,
@@ -104,7 +111,8 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from(crypto.randomBytes(6), b => CODE_CHARS[b % CODE_CHARS.length]).join('');
 
 async function balanceOf(q, userId) {
-  const [e] = await q(`SELECT COALESCE(SUM(points),0) AS n FROM missions WHERE to_user=$1 AND status='validated'`, [userId]);
+  // a lost bet takes its points back
+  const [e] = await q(`SELECT COALESCE(SUM(CASE WHEN status='validated' THEN points WHEN bet_lost THEN -points ELSE 0 END),0) AS n FROM missions WHERE to_user=$1 AND (status='validated' OR bet_lost)`, [userId]);
   const [s] = await q(`SELECT COALESCE(SUM(cost),0) AS n FROM purchases WHERE buyer=$1`, [userId]);
   const earned = Number(e.n), spent = Number(s.n);
   return { earned, spent, balance: earned - spent };
@@ -232,7 +240,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // lock-screen notification for the partner of whoever acted
     if (push && alert && event.by) {
       db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [coupleId, event.by])
-        .then(rows => Promise.all(rows.map(async r => push.sendTo(r.id, { ...(await renamed(r.id, event.by, alert)), kind: event.kind, id: event.kind === 'wallet' ? null : event.id || null, ...(event.place ? { place: event.place } : {}), ...(event.conv ? { conv: event.conv } : {}) }))))
+        .then(rows => Promise.all(rows.map(async r => push.sendTo(r.id, { ...(await renamed(r.id, event.by, alert)), kind: event.kind, id: event.kind === 'wallet' ? null : event.id || null, by: event.by || null, ...(event.place ? { place: event.place } : {}), ...(event.conv ? { conv: event.conv } : {}) }))))
         .catch(e => logger.warn?.(`push: ${e.message}`));
     }
   };
@@ -251,7 +259,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const msg = `event: sync\ndata: ${JSON.stringify(event)}\n\n`;
     for (const id of new Set(ids)) for (const res of userRoom.get(`u:${id}`) || []) res.write(msg);
     if (push && alert) {
-      Promise.all([...new Set(ids)].filter(id => id !== event.by).map(async id => push.sendTo(id, { ...(await renamed(id, event.by, alert)), kind: event.kind, id: event.id || null, ...(event.conv ? { conv: event.conv } : {}) })))
+      Promise.all([...new Set(ids)].filter(id => id !== event.by).map(async id => push.sendTo(id, { ...(await renamed(id, event.by, alert)), kind: event.kind, id: event.id || null, by: event.by || null, ...(event.conv ? { conv: event.conv } : {}) })))
         .catch(e => logger.warn?.(`push: ${e.message}`));
     }
   };
@@ -820,6 +828,72 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ home: u?.home_lat != null, who: await homeWatchers(req.user) });
   });
 
+  /* ---------- words hidden on the map (« mots cachés »): the place shows as a zone ~250 m wide, the word opens within 60 m ---------- */
+  const NOTE_OPEN_M = 60, NOTE_ZONE_M = 250;
+  const mapNote = (n, viewer) => ({
+    id: n.id, from: n.from_user, to: n.to_user, hint: n.hint, at: iso(n.created_at), openedAt: iso(n.opened_at),
+    zone: { lat: n.zone_lat, lng: n.zone_lng, r: NOTE_ZONE_M },
+    // the exact spot and the words: for the one who hid it, or once found
+    ...(n.from_user === viewer || n.opened_at ? { body: n.body, lat: n.lat, lng: n.lng } : {}),
+  });
+  async function notesFor(user) {
+    const rows = await db.query(`SELECT * FROM geo_notes WHERE (to_user=$1 OR from_user=$1) AND (opened_at IS NULL OR opened_at > now() - interval '30 days') ORDER BY created_at DESC LIMIT 60`, [user.id]);
+    return rows.map(n => mapNote(n, user.id));
+  }
+  async function canReach(user, otherId) {
+    const [o] = await db.query('SELECT id, name, couple_id FROM users WHERE id=$1', [otherId]);
+    if (!o || o.id === user.id) return null;
+    if (user.couple_id && o.couple_id === user.couple_id) return o;
+    return (await areFriends(user.id, o.id)) ? o : null;
+  }
+  app.post('/api/notes', auth, async (req, res) => {
+    const b = req.body || {};
+    const o = await canReach(req.user, String(b.to || ''));
+    if (!o) fail(404, 'Personne introuvable');
+    const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
+    const body = text(b.body, 'Le mot', 1, 500);
+    const hint = optText(b.hint, 'Indice', 80) || '';
+    const [{ n }] = await db.query('SELECT COUNT(*) AS n FROM geo_notes WHERE from_user=$1 AND opened_at IS NULL', [req.user.id]);
+    if (Number(n) >= 20) fail(409, 'Déjà 20 mots cachés en attente : attends qu\'on en trouve');
+    // the zone shown is shifted at random, so its centre doesn't give the spot away
+    const ang = Math.random() * 2 * Math.PI, d = (0.25 + Math.random() * 0.5) * NOTE_ZONE_M;
+    const zlat = lat + (d * Math.cos(ang)) / 111_320, zlng = lng + (d * Math.sin(ang)) / (111_320 * Math.cos(lat * Math.PI / 180));
+    const [row] = await db.query('INSERT INTO geo_notes(id,from_user,to_user,lat,lng,zone_lat,zone_lng,body,hint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
+      [crypto.randomUUID(), req.user.id, o.id, lat, lng, zlat, zlng, body, hint]);
+    notifyUsers([o.id, req.user.id], { kind: 'note', id: row.id, by: req.user.id }, { title: `💌 ${req.user.name} t'a caché un mot sur la carte`, body: hint ? `Indice : ${hint}` : 'Il ne s\'ouvre que sur place. À toi de le trouver !' });
+    res.status(201).json(mapNote(row, req.user.id));
+  });
+  app.delete('/api/notes/:id', auth, async (req, res) => {
+    const [r] = await db.query('DELETE FROM geo_notes WHERE id=$1 AND from_user=$2 AND opened_at IS NULL RETURNING id, to_user', [req.params.id, req.user.id]);
+    if (!r) fail(404, 'Mot introuvable');
+    notifyUsers([r.to_user, req.user.id], { kind: 'note', id: r.id, by: req.user.id }, null);
+    res.json({ ok: true });
+  });
+  // the phone says where it is: the words close enough open
+  async function openNotes(user, lat, lng, acc = 0) {
+    const rows = await db.query('SELECT * FROM geo_notes WHERE to_user=$1 AND opened_at IS NULL', [user.id]);
+    const found = [];
+    for (const n of rows) {
+      if (metres(lat, lng, n.lat, n.lng) > NOTE_OPEN_M + Math.min(acc || 0, 40)) continue;
+      const [r] = await db.query('UPDATE geo_notes SET opened_at=now() WHERE id=$1 AND opened_at IS NULL RETURNING *', [n.id]);
+      if (!r) continue;
+      found.push(r);
+      notifyUsers([user.id], { kind: 'note_found', id: r.id, by: r.from_user }, { title: '💌 Tu as trouvé un mot caché !', body: 'Ouvre Loove pour le lire' });
+      notifyUsers([r.from_user], { kind: 'note_found', id: r.id, by: user.id }, { title: `${user.name} a trouvé ton mot caché 💌`, body: r.hint || r.body.slice(0, 80) });
+    }
+    return found;
+  }
+  app.post('/api/notes/:id/open', auth, async (req, res) => {
+    const [n] = await db.query('SELECT * FROM geo_notes WHERE id=$1 AND to_user=$2', [req.params.id, req.user.id]);
+    if (!n) fail(404, 'Mot introuvable');
+    if (n.opened_at) return res.json(mapNote(n, req.user.id));
+    const lat = coord(req.body?.lat, 'Latitude', 90), lng = coord(req.body?.lng, 'Longitude', 180);
+    const far = Math.round(metres(lat, lng, n.lat, n.lng));
+    if (far > NOTE_OPEN_M + Math.min(Number(req.body?.acc) || 0, 40)) return res.status(409).json({ error: far < 150 ? 'Tu chauffes… 🔥' : far < 400 ? 'Tu t\'approches' : 'Encore loin', far: far < 150 ? 'hot' : far < 400 ? 'warm' : 'cold' });
+    const [r] = (await openNotes(req.user, lat, lng, Number(req.body?.acc) || 0)).filter(x => x.id === n.id);
+    res.json(mapNote(r || n, req.user.id));
+  });
+
   async function trackZones(user, lat, lng, acc) {
     if (acc == null || acc > 250) return; // too vague to say "arrived" or "left"
     const zones = await db.query('SELECT * FROM zones WHERE user_id=$1', [user.id]);
@@ -1029,6 +1103,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     app.locals.tripJob = trackTrip(req.user, lat, lng, acc).catch(e => logger.warn?.(`trajet: ${e.message}`));
     // favourite zones: arriving home, leaving work… (after the trip: a trip home that just ended is not told twice)
     app.locals.zoneJob = app.locals.tripJob.then(() => trackZones(req.user, lat, lng, acc)).catch(e => logger.warn?.(`zones: ${e.message}`));
+    app.locals.noteJob = openNotes(req.user, lat, lng, acc).catch(e => logger.warn?.(`notes: ${e.message}`));
     if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
     lastLoc.set(req.user.id, now);
     const [row] = await db.query('UPDATE users SET loc_lat=$1, loc_lng=$2, loc_acc=$3, loc_heading=$4, loc_at=now() WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at',
@@ -1218,13 +1293,24 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (recur && !['daily', 'weekly'].includes(recur)) fail(400, 'Répétition invalide');
     if (b.autoDone != null && typeof b.autoDone !== 'boolean') fail(400, 'Valeur invalide');
     if (b.mystery != null && typeof b.mystery !== 'boolean') fail(400, 'Valeur invalide');
+    if (b.bet != null && typeof b.bet !== 'boolean') fail(400, 'Valeur invalide');
+    if (b.bet && (!b.dueAt || b.recur)) fail(400, 'Un pari a besoin d\'une échéance (et ne se répète pas)');
+    // a quest: 2 to 5 steps, the 1st is the mission's own place; one point per step
+    let steps = null;
+    if (b.steps != null) {
+      if (!Array.isArray(b.steps) || b.steps.length < 1 || b.steps.length > 4) fail(400, 'Une quête a de 2 à 5 étapes');
+      if (b.recur || b.autoDone) fail(400, 'Une quête ne se répète pas et ne se valide pas toute seule');
+      steps = [{ title: m.title, lat: m.lat, lng: m.lng, address: m.address }, ...b.steps.map((s, i) => ({
+        title: text(s?.title, `Étape ${i + 2}`, 2, 60), lat: coord(s?.lat, 'Latitude', 90), lng: coord(s?.lng, 'Longitude', 180), address: optText(s?.address, 'Adresse', 140),
+      }))];
+    }
     // a budget is put straight into the partner's pot, so they can pay for it
     const budget = !pr.coupleId || b.budget == null || b.budget === '' || b.budget === 0 ? 0 : cents(b.budget, 'Budget');
     const row = await db.tx(async q => {
       const [r] = await q(
-        `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents,recur,series_id,auto_done,pair_id,mystery)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
-        [m.id, pr.coupleId, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt, budget || null, recur, recur ? m.id : null, !!b.autoDone, pr.pair, !!b.mystery]);
+        `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents,recur,series_id,auto_done,pair_id,mystery,bet,steps)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
+        [m.id, pr.coupleId, req.user.id, partner.id, m.title, m.description, b.category, steps ? steps.length * points : points, m.lat, m.lng, m.address, m.dueAt, budget || null, recur, recur ? m.id : null, !!b.autoDone, pr.pair, !!b.mystery, !!b.bet, steps ? JSON.stringify(steps) : null]);
       if (budget) { // the budget becomes a transfer to make: it reaches the pot only once the partner confirms receiving it
         await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,mission_id,status) VALUES($1,$2,$3,$4,'credit',$5,$6,$7,'pending')`,
           [crypto.randomUUID(), req.user.couple_id, partner.id, req.user.id, budget, m.title, m.id]);
@@ -1233,8 +1319,32 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     });
     notifyPair(pr.pair, { kind: 'mission_new', id: m.id, by: req.user.id },
       b.mystery ? { title: `🎁 Mission mystère de ${req.user.name}`, body: `Ouvre-la pour découvrir ce qui t'attend · ${money(points)}` }
+        : b.bet ? { title: `🎲 ${req.user.name} te lance un pari`, body: `${m.title} · réussie à temps : ${money(points * 2)}, sinon −${money(points)}` }
         : { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}${budget ? ` · budget ${eur(budget)} à recevoir` : ''}` });
     res.status(201).json(mapMission(row));
+  });
+
+  // a quest: « J'y suis » at the current step; the next one appears, the last one finishes the mission
+  const STEP_M = 150;
+
+  app.post('/api/missions/:id/step', auth, missionPair, async (req, res) => {
+    const [m] = await db.query('SELECT * FROM missions WHERE id=$1 AND pair_id=$2', [req.params.id, req.pair]);
+    if (!m || !m.steps) fail(404, 'Quête introuvable');
+    if (m.to_user !== req.user.id) fail(403, 'Seule la personne qui fait la quête avance');
+    if (m.status !== 'open') fail(409, 'La quête n\'est plus en cours');
+    const steps = JSON.parse(m.steps), i = m.step_idx || 0, cur = steps[i];
+    const lat = coord(req.body?.lat, 'Latitude', 90), lng = coord(req.body?.lng, 'Longitude', 180);
+    const far = Math.round(metres(lat, lng, cur.lat, cur.lng));
+    if (far > STEP_M + Math.min(Number(req.body?.acc) || 0, 50)) return res.status(409).json({ error: `Encore ${far < 1000 ? `${far} m` : `${(far / 1000).toFixed(1).replace('.', ',')} km`} avant l'étape « ${cur.title} »`, far });
+    const last = i >= steps.length - 1;
+    const [r] = last
+      ? await db.query(`UPDATE missions SET status='done', done_at=now(), step_idx=$3 WHERE id=$1 AND step_idx=$2 AND status='open' RETURNING *`, [m.id, i, i + 1])
+      : await db.query(`UPDATE missions SET step_idx=$3, lat=$4, lng=$5, address=$6 WHERE id=$1 AND step_idx=$2 AND status='open' RETURNING *`, [m.id, i, i + 1, steps[i + 1].lat, steps[i + 1].lng, steps[i + 1].address || '']);
+    if (!r) fail(409, 'La quête a déjà avancé');
+    notifyPair(req.pair, { kind: last ? 'mission_done' : 'mission_step', id: m.id, by: req.user.id },
+      last ? { title: `${req.user.name} a fini ta quête 🏁`, body: `${m.title} : à toi de valider` }
+        : { title: `${req.user.name} a passé l'étape ${i + 1}/${steps.length} 🗺️`, body: `${cur.title} ✓ · prochaine : ${steps[i + 1].title}` });
+    res.json(missionFor(r, req.user.id));
   });
 
   // open a mystery mission: its title appears, the sender is told
@@ -1289,7 +1399,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const spent = String(req.pair).startsWith('f:') || sc == null || sc === '' || sc === 0 ? 0 : cents(sc, 'Montant dépensé');
     const row = await db.tx(async q => {
       await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
-      const [r] = await q(`UPDATE missions SET status='done', done_at=now(), proof_id=$4, spent_cents=$5 WHERE id=$1 AND pair_id=$2 AND to_user=$3 AND status='open' RETURNING *`,
+      const [r] = await q(`UPDATE missions SET status='done', done_at=now(), proof_id=$4, spent_cents=$5 WHERE id=$1 AND pair_id=$2 AND to_user=$3 AND status='open' AND steps IS NULL RETURNING *`,
         [req.params.id, req.pair, req.user.id, proofId, spent || null]);
       if (!r) return null;
       if (spent) {
@@ -1326,7 +1436,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   app.post('/api/missions/:id/validate', auth, missionPair, async (req, res) => {
     const out = await db.tx(async q => {
-      const [r] = await q(`UPDATE missions SET status='validated', validated_at=now() WHERE id=$1 AND pair_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
+      // a bet done in time pays double
+      const [r] = await q(`UPDATE missions SET status='validated', validated_at=now(), points = CASE WHEN bet AND due_at IS NOT NULL AND done_at <= due_at THEN points*2 ELSE points END
+        WHERE id=$1 AND pair_id=$2 AND from_user=$3 AND status='done' RETURNING *`,
         [req.params.id, req.pair, req.user.id]);
       return r ? { r, next: await spawnNext(q, r) } : null;
     });
@@ -1345,7 +1457,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.post('/api/missions/:id/arrive', auth, missionPair, async (req, res) => {
     const out = await db.tx(async q => {
       // a later occurrence of a recurring mission only counts close to its due time (no chain of wins while staying on site)
-      const [r] = await q(`UPDATE missions SET status='validated', done_at=now(), validated_at=now(), auto_at=now()
+      const [r] = await q(`UPDATE missions SET status='validated', done_at=now(), validated_at=now(), auto_at=now(), points = CASE WHEN bet AND due_at IS NOT NULL AND now() <= due_at THEN points*2 ELSE points END
         WHERE id=$1 AND pair_id=$2 AND to_user=$3 AND status='open' AND auto_done
           AND (series_id IS NULL OR series_id = id OR due_at IS NULL OR due_at <= now() + interval '12 hours') RETURNING *`, [req.params.id, req.pair, req.user.id]);
       return r ? { r, next: await spawnNext(q, r) } : null;
@@ -2002,7 +2114,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       activityId: p.activity_id, at: iso(p.created_at), votes: Object.fromEntries(pv.filter(v => v.poll_id === p.id).map(v => [v.user_id, v.choice])) }));
     const [hm] = await db.query('SELECT home_lat, home_lng FROM users WHERE id=$1', [user.id]);
     return {
-      walls: await wallsFor(user), sos: await sosFor(user), zones: await zonesFor(user),
+      walls: await wallsFor(user), sos: await sosFor(user), zones: await zonesFor(user), notes: await notesFor(user),
+      looks: await lookFor([user.id, ...(partner ? [partner.id] : []), ...friends.map(f => f.id)]),
       day, mine, matches, board, polls, trips: await tripsFor(user), home: hm?.home_lat != null ? { lat: hm.home_lat, lng: hm.home_lng } : null,
       blocked: blocked.map(b => ({ id: b.id, name: b.name })),
       requests: incoming.map(u => ({ id: u.id, name: u.name, avatarId: null })), asked: outgoing, // photos stay private until friends
@@ -2171,6 +2284,159 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     } catch { res.json({ weather: null }); }
   });
 
+  /* ---------- seasons: one per month, 10 tiers, the cosmetics won stay forever ---------- */
+  const SEASON_TIERS = [0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400];
+  const REWARDS = {
+    2: { id: 'frame-neon', kind: 'frame', name: 'Cadre néon rose' },
+    3: { id: 'fx-hearts', kind: 'effect', name: 'Victoire : pluie de cœurs' },
+    4: { id: 'title-agent', kind: 'title', name: 'Titre : Agent spécial' },
+    5: { id: 'frame-gold', kind: 'frame', name: 'Cadre or 24 carats' },
+    6: { id: 'fx-fireworks', kind: 'effect', name: 'Victoire : feu d\'artifice' },
+    7: { id: 'sound-synth', kind: 'sound', name: 'Son de victoire synthwave' },
+    8: { id: 'frame-rainbow', kind: 'frame', name: 'Cadre arc-en-ciel animé' },
+    9: { id: 'title-legend', kind: 'title', name: 'Titre : Légende de la ville' },
+    10: { id: 'frame-diamond', kind: 'frame', name: 'Cadre diamant' },
+  };
+  const ALL_REWARDS = Object.values(REWARDS);
+  const MONTHS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+  async function seasonOf(user) {
+    const now = localNow(user.tz), y = now.getFullYear(), mo = now.getMonth();
+    const start = new Date(Date.UTC(y, mo, 1) - 14 * 3600_000).toISOString(); // a little margin for time zones
+    const end = new Date(Date.UTC(mo === 11 ? y + 1 : y, (mo + 1) % 12, 1)).toISOString();
+    const [x] = await db.query(`SELECT
+        (SELECT COUNT(*) FROM missions WHERE to_user=$1 AND status='validated' AND validated_at >= $2) AS did,
+        (SELECT COALESCE(SUM(GREATEST(json_array_length(steps::json) - 1, 0)),0) FROM missions WHERE to_user=$1 AND status='validated' AND steps IS NOT NULL AND validated_at >= $2) AS steps,
+        (SELECT COUNT(*) FROM missions WHERE to_user=$1 AND status='validated' AND bet AND validated_at >= $2) AS bets,
+        (SELECT COUNT(*) FROM missions WHERE from_user=$1 AND status='validated' AND validated_at >= $2) AS gave,
+        (SELECT COUNT(*) FROM geo_notes WHERE to_user=$1 AND opened_at >= $2) AS found,
+        (SELECT COUNT(*) FROM geo_notes WHERE from_user=$1 AND opened_at >= $2) AS hid,
+        (SELECT COUNT(*) FROM (SELECT 1 FROM thinks WHERE from_user=$1 AND at >= $2 GROUP BY to_user, date_trunc('day', at)) t) AS thought`, [user.id, start]);
+    const parts = { missions: Number(x.did) * 100, quests: Number(x.steps) * 25, bets: Number(x.bets) * 50, given: Number(x.gave) * 40, notes: Number(x.found) * 60 + Number(x.hid) * 30, hearts: Number(x.thought) * 10 };
+    const xp = Object.values(parts).reduce((a, b) => a + b, 0);
+    const tier = SEASON_TIERS.filter(t => xp >= t).length;
+    // what this season unlocked is kept forever
+    const [u] = await db.query('SELECT owned, look FROM users WHERE id=$1', [user.id]);
+    const owned = new Set(JSON.parse(u.owned || '[]'));
+    let changed = false;
+    for (let t = 2; t <= tier; t++) if (REWARDS[t] && !owned.has(REWARDS[t].id)) { owned.add(REWARDS[t].id); changed = true; }
+    if (changed) await db.query('UPDATE users SET owned=$2 WHERE id=$1', [user.id, JSON.stringify([...owned])]);
+    return { id: `${y}-${String(mo + 1).padStart(2, '0')}`, name: `Saison ${MONTHS[mo]}`, endsAt: end, xp, tier, parts,
+      next: tier < SEASON_TIERS.length ? SEASON_TIERS[tier] : null, prev: SEASON_TIERS[tier - 1],
+      tiers: SEASON_TIERS.map((t, i) => ({ n: i + 1, xp: t, reward: REWARDS[i + 1] || null })),
+      owned: [...owned], look: JSON.parse(u.look || '{}'), rewards: ALL_REWARDS };
+  }
+  app.get('/api/season', auth, async (req, res) => res.json(await seasonOf(req.user)));
+  app.put('/api/look', auth, async (req, res) => {
+    const [u] = await db.query('SELECT owned FROM users WHERE id=$1', [req.user.id]);
+    const owned = new Set(JSON.parse(u.owned || '[]'));
+    const look = {};
+    for (const k of ['frame', 'effect', 'title', 'sound']) {
+      const v = req.body?.[k];
+      if (v == null || v === '') continue;
+      const r = ALL_REWARDS.find(x => x.id === v && x.kind === k);
+      if (!r || !owned.has(v)) fail(403, 'Pas encore gagné : continue la saison !');
+      look[k] = v;
+    }
+    await db.query('UPDATE users SET look=$2 WHERE id=$1', [req.user.id, JSON.stringify(look)]);
+    notifyUsers([req.user.id, ...(await relatedIds(req.user.id))], { kind: 'look', by: req.user.id }, null);
+    res.json({ look });
+  });
+  const lookFor = async ids => Object.fromEntries((ids.length ? await db.query('SELECT id, look FROM users WHERE id = ANY($1)', [ids]) : [])
+    .map(r => [r.id, JSON.parse(r.look || '{}')]).filter(([, l]) => Object.keys(l).length));
+
+  const planLimit = limiter({ windowMs: 60_000, max: 6 });
+  /* ---------- the evening planner: « samedi soir, 60 €, italien + cocktails » → a walk, dinner, a last drink nearby ---------- */
+  const PRICE = { PRICE_LEVEL_INEXPENSIVE: 1, PRICE_LEVEL_MODERATE: 2, PRICE_LEVEL_EXPENSIVE: 3, PRICE_LEVEL_VERY_EXPENSIVE: 4 };
+  async function placesNear(q, lat, lng, radius = 3000) {
+    const r = await fetchImpl(`${placesBase}/places:searchText`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': placesKey,
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.location,places.shortFormattedAddress,places.rating,places.userRatingCount,places.priceLevel,places.primaryType' },
+      body: JSON.stringify({ textQuery: q, maxResultCount: 12, languageCode: 'fr', locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius } } }),
+    }).catch(() => null);
+    if (!r || !r.ok) return [];
+    return ((await r.json()).places || []).filter(p => p.location).map(p => ({
+      gid: p.id, name: p.displayName?.text || q, lat: p.location.latitude, lng: p.location.longitude, address: p.shortFormattedAddress || '',
+      rating: p.rating ?? null, votes: p.userRatingCount || 0, price: PRICE[p.priceLevel] || null, dist: Math.round(metres(lat, lng, p.location.latitude, p.location.longitude)),
+    }));
+  }
+  const CUISINES = { italien: 'restaurant italien', japonais: 'restaurant japonais sushi', burger: 'burger', libanais: 'restaurant libanais', grec: 'taverne grecque', indien: 'restaurant indien', mexicain: 'restaurant mexicain', pizza: 'pizzeria', fruits_de_mer: 'restaurant fruits de mer', vegetarien: 'restaurant végétarien' };
+  const AFTERS = { cocktails: 'bar à cocktails', dessert: 'glacier dessert', cinema: 'cinéma', vin: 'bar à vin', karaoke: 'karaoké' };
+  app.post('/api/plan', auth, planLimit, async (req, res) => {
+    if (!placesKey) return res.status(404).json({ error: 'Recherche Google non configurée' });
+    const b = req.body || {};
+    const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
+    const budget = Math.max(10, Math.min(500, Number(b.budget) || 60)); // for two, in euros
+    const maxPrice = budget <= 40 ? 1 : budget <= 80 ? 2 : budget <= 150 ? 3 : 4;
+    const likes = Array.isArray(b.likes) ? b.likes.map(String).slice(0, 8) : [];
+    const cuisine = likes.find(l => CUISINES[l]) || null, after = likes.find(l => AFTERS[l]) || 'dessert', walk = likes.includes('balade');
+    const score = p => (p.rating || 3.8) * Math.log10(10 + p.votes) - p.dist / 2500 - (p.price && p.price > maxPrice ? 9 : 0);
+    const best = l => l.filter(p => !p.price || p.price <= maxPrice + 0).sort((x, y) => score(y) - score(x))[0] || l.sort((x, y) => score(y) - score(x))[0] || null;
+    const dinner = best(await placesNear(CUISINES[cuisine] || 'restaurant', lat, lng, 4000));
+    if (!dinner) fail(404, 'Pas de restaurant trouvé autour : essaie une autre envie');
+    const last = best(await placesNear(AFTERS[after], dinner.lat, dinner.lng, 1200));
+    const stroll = walk ? best(await placesNear('parc promenade', dinner.lat, dinner.lng, 1500)) : null;
+    // times: tonight, tomorrow or Saturday, from 19:00
+    const now = localNow(req.user.tz), day = b.when === 'demain' ? 1 : b.when === 'samedi' ? ((6 - now.getDay() + 7) % 7 || 7) : 0;
+    const at = h => { const d = new Date(now); d.setDate(d.getDate() + day); d.setHours(h, h % 1 ? 30 : 0, 0, 0); return d.toISOString().slice(0, 16); };
+    const steps = [];
+    if (stroll) steps.push({ kind: 'balade', title: `Balade : ${stroll.name}`, time: at(19), place: stroll });
+    steps.push({ kind: 'diner', title: `Dîner : ${dinner.name}`, time: at(stroll ? 20 : 19.5), place: dinner, price: dinner.price });
+    if (last) steps.push({ kind: after, title: `${after === 'cocktails' ? 'Cocktails' : after === 'cinema' ? 'Cinéma' : after === 'vin' ? 'Un verre de vin' : after === 'karaoke' ? 'Karaoké' : 'Dessert'} : ${last.name}`, time: at(22), place: last });
+    const euro = ['', '€', '€€', '€€€', '€€€€'];
+    res.json({ when: b.when || 'ce soir', budget, steps, note: `${dinner.price ? `Dîner ${euro[dinner.price]}` : 'Prix du dîner inconnu'} · budget ${budget} € pour deux` });
+  });
+
+  // « Territoires »: the city coloured by the missions won with a duo; a zone ≈ 550 m (0.005°)
+  const CELL = 0.005;
+  app.get('/api/territory', auth, async (req, res) => {
+    const other = String(req.query.with || '');
+    let rows;
+    if (other) {
+      const o = await canReach(req.user, other);
+      if (!o) fail(404, 'Personne introuvable');
+      const pair = req.user.couple_id && o.couple_id === req.user.couple_id ? req.user.couple_id : pairId(req.user.id, o.id);
+      rows = await db.query(`SELECT to_user, lat, lng, steps, validated_at FROM missions WHERE pair_id=$1 AND status='validated'`, [pair]);
+    } else rows = await db.query(`SELECT to_user, lat, lng, steps, validated_at FROM missions WHERE (from_user=$1 OR to_user=$1) AND status='validated'`, [req.user.id]);
+    const cells = new Map();
+    const add = (lat, lng, by, at) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      const cy = Math.floor(lat / CELL), cx = Math.floor(lng / CELL), k = `${cy}:${cx}`;
+      const c = cells.get(k) || { lat: cy * CELL, lng: cx * CELL, n: 0, me: 0, them: 0, first: at };
+      c.n++; if (by === req.user.id) c.me++; else c.them++;
+      if (at && (!c.first || at < c.first)) c.first = at;
+      cells.set(k, c);
+    };
+    for (const r of rows) {
+      const pts = r.steps ? JSON.parse(r.steps) : [{ lat: r.lat, lng: r.lng }];
+      for (const p of pts) add(Number(p.lat), Number(p.lng), r.to_user, iso(r.validated_at));
+    }
+    const list = [...cells.values()].sort((a, b) => b.n - a.n);
+    res.json({ size: CELL, cells: list, zones: list.length, missions: rows.length, best: list[0] || null });
+  });
+
+  // « À mi-chemin »: the point halfway between me and a proche who shares a position; for a friend it's rounded
+  // to ~1 km, so the middle never gives away where they are exactly
+  app.get('/api/midpoint', auth, async (req, res) => {
+    const [o] = await db.query('SELECT id, couple_id, share_loc, loc_lat, loc_lng, loc_at FROM users WHERE id=$1', [String(req.query.with || '')]);
+    if (!o || o.id === req.user.id) fail(404, 'Personne introuvable');
+    const couple = req.user.couple_id && o.couple_id === req.user.couple_id;
+    if (!couple && !(await areFriends(req.user.id, o.id))) fail(404, 'Personne introuvable');
+    const [me] = await db.query('SELECT loc_lat, loc_lng, loc_at FROM users WHERE id=$1', [req.user.id]);
+    const lat = Number(req.query.lat ?? me?.loc_lat), lng = Number(req.query.lng ?? me?.loc_lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return res.json({ mid: null, reason: 'me' });
+    const fresh = o.share_loc && o.loc_at && Date.now() - new Date(o.loc_at).getTime() < 6 * 3600_000 && o.loc_lat != null;
+    if (!fresh) return res.json({ mid: null, reason: 'them' });
+    const r = Math.PI / 180;
+    const [la1, lo1, la2, lo2] = [lat * r, lng * r, o.loc_lat * r, o.loc_lng * r];
+    const bx = Math.cos(la2) * Math.cos(lo2 - lo1), by = Math.cos(la2) * Math.sin(lo2 - lo1);
+    let mlat = Math.atan2(Math.sin(la1) + Math.sin(la2), Math.sqrt((Math.cos(la1) + bx) ** 2 + by ** 2)) / r;
+    let mlng = (lo1 + Math.atan2(by, Math.cos(la1) + bx)) / r;
+    let km = metres(lat, lng, o.loc_lat, o.loc_lng) / 1000;
+    if (!couple) { mlat = Math.round(mlat * 100) / 100; mlng = Math.round(mlng * 100) / 100; km = Math.round(km); }
+    res.json({ mid: { lat: mlat, lng: mlng }, km, exact: !!couple });
+  });
+
   // « Pense à toi » 💓: a heartbeat on the other phone (couple partner or friend), a few per minute at most
   const thinkLog = new Map(); // "from:to" -> recent send times
   app.post('/api/think', auth, async (req, res) => {
@@ -2184,6 +2450,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const recent = (thinkLog.get(k) || []).filter(x => t - x < 60_000);
     if (recent.length >= 6) fail(429, 'Doucement 😄 Ton cœur est bien arrivé');
     thinkLog.set(k, [...recent, t]);
+    db.query('INSERT INTO thinks(id,from_user,to_user) VALUES($1,$2,$3)', [crypto.randomUUID(), req.user.id, o.id]).catch(() => {});
     notifyUsers([o.id], { kind: 'think', by: req.user.id, name: req.user.name, couple: !!couple }, { title: `💓 ${req.user.name} pense à toi`, body: couple ? 'Un petit battement de cœur, juste comme ça' : 'Un petit coucou, juste comme ça' });
     res.json({ ok: true });
   });
@@ -2739,6 +3006,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     for (const m of due) {
       notifyPair(m.pair_id, { kind: 'reminder', id: m.id });
       if (push) push.sendTo(m.to_user, { title: 'Plus qu\'une heure !', body: hidden(m, m.to_user) ? MYSTERY : m.title, kind: 'reminder', id: m.id }).catch(() => {});
+    }
+    // bets not done in time: lost, the points go back
+    const lost = await db.query(`UPDATE missions SET status='cancelled', cancelled_at=now(), bet_lost=true
+      WHERE status='open' AND bet AND due_at IS NOT NULL AND due_at < now() RETURNING id, pair_id, from_user, to_user, title, points`);
+    for (const m of lost) {
+      notifyPair(m.pair_id, { kind: 'bet_lost', id: m.id });
+      if (push) {
+        push.sendTo(m.to_user, { title: `Pari perdu 😬 −${money(m.points)}`, body: m.title, kind: 'bet_lost', id: m.id }).catch(() => {});
+        push.sendTo(m.from_user, { title: 'Tu as gagné ton pari 😎', body: `${m.title} n'a pas été faite à temps`, kind: 'bet_lost', id: m.id }).catch(() => {});
+      }
     }
     const soon = await db.query(`UPDATE dates SET reminded=true WHERE status='accepted' AND NOT reminded AND at > now() AND at <= now() + interval '1 hour'
       RETURNING id, couple_id, from_user, to_user, place_name`);

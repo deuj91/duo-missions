@@ -8,7 +8,7 @@ const toLocalInput = d => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export default function CreateMission({ draft, setDraft, partner, people = [], geo, busy, onPickMap, onPlace, onSubmit, ideas = null }) {
+export default function CreateMission({ draft, setDraft, partner, people = [], geo, busy, onPickMap, onPlace, onSubmit, ideas = null, onPickStep }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
@@ -26,7 +26,10 @@ export default function CreateMission({ draft, setDraft, partner, people = [], g
   }));
   const set = (k, v) => setDraft(d => ({ ...d, [k]: v }));
   const dueOk = !draft.due || Date.parse(draft.due) > Date.now();
-  const ready = draft.title.trim().length >= 2 && draft.pos && dueOk;
+  const qSteps = draft.quest ? draft.steps || [] : [];
+  const questOk = !draft.quest || (qSteps.length >= 1 && qSteps.every(s => s.title?.trim().length >= 2 && s.pos));
+  const ready = draft.title.trim().length >= 2 && draft.pos && dueOk && questOk;
+  const setSteps = fn => setDraft(d => ({ ...d, steps: fn(d.steps || []) }));
 
   async function search(e) {
     e.preventDefault();
@@ -39,7 +42,7 @@ export default function CreateMission({ draft, setDraft, partner, people = [], g
     } catch { setErr('Recherche indisponible pour le moment.'); } finally { setSearching(false); }
   }
 
-  const extras = !!(draft.recur || draft.autoDone || (draft.dueKey && draft.dueKey !== 'none'));
+  const extras = !!(draft.recur || draft.autoDone || draft.bet || (draft.dueKey && draft.dueKey !== 'none'));
   return (
     <form className="create" onSubmit={e => { e.preventDefault(); if (ready) onSubmit(); }}>
       {people.length > 1 ? (
@@ -130,6 +133,27 @@ export default function CreateMission({ draft, setDraft, partner, people = [], g
 
       </section>
 
+      <label className={`check quest-t${draft.quest ? ' on' : ''}`}>
+        <input type="checkbox" checked={!!draft.quest} onChange={e => setDraft(d => ({ ...d, quest: e.target.checked, recur: e.target.checked ? '' : d.recur, autoDone: e.target.checked ? false : d.autoDone, steps: e.target.checked && !(d.steps || []).length ? [{ title: '', pos: null, address: '' }] : d.steps }))} />
+        <span><b>🗺️ Quête en plusieurs étapes</b><small>Comme une mission de GTA : chaque étape se dévoile quand {partner.name} arrive à la précédente. 1 point par étape.</small></span>
+      </label>
+      {draft.quest && (
+        <ol className="quest-edit" data-testid="quest-edit">
+          <li><span className="q-dot">1</span><span className="q-tx"><b>{draft.title.trim() || 'Le titre de la mission'}</b><small>{draft.pos ? draft.address || 'Le lieu de la mission' : 'Choisis le lieu de la mission plus haut'}</small></span></li>
+          {qSteps.map((s, i) => (
+            <li key={i}>
+              <span className="q-dot">{i + 2}</span>
+              <span className="q-tx">
+                <input className="in" aria-label={`Étape ${i + 2}`} maxLength={60} placeholder={i === qSteps.length - 1 ? 'Étape finale : la surprise 🎬' : 'Ce qu\'il faut faire ici'} value={s.title}
+                  onChange={e => setSteps(l => l.map((x, k) => (k === i ? { ...x, title: e.target.value } : x)))} />
+                <button type="button" className={`btn sm ${s.pos ? 'ghost' : ''}`} onClick={() => onPickStep?.(i)}>{s.pos ? `📍 ${s.address || 'Lieu choisi'}` : '📍 Choisir le lieu'}</button>
+              </span>
+              <button type="button" className="x sm" aria-label={`Retirer l'étape ${i + 2}`} onClick={() => setSteps(l => l.filter((_, k) => k !== i))}>×</button>
+            </li>
+          ))}
+          {qSteps.length < 4 && <li><button type="button" className="btn ghost sm" onClick={() => setSteps(l => [...l, { title: '', pos: null, address: '' }])}>+ Ajouter une étape</button></li>}
+        </ol>
+      )}
       <label className={`check mystery${draft.mystery ? ' on' : ''}`}>
         <input type="checkbox" checked={!!draft.mystery} onChange={e => set('mystery', e.target.checked)} />
         <span><b>🎁 Mission mystère</b><small>{partner.name} voit seulement « Mission mystère » et le lieu, jusqu'à l'ouvrir. Tu sauras quand c'est fait.</small></span>
@@ -168,6 +192,11 @@ export default function CreateMission({ draft, setDraft, partner, people = [], g
         )}
         {!dueOk && <p className="err">Cette heure est déjà passée.</p>}
       </fieldset>
+
+      <label className={`check bet${draft.bet ? ' on' : ''}${!draft.due || draft.recur ? ' off' : ''}`}>
+        <input type="checkbox" disabled={!draft.due || !!draft.recur} checked={!!draft.bet && !!draft.due && !draft.recur} onChange={e => set('bet', e.target.checked)} />
+        <span><b>🎲 Pari double ou rien</b><small>{!draft.due ? 'Choisis d\'abord une échéance.' : draft.recur ? 'Pas de pari sur une mission qui se répète.' : `Réussie à temps : ${partner.name} gagne le double. Sinon, ${partner.name === 'ton duo' ? 'il' : partner.name} perd les points de la mission.`}</small></span>
+      </label>
 
       </details>
 

@@ -534,3 +534,9 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine !== false) flushOutbox(); });
   setInterval(() => { if (outbox.list().length && navigator.onLine !== false) flushOutbox(); }, 20_000);
 }
+
+/* ---------- seasons: what each person wears (frame, title, victory effect and sound) ---------- */
+let looks = {};
+export const setLooks = l => { looks = l || {}; };
+export const lookOf = id => looks[id] || {};
+export const TITLES = { 'title-agent': 'Agent spécial', 'title-legend': 'Légende de la ville' };

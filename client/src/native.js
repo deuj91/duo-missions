@@ -79,6 +79,12 @@ export async function startNative() {
     PushNotifications.addListener('registration', t => authed('POST', '/api/push/native', { token: t.value, sandbox }));
     PushNotifications.addListener('pushNotificationActionPerformed', a => {
       const d = a?.notification?.data || {};
+      const act = a?.actionId;
+      // a button under the notification (iPhone or Apple Watch)
+      if (act === 'THINK_BACK' && d.by) { authed('POST', '/api/think', { to: d.by }); return; }
+      if (act === 'GO_HOME') { window.dispatchEvent(new CustomEvent('dm-go-home')); return; }
+      if (act === 'VALIDATE' && d.id) { authed('POST', `/api/missions/${d.id}/validate`, {}); return; }
+      if (act === 'REPLY_HEART' && d.conv) { authed('POST', '/api/messages', { conv: d.conv, body: '❤️' }); return; }
       window.dispatchEvent(new CustomEvent('dm-notif-open', { detail: { type: 'open', kind: d.kind, id: d.id, conv: d.conv, place: d.place } }));
     });
     const p = await PushNotifications.checkPermissions();

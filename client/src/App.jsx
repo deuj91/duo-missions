@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SosAlert } from './Sos.jsx';
 import { setAccent } from './theme.js';
 import { MOODS } from '../../shared/moods.js';
-import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur, flushOutbox, outbox } from './lib.js';
+import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur, flushOutbox, outbox, setLooks, lookOf } from './lib.js';
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
 import { ChatHub, MatchOverlay, InviteAccept } from './Circle.jsx';
@@ -10,6 +10,8 @@ import Welcome from './Welcome.jsx';
 import Main from './Main.jsx';
 import { ThinkReceived, sendThink } from './Think.jsx';
 import { startNative, stopNative, showTripLive } from './native.js';
+import { radio } from './radio.js';
+import { victoryFx } from './victory.js';
 import { useFeedback } from './ui.jsx';
 
 const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
@@ -46,6 +48,7 @@ export default function App() {
   useEffect(() => { if (state?.partner) setPairing(false); }, [state?.partner?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const fb = useFeedback();
   const { toast, banner } = fb;
+  setLooks(state?.circle?.looks); // frames and titles worn (seasons)
   // iPhone app: notifications through Apple, live trips on the lock screen
   useEffect(() => { if (state?.me?.id) startNative(); }, [state?.me?.id]);
   const liveShown = useRef(new Set());
@@ -232,7 +235,16 @@ export default function App() {
           setState(s => (s?.circle ? { ...s, circle: { ...s.circle, trips: (s.circle.trips || []).map(t => (t.id === ev.trip.id ? { ...t, ...ev.trip, watchers: t.watchers } : t)) } } : s));
           return;
         }
-        if (ev.kind === 'think' && ev.by !== stateRef.current?.me.id) setThinkEv({ by: ev.by, name: ev.name, at: Date.now() });
+        if (ev.kind === 'think' && ev.by !== stateRef.current?.me.id) { setThinkEv({ by: ev.by, name: ev.name, at: Date.now() }); radio('think', { name: ev.name }); }
+        if ((ev.kind === 'note' || ev.kind === 'note_found') && ev.id) setTimeout(() => {
+          const st = stateRef.current, n = (st?.circle?.notes || []).find(x => x.id === ev.id), mine = st?.me?.id;
+          if (!n) return;
+          const nm = id => (st.partner?.id === id ? st.partner.name : (st.circle?.friends || []).find(f => f.id === id)?.name || 'Ton proche');
+          const open = () => window.dispatchEvent(new CustomEvent('dm-note-open', { detail: n.id }));
+          if (ev.kind === 'note' && n.to === mine && !n.openedAt) { toast(`💌 ${nm(n.from)} t'a caché un mot`, n.hint ? `Indice : ${n.hint}` : 'Il ne s\'ouvre que sur place', '', open); radio('note'); }
+          if (ev.kind === 'note_found' && n.to === mine) { toast('💌 Tu as trouvé un mot caché !', `De ${nm(n.from)} : touche pour le lire`, '', open); open(); }
+          if (ev.kind === 'note_found' && n.from === mine) toast(`${nm(n.to)} a trouvé ton mot caché 💌`, n.hint || n.body.slice(0, 60), '', open);
+        }, 900);
         if (ev.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: { who: ev.who || [] } }));
         if (ev.kind === 'message_react') {
           window.dispatchEvent(new CustomEvent('dm-msg-react', { detail: ev }));
@@ -243,7 +255,7 @@ export default function App() {
           const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || st?.circle?.people?.[ev.by]?.name || 'Ton duo';
           const m = (st?.missions || []).find(x => x.id === ev.id);
           const open = () => window.dispatchEvent(new CustomEvent('dm-open', { detail: ev.id }));
-          if (ev.kind === 'mission_nudge') toast(`${who} te relance 👀`, m?.title || 'Une mission t\'attend', '', open);
+          if (ev.kind === 'mission_nudge') { toast(`${who} te relance 👀`, m?.title || 'Une mission t\'attend', '', open); radio('nudge', { name: who }); }
           else toast(`${who} a découvert ta mission mystère 🎁`, m?.title || '', '', open);
         }
         if (ev.kind === 'arrived' && ev.by !== stateRef.current?.me.id) {
@@ -402,29 +414,35 @@ export default function App() {
 
   const prev = useRef(null);
   useEffect(() => {
-    if (!state?.partner) { prev.current = null; return; }
+    if (!state?.me) { prev.current = null; return; }
     const before = prev.current;
     prev.current = state;
     if (!before || before.me.id !== state.me.id) return;
-    const me = state.me.id, pName = state.partner.name;
+    const me = state.me.id;
+    // missions now go between any two proches (couple or friends): the name of the other one
+    const nameOf = id => (state.partner?.id === id ? state.partner.name : (state.circle?.friends || []).find(f => f.id === id)?.name || state.circle?.people?.[id]?.name || 'Ton duo');
     const old = new Map(before.missions.map(m => [m.id, m]));
     for (const m of state.missions) {
       const o = old.get(m.id);
+      const pName = nameOf(m.fromUser === me ? m.toUser : m.fromUser);
       // the daily challenge taken up by my partner (I'll validate it); one I took myself is not a "new mission"
       if (!o && m.challengeTaken && m.fromUser === me) toast(`${pName} relève le défi du jour 🎯`, `${m.title} : tu valideras quand c'est fait`);
       else if (!o && m.challengeTaken && m.toUser === me) { /* mine */ }
-      else if (!o && m.toUser === me) toast(m.fromMood ? `Mission du cœur de ${pName} 💗` : `Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
-      else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `${m.autoAt ? 'Arrivé·e sur place · ' : ''}+${money(m.points)} · ${m.title}`); fanfare(); }
-      else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
+      else if (!o && m.toUser === me) { toast(m.fromMood ? `Mission du cœur de ${pName} 💗` : m.bet ? `🎲 ${pName} te lance un pari` : `Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id }))); radio(m.masked ? 'mystery' : m.bet ? 'bet' : 'mission', { name: pName, title: m.title }); }
+      else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `${m.autoAt ? 'Arrivé·e sur place · ' : ''}+${money(m.points)}${m.bet ? ' (pari gagné : x2)' : ''} · ${m.title}`); fanfare(); setTimeout(() => radio('won', { points: money(m.points) }), 900); const lk = lookOf(me); victoryFx(lk.effect, lk.sound); }
+      else if (o && o.status === 'open' && m.status === 'cancelled' && m.betLost && m.toUser === me) { toast(`Pari perdu 😬 −${money(m.points)}`, m.title, 'bad'); radio('betLost'); }
+      else if (o && o.status === 'open' && m.status === 'cancelled' && m.betLost && m.fromUser === me) toast('Tu as gagné ton pari 😎', `${pName} n'a pas fait « ${m.title} » à temps`);
+      else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) { toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id }))); radio('done', { name: pName, title: m.title }); }
       else if (o && o.status === 'done' && m.status === 'open' && m.toUser === me) toast(`${pName} n'a pas validé`, `${m.title} : encore un effort !`);
-      else if (o && o.status !== 'cancelled' && m.status === 'cancelled' && m.cancelledBy !== me) toast(`${pName} a annulé une mission`, m.title, 'bad');
+      else if (o && o.status !== 'cancelled' && m.status === 'cancelled' && m.cancelledBy !== me && !m.betLost) toast(`${pName} a annulé une mission`, m.title, 'bad');
       else if (o && o.status === 'open' && m.status === 'validated' && m.autoAt && m.fromUser === me) toast(`${pName} est arrivé·e sur place ✓`, `Mission réussie : ${m.title}`);
       // a reaction or a little note from my partner
       const ro = (o?.reactions || []).find(r => r.user !== me), rn = (m.reactions || []).find(r => r.user !== me);
       if (o && rn && (!ro || ro.emoji !== rn.emoji || ro.note !== rn.note)) toast(`${pName} a réagi ${rn.emoji || '💬'}`, rn.note ? `« ${rn.note} »` : m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id })));
     }
-    const oldP = new Set(before.purchases.map(p => p.id));
-    for (const p of state.purchases) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
+    const pName = state.partner?.name || 'Ton duo'; // purchases and moods: the couple
+    const oldP = new Set((before.purchases || []).map(p => p.id));
+    for (const p of state.purchases || []) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
     // partner's mood of the day (when no mission came with it: that one has its own notice)
     const pid = Object.keys(state.moods || {}).find(id => id !== me);
     const om = before.moods?.[pid], nm = state.moods?.[pid];

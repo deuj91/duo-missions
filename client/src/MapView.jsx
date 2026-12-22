@@ -64,7 +64,7 @@ function useMarker(mapRef, readyRef) {
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
-  showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null, homePos = null,
+  showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null, homePos = null, territory = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -229,7 +229,7 @@ export default function MapView({
         el.current.dataset.ready = '1';
         // map credits (required by the map's licence) stay folded into the small (i) until tapped
         el.current.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine();
+        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine(); drawTerritory();
         if (latest.current.satellite) applySat();
         flush();
       });
@@ -306,6 +306,26 @@ export default function MapView({
     }
   }
   useEffect(drawMine, [myPlaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  // « Territoires »: the zones won together, coloured from violet (1 mission) to pink-gold (many)
+  const terrRef = useRef(territory);
+  terrRef.current = territory;
+  function drawTerritory() {
+    const m = map.current;
+    if (!m || !ready.current) return;
+    const t = terrRef.current;
+    const fc = { type: 'FeatureCollection', features: (t?.cells || []).map(c => ({ type: 'Feature', properties: { n: c.n },
+      geometry: { type: 'Polygon', coordinates: [[[c.lng, c.lat], [c.lng + t.size, c.lat], [c.lng + t.size, c.lat + t.size], [c.lng, c.lat + t.size], [c.lng, c.lat]]] } })) };
+    try {
+      if (!m.getSource('terr')) {
+        m.addSource('terr', { type: 'geojson', data: fc });
+        const before = m.getLayer('route-casing') ? 'route-casing' : undefined;
+        m.addLayer({ id: 'terr-fill', type: 'fill', source: 'terr', paint: { 'fill-color': ['interpolate', ['linear'], ['get', 'n'], 1, '#7c4dff', 3, '#ff3d8b', 8, '#ffd36e'], 'fill-opacity': 0.32 } }, before);
+        m.addLayer({ id: 'terr-line', type: 'line', source: 'terr', paint: { 'line-color': ['interpolate', ['linear'], ['get', 'n'], 1, '#a98bff', 3, '#ff6fa8', 8, '#ffe39a'], 'line-width': 1.5, 'line-opacity': 0.85 } }, before);
+      } else m.getSource('terr').setData(fc);
+      el.current.dataset.territory = String(fc.features.length);
+    } catch (e) { console.warn('territoires :', e.message); }
+  }
+  useEffect(drawTerritory, [territory]); // eslint-disable-line react-hooks/exhaustive-deps
   // satellite: real aerial photos under the street names and the game layers
   const applySat = () => {
     const m = map.current;

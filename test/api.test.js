@@ -1785,3 +1785,111 @@ test('appli iPhone : « Continuer avec Apple », jetons APNs, trajet en direct s
     assert.ok(ninaId);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });
+
+test('pari double ou rien : gagné à temps = double, raté = points perdus', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('pa@bet.fr'), b = await reg('pb@bet.fr');
+    const ib = (await c2('GET', '/api/state', null, b)).body.me.id;
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+    const due = new Date(Date.now() + 3600_000).toISOString();
+    const base = { to: ib, category: 'cafe', lat: 35.17, lng: 33.36 };
+    assert.equal((await c2('POST', '/api/missions', { ...base, title: 'Sans échéance', bet: true }, a)).status, 400);
+    const win = (await c2('POST', '/api/missions', { ...base, title: 'Café avant 1 h', bet: true, dueAt: due }, a)).body;
+    assert.equal(win.bet, true);
+    await c2('POST', `/api/missions/${win.id}/done`, null, b);
+    const v = (await c2('POST', `/api/missions/${win.id}/validate`, null, a)).body;
+    assert.equal(v.points, win.points * 2);
+    const bal = async () => (await c2('GET', '/api/state', null, b)).body.balances[ib].balance;
+    assert.equal(await bal(), win.points * 2);
+    const lose = (await c2('POST', '/api/missions', { ...base, title: 'Raté', bet: true, dueAt: due }, a)).body;
+    await db.query(`UPDATE missions SET due_at = now() - interval '1 minute' WHERE id=$1`, [lose.id]);
+    await app2.locals.runReminders();
+    const st = (await c2('GET', '/api/state', null, b)).body;
+    const l = st.missions.find(m => m.id === lose.id);
+    assert.equal(l.status, 'cancelled'); assert.equal(l.betLost, true);
+    assert.equal(st.balances[ib].balance, win.points * 2 - lose.points);
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('quêtes, mots cachés, territoires, mi-chemin, saison et planificateur', async () => {
+  const fakePlaces = async (url, o) => {
+    if (!String(url).includes('places:searchText')) return globalThis.fetch(url, o);
+    const q = JSON.parse(o.body).textQuery, c = JSON.parse(o.body).locationBias.circle.center;
+    const mk = (n, dl, price, rating) => ({ id: `${q}-${n}`, displayName: { text: `${q} ${n}` }, location: { latitude: c.latitude + dl, longitude: c.longitude }, shortFormattedAddress: `${n} rue`, rating, userRatingCount: 200, priceLevel: price });
+    return { ok: true, json: async () => ({ places: [mk('cher', 0.001, 'PRICE_LEVEL_VERY_EXPENSIVE', 4.9), mk('bon', 0.002, 'PRICE_LEVEL_MODERATE', 4.6), mk('bof', 0.001, 'PRICE_LEVEL_MODERATE', 3.1)] }) };
+  };
+  const app2 = createApp({ db, secret: 'test-secret', placesKey: 'k', fetchImpl: fakePlaces, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('qa@q.fr'), b = await reg('qb@q.fr'), x = await reg('qx@q.fr');
+    const [ia, ib] = [(await c2('GET', '/api/state', null, a)).body.me.id, (await c2('GET', '/api/state', null, b)).body.me.id];
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+
+    // ---- quest: 3 steps, the next ones hidden from the one doing it
+    const q = (await c2('POST', '/api/missions', { to: ib, title: 'Récupère le colis', category: 'surprise', lat: 35.100, lng: 33.300,
+      steps: [{ title: 'Passe prendre les fleurs', lat: 35.110, lng: 33.300 }, { title: 'Le rendez-vous secret', lat: 35.120, lng: 33.300 }] }, a)).body;
+    assert.equal(q.steps.length, 3); assert.equal(q.points, 3);
+    assert.equal((await c2('POST', '/api/missions', { to: ib, title: 'Trop', category: 'surprise', lat: 35, lng: 33, steps: [1, 2, 3, 4, 5] }, a)).status, 400);
+    let seen = (await c2('GET', '/api/state', null, b)).body.missions.find(m => m.id === q.id);
+    assert.equal(seen.steps[2].locked, true); assert.equal(seen.steps[2].lat, undefined); assert.equal(seen.steps[0].title, 'Récupère le colis');
+    assert.equal((await c2('POST', `/api/missions/${q.id}/done`, null, b)).status, 409); // no shortcut
+    const far = await c2('POST', `/api/missions/${q.id}/step`, { lat: 35.2, lng: 33.3 }, b);
+    assert.equal(far.status, 409); assert.match(far.body.error, /Encore/);
+    assert.equal((await c2('POST', `/api/missions/${q.id}/step`, { lat: 35.1, lng: 33.3 }, a)).status, 403);
+    const s1 = (await c2('POST', `/api/missions/${q.id}/step`, { lat: 35.1001, lng: 33.3 }, b)).body;
+    assert.equal(s1.stepIdx, 1); assert.equal(s1.lat, 35.110); assert.equal(s1.steps[1].locked, undefined); assert.equal(s1.steps[2].locked, true);
+    await c2('POST', `/api/missions/${q.id}/step`, { lat: 35.110, lng: 33.3 }, b);
+    const s3 = (await c2('POST', `/api/missions/${q.id}/step`, { lat: 35.120, lng: 33.3 }, b)).body;
+    assert.equal(s3.status, 'done');
+    assert.equal((await c2('POST', `/api/missions/${q.id}/validate`, null, a)).body.points, 3);
+
+    // ---- territory: the 3 steps light 3 zones
+    const t = (await c2('GET', `/api/territory?with=${ib}`, null, a)).body;
+    assert.equal(t.zones, 3); assert.equal(t.missions, 1); assert.equal(t.cells[0].them, 1);
+    assert.equal((await c2('GET', `/api/territory?with=${ib}`, null, x)).status, 404);
+
+    // ---- hidden note: zone shown, words locked until on site
+    const n = (await c2('POST', '/api/notes', { to: ib, lat: 35.150, lng: 33.350, body: 'Je t\'aime ici', hint: 'Notre banc' }, a)).body;
+    assert.equal(n.body, 'Je t\'aime ici');
+    const nb = (await c2('GET', '/api/state', null, b)).body.circle.notes.find(z => z.id === n.id);
+    assert.equal(nb.body, undefined); assert.equal(nb.lat, undefined); assert.equal(nb.hint, 'Notre banc');
+    assert.ok(Math.abs(nb.zone.lat - 35.15) < 0.004);
+    const hot = await c2('POST', `/api/notes/${n.id}/open`, { lat: 35.1508, lng: 33.350 }, b);
+    assert.equal(hot.status, 409); assert.equal(hot.body.far, 'hot');
+    assert.equal((await c2('POST', '/api/notes', { to: (await c2('GET', '/api/state', null, x)).body.me.id, lat: 35, lng: 33, body: 'x' }, a)).status, 404);
+    await c2('PUT', '/api/location', { lat: 35.1502, lng: 33.3501, acc: 10 }, b); // walking by opens it
+    await wait(150);
+    const opened = (await c2('GET', '/api/state', null, b)).body.circle.notes.find(z => z.id === n.id);
+    assert.equal(opened.body, 'Je t\'aime ici'); assert.ok(opened.openedAt);
+
+    // ---- midpoint: a friend's middle is rounded (~1 km), never exact
+    await c2('PUT', '/api/me', { shareLocation: true }, b);
+    const mp = (await c2('GET', `/api/midpoint?with=${ib}&lat=35.0&lng=33.0`, null, a)).body;
+    assert.ok(mp.mid); assert.equal(mp.exact, false); assert.equal(Math.round(mp.mid.lat * 100), mp.mid.lat * 100);
+    assert.equal((await c2('GET', `/api/midpoint?with=${ia}`, null, x)).status, 404);
+
+    // ---- season: the quest (100 + 2×25), notes, a heart → tier, rewards kept, worn only once won
+    await c2('POST', '/api/think', { to: ia }, b);
+    const sb = (await c2('GET', '/api/season', null, b)).body;
+    assert.equal(sb.parts.missions, 100); assert.equal(sb.parts.quests, 50); assert.equal(sb.parts.notes, 60); assert.equal(sb.parts.hearts, 10);
+    assert.equal(sb.xp, 220); assert.equal(sb.tier, 2); assert.deepEqual(sb.owned, ['frame-neon']);
+    assert.equal((await c2('PUT', '/api/look', { frame: 'frame-gold' }, b)).status, 403);
+    assert.equal((await c2('PUT', '/api/look', { frame: 'frame-neon' }, b)).status, 200);
+    assert.deepEqual((await c2('GET', '/api/state', null, a)).body.circle.looks[ib], { frame: 'frame-neon' });
+
+    // ---- planner: dinner within budget and well rated, then a dessert nearby
+    const plan = (await c2('POST', '/api/plan', { when: 'samedi', budget: 60, likes: ['italien', 'cocktails', 'balade'], lat: 35.17, lng: 33.36 }, a)).body;
+    assert.deepEqual(plan.steps.map(s => s.kind), ['balade', 'diner', 'cocktails']);
+    assert.equal(plan.steps[1].place.name, 'restaurant italien bon');
+    assert.match(plan.steps[2].title, /^Cocktails : bar à cocktails/);
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});

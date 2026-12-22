@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { radio, radioOn, setRadio } from './radio.js';
 import { BirthPick, birthOk } from './BirthPick.jsx';
 import { ACCENTS, setTheme, themeChoice } from './theme.js';
 import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
@@ -80,6 +81,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <span><b>Sur l'écran verrouillé</b><small>{pushText}</small></span>
           {(push === 'on' || push === 'off') && <button className={`btn sm${push === 'on' ? ' ghost' : ''}`} disabled={pBusy} onClick={togglePush}>{push === 'on' ? 'Désactiver' : 'Activer'}</button>}
         </div>
+        <RadioSetting />
         {isIOS && !isStandalone() && (
           <div className="hint">
             <b>Installe l'app sur ton iPhone</b>
@@ -114,6 +116,17 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <p className="small"><a className="link" href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
       </section>
     </>
+  );
+}
+
+/* Radio Loove: the jingle and the voice-over that tell what happens */
+function RadioSetting() {
+  const [on, setOn] = useState(radioOn());
+  return (
+    <div className="setting">
+      <span><b>📻 Radio Loove</b><small>Un jingle et une voix-off façon radio de jeu vidéo annoncent les missions, les « Pense à toi » et les victoires, quand l'app est ouverte.</small></span>
+      <button className={`btn sm${on ? ' ghost' : ''}`} aria-pressed={on} onClick={() => { setRadio(!on); setOn(!on); if (!on) setTimeout(() => radio('won', { points: '3 pts' }), 50); }}>{on ? 'Couper' : 'Allumer'}</button>
+    </div>
   );
 }
 
