@@ -1632,3 +1632,54 @@ test('missions entre amis (sans couple) : envoyer, faire, valider, points ; un i
     assert.equal((await c2('POST', `/api/missions/${m2.body.id}/cancel`, null, sam)).status, 200);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });
+
+test('mission mystère, relance, récap de la semaine, messages hors connexion (une seule fois) et recherche', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const ana = await reg('ana@myst.fr'), bob = await reg('bob@myst.fr'), eve = await reg('eve@myst.fr');
+    const id = async t => (await c2('GET', '/api/state', null, t)).body.me.id;
+    const [ia, ib] = [await id(ana), await id(bob)];
+    const inv = (await c2('GET', '/api/invite', null, ana)).body.code;
+    await c2('POST', '/api/friends', { code: inv }, bob);
+    // mystery: Bob sees neither the title nor the description until he opens it
+    const m = (await c2('POST', '/api/missions', { to: ib, title: 'Acheter des fleurs', description: 'Des pivoines', category: 'romance', lat: 35.17, lng: 33.36, mystery: true }, ana)).body;
+    let seen = (await c2('GET', '/api/state', null, bob)).body.missions.find(x => x.id === m.id);
+    assert.equal(seen.title, 'Mission mystère'); assert.equal(seen.description, ''); assert.equal(seen.masked, true);
+    assert.equal((await c2('GET', '/api/state', null, ana)).body.missions.find(x => x.id === m.id).title, 'Acheter des fleurs');
+    assert.equal((await c2('POST', `/api/missions/${m.id}/reveal`, null, ana)).status, 404); // only the recipient
+    const rv = await c2('POST', `/api/missions/${m.id}/reveal`, null, bob);
+    assert.equal(rv.status, 200); assert.equal(rv.body.title, 'Acheter des fleurs'); assert.ok(rv.body.revealedAt);
+    seen = (await c2('GET', '/api/state', null, bob)).body.missions.find(x => x.id === m.id);
+    assert.equal(seen.title, 'Acheter des fleurs');
+    // nudge: only the sender, once in a while
+    assert.equal((await c2('POST', `/api/missions/${m.id}/nudge`, null, bob)).status, 403);
+    assert.equal((await c2('POST', `/api/missions/${m.id}/nudge`, null, ana)).status, 200);
+    assert.equal((await c2('POST', `/api/missions/${m.id}/nudge`, null, ana)).status, 429);
+    assert.equal((await c2('POST', `/api/missions/${m.id}/nudge`, null, eve)).status, 404);
+    // recap of the week
+    await c2('POST', `/api/missions/${m.id}/done`, null, bob);
+    await c2('POST', `/api/missions/${m.id}/validate`, null, ana);
+    const conv = `dm:${[ia, ib].sort().join(':')}`;
+    const cid = crypto.randomUUID();
+    const s1 = await c2('POST', '/api/messages', { conv, body: 'Merci pour les fleurs 💐', cid }, ana);
+    const s2 = await c2('POST', '/api/messages', { conv, body: 'Merci pour les fleurs 💐', cid }, ana); // sent again after a lost answer
+    assert.equal(s1.status, 201); assert.equal(s2.status, 200); assert.equal(s1.body.id, s2.body.id);
+    assert.equal((await c2('POST', '/api/messages', { conv, body: 'pirate', cid }, bob)).status, 409);
+    assert.equal((await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, bob)).body.messages.length, 1);
+    const rc = (await c2('GET', `/api/recap?with=${ib}`, null, ana)).body;
+    assert.equal(rc.done.them, 1); assert.equal(rc.done.me, 0); assert.equal(rc.points.them, 1);
+    assert.equal(rc.best.title, 'Acheter des fleurs'); assert.equal(rc.messages.total, 1); assert.equal(rc.days.length, 7);
+    assert.equal(rc.days.at(-1).n, 1);
+    assert.equal((await c2('GET', `/api/recap?with=${ia}`, null, eve)).status, 404);
+    // search: case-insensitive, %/_ are plain characters, a stranger is refused
+    assert.equal((await c2('GET', `/api/messages/search?conv=${encodeURIComponent(conv)}&q=FLEURS`, null, bob)).body.messages.length, 1);
+    assert.equal((await c2('GET', `/api/messages/search?conv=${encodeURIComponent(conv)}&q=%25%25`, null, bob)).body.messages.length, 0);
+    assert.equal((await c2('GET', `/api/messages/search?conv=${encodeURIComponent(conv)}&q=fleurs`, null, eve)).status, 404);
+    const ar = (await c2('GET', `/api/messages/around?conv=${encodeURIComponent(conv)}&id=${s1.body.id}`, null, bob)).body;
+    assert.equal(ar.messages[0].id, s1.body.id);
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});

@@ -473,6 +473,10 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- V27: mystery missions (the title stays hidden until opened) and gentle reminders ("relancer")
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS mystery BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS revealed_at TIMESTAMPTZ;
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS nudged_at TIMESTAMPTZ;
 -- V26: missions between any two proches (couple or friends): each mission has a pair; couple_id only for the couple
 ALTER TABLE missions ALTER COLUMN couple_id DROP NOT NULL;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS pair_id TEXT;

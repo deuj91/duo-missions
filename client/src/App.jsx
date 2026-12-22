@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SosAlert } from './Sos.jsx';
 import { setAccent } from './theme.js';
 import { MOODS } from '../../shared/moods.js';
-import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur } from './lib.js';
+import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur, flushOutbox, outbox } from './lib.js';
 import Auth from './Auth.jsx';
 import Pair from './Pair.jsx';
 import { ChatHub, MatchOverlay, InviteAccept } from './Circle.jsx';
@@ -43,6 +43,7 @@ export default function App() {
   useEffect(() => { if (state?.partner) setPairing(false); }, [state?.partner?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const fb = useFeedback();
   const { toast, banner } = fb;
+  useEffect(() => { if (state?.me?.id && outbox.list().length) flushOutbox().then(n => n && toast(n > 1 ? `${n} messages envoyés` : 'Message envoyé', 'Écrits hors connexion, partis avec le réseau')); }, [state?.me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const inflight = useRef(null);
   const inflightCtl = useRef(null), inflightAt = useRef(0);
   const liveLoc = useRef(null);
@@ -88,7 +89,9 @@ export default function App() {
   useEffect(() => {
     const h = e => {
       if (e.data?.type !== 'open') return;
-      if (e.data.kind === 'message') window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv: e.data.conv } }));
+      if (e.data.kind === 'recap') window.dispatchEvent(new CustomEvent('dm-recap-open'));
+      else if (e.data.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: {} }));
+      else if (e.data.kind === 'message') window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv: e.data.conv } }));
       else window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind, place: e.data.place } }));
     };
     navigator.serviceWorker?.addEventListener('message', h);
@@ -211,9 +214,18 @@ export default function App() {
           setState(s => (s?.circle ? { ...s, circle: { ...s.circle, trips: (s.circle.trips || []).map(t => (t.id === ev.trip.id ? { ...t, ...ev.trip, watchers: t.watchers } : t)) } } : s));
           return;
         }
+        if (ev.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: { who: ev.who || [] } }));
         if (ev.kind === 'message_react') {
           window.dispatchEvent(new CustomEvent('dm-msg-react', { detail: ev }));
           return;
+        }
+        if ((ev.kind === 'mission_nudge' && ev.to === stateRef.current?.me.id) || (ev.kind === 'mission_reveal' && ev.by !== stateRef.current?.me.id)) {
+          const st = stateRef.current;
+          const who = (st?.partner?.id === ev.by ? st.partner.name : null) || st?.circle?.friends?.find(f => f.id === ev.by)?.name || st?.circle?.people?.[ev.by]?.name || 'Ton duo';
+          const m = (st?.missions || []).find(x => x.id === ev.id);
+          const open = () => window.dispatchEvent(new CustomEvent('dm-open', { detail: ev.id }));
+          if (ev.kind === 'mission_nudge') toast(`${who} te relance 👀`, m?.title || 'Une mission t\'attend', '', open);
+          else toast(`${who} a découvert ta mission mystère 🎁`, m?.title || '', '', open);
         }
         if (ev.kind === 'arrived' && ev.by !== stateRef.current?.me.id) {
           const st = stateRef.current;

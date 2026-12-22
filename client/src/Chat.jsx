@@ -1,10 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, seenLabel, compressImage, loadImage } from './lib.js';
+import { api, seenLabel, compressImage, loadImage, outbox, flushOutbox } from './lib.js';
 import { WallPicker, useWallStyle, wallFor } from './Wall.jsx';
 import { useDictation, MicButton, Avatar, Lightbox } from './ui.jsx';
 import { ReportForm } from './Report.jsx';
 
 const REACTS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
+// the searched words, highlighted
+function hl(text, q) {
+  const norm = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const i = norm(text).indexOf(norm(q));
+  if (i < 0) return text.length > 90 ? `${text.slice(0, 89)}…` : text;
+  const from = Math.max(0, i - 30);
+  return <>{from > 0 && '…'}{text.slice(from, i)}<mark>{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length, i + q.length + 60)}{i + q.length + 60 < text.length && '…'}</>;
+}
 const fmtSecs = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 const QUICK = ['❤️', '😘', 'J\'arrive !', 'Ok 👍', 'Tu fais quoi ?'];
@@ -39,6 +47,10 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const [wallOpen, setWallOpen] = useState(false);
   const [preview, setPreview] = useState(null); // the wallpaper being chosen, shown live
   const wallStyle = useWallStyle(preview || wallFor(walls, conv?.id));
+  const [find, setFind] = useState(null); // search: null = closed, else { q, res, busy }
+  const [mark, setMark] = useState(null); // the message found, highlighted
+  const [jumped, setJumped] = useState(false); // showing an older stretch of the conversation
+  const queued = c => outbox.list(c).map(o => ({ id: `q-${o.cid}`, cid: o.cid, from: me.id, body: o.body, at: o.at, queued: true }));
   const rec = useRecorder((media, preview, problem) => (problem ? setErr(problem) : sendMedia(media, preview)));
 
   const markRead = () => api('POST', '/messages/read', { conv: conv.id }).then(() => onRead?.(conv.id)).catch(() => {});
@@ -50,7 +62,9 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     let live = true;
     stick.current = true;
     setMsgs(null); setErr(''); setText('');
-    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { setMsgs(d.messages); setMore(d.more); } }).catch(e => live && setErr(e.message));
+    setFind(null); setMark(null); setJumped(false);
+    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); flushOutbox(); } })
+      .catch(e => { if (!live) return; const q = queued(conv.id); if (e.status === 0 && q.length) setMsgs(q); else if (e.status === 0) setMsgs([]); setErr(e.status === 0 ? 'Hors connexion : tes messages partiront dès que le réseau revient' : e.message); });
     markRead();
     const k = e => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', k);
@@ -68,10 +82,17 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     };
     const re = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id ? { ...x, reactions: e.detail.reactions } : x))); };
     window.addEventListener('dm-msg-react', re);
+    const sent = e => {
+      const { cid, message, failed } = e.detail || {};
+      setMsgs(l => l && (failed ? l.map(x => (x.cid === cid ? { ...x, queued: false, failed: true } : x))
+        : l.some(x => x.id === message.id) ? l.filter(x => x.cid !== cid) : l.map(x => (x.cid === cid ? message : x))));
+      if (!failed) setErr(x => (x.startsWith('Hors connexion') ? '' : x));
+    };
+    window.addEventListener('dm-outbox-sent', sent);
     const read = e => (e.detail?.conv && e.detail.conv !== conv?.id ? null : setMsgs(l => l && l.map(x => (x.from === me.id && !x.readAt ? { ...x, readAt: e.detail?.at || new Date().toISOString() } : x))));
     window.addEventListener('dm-msg', add);
     window.addEventListener('dm-msg-read', read);
-    return () => { window.removeEventListener('dm-msg', add); window.removeEventListener('dm-msg-read', read); window.removeEventListener('dm-msg-react', re); };
+    return () => { window.removeEventListener('dm-msg', add); window.removeEventListener('dm-msg-read', read); window.removeEventListener('dm-msg-react', re); window.removeEventListener('dm-outbox-sent', sent); };
   }, [open, me.id, conv?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // iPhone: keep the box above the keyboard (the screen does not shrink by itself in an installed app)
@@ -99,17 +120,25 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   async function send(body) {
     const b = (body ?? text).trim();
     if (!b) return;
-    const tmp = { id: `tmp-${Date.now()}`, from: me.id, body: b, at: new Date().toISOString(), pending: true };
+    const cid = outbox.newId();
+    const tmp = { id: `tmp-${cid}`, cid, from: me.id, body: b, at: new Date().toISOString(), pending: true };
     stick.current = true;
+    if (jumped) backToLatest();
     setMsgs(l => [...(l || []), tmp]);
     if (body == null) setText('');
     setErr('');
+    if (navigator.onLine === false) { outbox.add({ cid, conv: conv.id, body: b, at: tmp.at }); setMsgs(l => l.map(x => (x.id === tmp.id ? { ...x, pending: false, queued: true } : x))); input.current?.focus(); return; }
     try {
-      const m = await api('POST', '/messages', { conv: conv.id, body: b });
+      const m = await api('POST', '/messages', { conv: conv.id, body: b, cid });
       setMsgs(l => (l.some(x => x.id === m.id) ? l.filter(x => x.id !== tmp.id) : l.map(x => (x.id === tmp.id ? m : x))));
     } catch (e) {
-      setMsgs(l => l.map(x => (x.id === tmp.id ? { ...x, pending: false, failed: true } : x)));
-      setErr(e.message);
+      if (e.status === 0) { // no network: it waits on the phone and leaves by itself
+        outbox.add({ cid, conv: conv.id, body: b, at: tmp.at });
+        setMsgs(l => l.map(x => (x.id === tmp.id ? { ...x, pending: false, queued: true } : x)));
+      } else {
+        setMsgs(l => l.map(x => (x.id === tmp.id ? { ...x, pending: false, failed: true } : x)));
+        setErr(e.message);
+      }
     }
     input.current?.focus();
   }
@@ -148,9 +177,29 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     setMore(d.more);
   }
 
+  async function backToLatest() {
+    setJumped(false); setMark(null); stick.current = true;
+    const d = await api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).catch(() => null);
+    if (d) { setMsgs(l => [...d.messages, ...(l || []).filter(x => x.pending || x.queued)]); setMore(d.more); }
+  }
+  async function jumpTo(m) {
+    setFind(null);
+    const d = await api('GET', `/messages/around?conv=${encodeURIComponent(conv.id)}&id=${encodeURIComponent(m.id)}`).catch(e => { setErr(e.message); return null; });
+    if (!d) return;
+    stick.current = false; setJumped(true); setMark(m.id); setMsgs(d.messages); setMore(d.more);
+    requestAnimationFrame(() => document.getElementById(`m-${m.id}`)?.scrollIntoView({ block: 'center' }));
+    setTimeout(() => setMark(x => (x === m.id ? null : x)), 2600);
+  }
+  async function search(q) {
+    setFind({ q, res: null, busy: q.trim().length >= 2 });
+    if (q.trim().length < 2) return;
+    const d = await api('GET', `/messages/search?conv=${encodeURIComponent(conv.id)}&q=${encodeURIComponent(q.trim())}`).catch(() => null);
+    setFind(f => (f && f.q === q ? { q, res: d?.messages || [], busy: false } : f));
+  }
+
   if (!open || !conv) return null;
   const group = conv.kind === 'circle';
-  const lastMine = [...(msgs || [])].reverse().find(m => m.from === me.id && !m.pending && !m.failed);
+  const lastMine = [...(msgs || [])].reverse().find(m => m.from === me.id && !m.pending && !m.queued && !m.failed);
   const status = group ? `${(conv.with || []).length + 1} membres` : seenLabel(partner);
   let day = '';
   return (
@@ -159,8 +208,29 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         <button className="chat-back" onClick={onClose} aria-label="Retour aux discussions">‹</button>
         {group ? <span className="gface" aria-hidden="true">{conv.emoji || '👥'}</span> : <Avatar user={partner} size={34} rel={conv.kind === 'couple' ? 'couple' : 'friend'} />}
         <div className="chat-who"><b>{conv.title}</b>{status && <small className={!group && partner.online ? 'on' : ''}>{status}</small>}</div>
+        <button className="chat-findbtn" onClick={() => setFind(f => (f ? null : { q: '', res: null }))} aria-pressed={!!find} aria-label="Rechercher dans la discussion">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m20 20-4.6-4.6" /></svg>
+        </button>
         <button className="chat-wallbtn" onClick={() => setWallOpen(true)} aria-label="Fond d'écran de la discussion">🎨</button>
       </header>
+      {find && (
+        <div className="chat-find" role="search">
+          <input className="in" type="search" autoFocus value={find.q} onChange={e => search(e.target.value)} placeholder="Chercher un mot, un lieu, une date…" aria-label="Chercher dans les messages" />
+          {find.q.trim().length >= 2 && (
+            <ul className="cf-res" aria-label="Résultats" data-testid="find-results">
+              {find.busy ? <li className="muted small">Recherche…</li>
+                : !find.res?.length ? <li className="muted small">Aucun message avec « {find.q.trim()} »</li>
+                : find.res.map(m => (
+                  <li key={m.id}><button onClick={() => jumpTo(m)}>
+                    <b>{m.from === me.id ? 'Toi' : conv.names?.[m.from] || partner.name}</b><small>{dayLabel(m.at)} · {hhmm(m.at)}</small>
+                    <span>{hl(m.body, find.q.trim())}</span>
+                  </button></li>
+                ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {jumped && <button className="chat-latest" onClick={backToLatest}>Revenir aux derniers messages ↓</button>}
       {wallOpen && <WallPicker conv={conv} current={wallFor(walls, conv.id)} partnerName={partner.name} toast={toast} reload={reload}
         onPreview={setPreview} onClose={() => { setWallOpen(false); setPreview(null); }} />}
       <div className="chat-list" ref={list} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} aria-live="polite">
@@ -173,20 +243,20 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
             const mine = m.from === me.id;
             const who = group && !mine && (msgs[msgs.indexOf(m) - 1]?.from !== m.from || sep) ? conv.names?.[m.from] || '' : '';
             return (
-              <div key={m.id} className="chat-row-wrap">
+              <div key={m.id} id={`m-${m.id}`} className={`chat-row-wrap${mark === m.id ? ' marked' : ''}`}>
                 {sep && <p className="chat-day">{sep}</p>}
                 {who && <p className="chat-from">{who}</p>}
                 <div className={`chat-row ${mine ? 'me' : 'them'}`}>
-                  <div className={`msg${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${m.media ? ` has-${m.media.kind}` : ''}`} data-testid={mine ? 'msg-me' : 'msg-them'}
-                    onClick={e => { if (pressed.current) { pressed.current = false; e.preventDefault(); e.stopPropagation(); return; } if (!m.pending && !m.failed && !e.target.closest('button, audio')) setActFor(a => (a === m.id ? null : m.id)); }}
+                  <div className={`msg${m.pending || m.queued ? ' pending' : ''}${m.failed ? ' failed' : ''}${m.media ? ` has-${m.media.kind}` : ''}`} data-testid={mine ? 'msg-me' : 'msg-them'}
+                    onClick={e => { if (pressed.current) { pressed.current = false; e.preventDefault(); e.stopPropagation(); return; } if (!m.pending && !m.queued && !m.failed && !e.target.closest('button, audio')) setActFor(a => (a === m.id ? null : m.id)); }}
                     onClickCapture={e => { if (pressed.current) { pressed.current = false; e.preventDefault(); e.stopPropagation(); } }}
-                    onPointerDown={() => { if (m.pending || m.failed) return; clearTimeout(lp.current); lp.current = setTimeout(() => { pressed.current = true; setActFor(m.id); navigator.vibrate?.(15); }, 450); }}
+                    onPointerDown={() => { if (m.pending || m.queued || m.failed) return; clearTimeout(lp.current); lp.current = setTimeout(() => { pressed.current = true; setActFor(m.id); navigator.vibrate?.(15); }, 450); }}
                     onPointerUp={() => clearTimeout(lp.current)} onPointerLeave={() => clearTimeout(lp.current)} onPointerCancel={() => clearTimeout(lp.current)}
                     onContextMenu={e => { if (m.media) e.preventDefault(); }}>
                     {m.media?.kind === 'photo' && <MediaPhoto media={m.media} onOpen={setView} />}
                     {m.media?.kind === 'voice' && <Voice media={m.media} mine={mine} />}
                     {m.body && <span className="b-text">{m.body}</span>}
-                    <span className="b-time">{m.failed ? 'Non envoyé' : hhmm(m.at)}</span>
+                    <span className="b-time">{m.failed ? 'Non envoyé' : m.queued ? <span data-testid="queued">🕓 Partira avec le réseau</span> : hhmm(m.at)}</span>
                   </div>
                 </div>
                 {Object.values(m.reactions || {}).filter(Boolean).length > 0 && (

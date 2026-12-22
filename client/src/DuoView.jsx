@@ -139,7 +139,7 @@ function BirthAsk({ busy, onBirth }) {
   );
 }
 
-export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walletTodo = 0, onGo, now = Date.now(), toast, children, brief = null, progress = null, onBirth }) {
+export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walletTodo = 0, onGo, now = Date.now(), toast, children, brief = null, progress = null, onBirth, recap = null }) {
   const { me, partner, missions, balances, couple } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const hearts = complicity(missions);
@@ -186,6 +186,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         </div>
       </div>
 
+      {recap}
       <Compat a={me.birthDate} b={partner.birthday} nameA={me.name} nameB={partner.name} />
       <section className="nowcard" aria-label="Aujourd'hui">
         <h3>Aujourd'hui</h3>

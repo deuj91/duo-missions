@@ -82,7 +82,12 @@ const mapMission = r => ({
   dueAt: iso(r.due_at), proofId: r.proof_id || null, budget: r.budget_cents || 0, spent: r.spent_cents ?? null,
   cancelledBy: r.cancelled_by || null, cancelledAt: iso(r.cancelled_at),
   recur: r.recur || null, seriesId: r.series_id || null, autoDone: !!r.auto_done, autoAt: iso(r.auto_at), fromMood: r.from_mood || null,
+  mystery: !!r.mystery, revealedAt: iso(r.revealed_at), nudgedAt: iso(r.nudged_at),
 });
+// a mystery mission is hidden from the one who must do it, until they open it
+const hidden = (r, viewer) => !!r.mystery && !r.revealed_at && r.to_user === viewer && r.status === 'open';
+const MYSTERY = 'Mission mystère';
+const missionFor = (r, viewer) => (hidden(r, viewer) ? { ...mapMission(r), title: MYSTERY, description: '', category: 'surprise', masked: true } : mapMission(r));
 const mapReward = r => ({ id: r.id, offeredBy: r.offered_by, title: r.title, cost: r.cost, createdAt: iso(r.created_at) });
 const mapPurchase = r => ({
   id: r.id, rewardId: r.reward_id, title: r.title, cost: r.cost, buyer: r.buyer, seller: r.seller,
@@ -412,7 +417,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       for (const r of rows) { people.add(r.from_user); people.add(r.to_user); }
       const balances = {};
       for (const id of people) balances[id] = await balanceOf(db.query, id);
-      return { missions: rows.map(m => ({ ...mapMission(m), reactions: by[m.id] || [] })), balances };
+      return { missions: rows.map(m => ({ ...missionFor(m, user.id), reactions: by[m.id] || [] })), balances };
     };
     if (!user.couple_id) {
       const circle = await circleFor(user, null);
@@ -674,6 +679,35 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!Array.isArray(people)) fail(400, 'Choisis qui prévenir');
     return people.length ? audience(user, people.map(String), []) : [];
   }
+  /* « Tu rentres ? »: leaving work or school in the evening, one tap tells the usual people */
+  const askedHome = new Map(); // user id -> local day already asked
+  async function homeWatchers(user) {
+    const still = new Set(await relatedIds(user.id));
+    const partner = user.couple_id ? await partnerOf(db.query, user) : null;
+    if (partner) still.add(partner.id);
+    const [last] = await db.query(`SELECT watchers FROM trips WHERE user_id=$1 AND dest_name='Maison' ORDER BY started_at DESC LIMIT 1`, [user.id]);
+    let ids = last ? JSON.parse(last.watchers || '[]').filter(id => still.has(id)) : [];
+    if (!ids.length && partner) ids = [partner.id];
+    if (!ids.length) return [];
+    return db.query('SELECT id, name FROM users WHERE id = ANY($1)', [ids]);
+  }
+  async function askHome(user) {
+    const local = localNow(user.tz), h = local.getHours(), day = dayKey(local);
+    const [h0, h1] = String(process.env.ASK_HOME_HOURS || '15-23').split('-').map(Number); // evening only
+    if (h < h0 || h >= h1 || askedHome.get(user.id) === day) return;
+    const [u] = await db.query('SELECT home_lat FROM users WHERE id=$1', [user.id]);
+    if (u?.home_lat == null) return;
+    if ((await db.query(`SELECT 1 FROM trips WHERE user_id=$1 AND status='active'`, [user.id])).length) return;
+    askedHome.set(user.id, day);
+    const who = await homeWatchers(user);
+    const names = who.map(p => p.name);
+    notifyUsers([user.id], { kind: 'ask_home', who }, { title: 'Tu rentres ? 🏠', body: names.length ? `Préviens ${names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0]} en un tap : trajet suivi jusqu'à la maison` : 'Partage ton trajet en un tap' });
+  }
+  app.get('/api/trips/ask', auth, async (req, res) => {
+    const [u] = await db.query('SELECT home_lat FROM users WHERE id=$1', [req.user.id]);
+    res.json({ home: u?.home_lat != null, who: await homeWatchers(req.user) });
+  });
+
   async function trackZones(user, lat, lng, acc) {
     if (acc == null || acc > 250) return; // too vague to say "arrived" or "left"
     const zones = await db.query('SELECT * FROM zones WHERE user_id=$1', [user.id]);
@@ -694,6 +728,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (!y) continue;
       const ids = JSON.parse(y.people || '[]').filter(id => still.has(id));
       notifyUsers([user.id, ...ids], { kind: 'zone', id: y.id, by: user.id, zone: mapZone(y, null) }, null);
+      if (!first && !now && (y.kind === 'travail' || y.kind === 'ecole')) askHome(user).catch(e => logger.warn?.(`ask home: ${e.message}`));
       if (first || !ids.length) continue; // the first fix only sets where the person is, it isn't an arrival
       if (now && !y.on_arrive) continue;
       if (!now && !y.on_leave) continue;
@@ -1070,13 +1105,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const recur = b.recur == null || b.recur === '' ? null : b.recur;
     if (recur && !['daily', 'weekly'].includes(recur)) fail(400, 'Répétition invalide');
     if (b.autoDone != null && typeof b.autoDone !== 'boolean') fail(400, 'Valeur invalide');
+    if (b.mystery != null && typeof b.mystery !== 'boolean') fail(400, 'Valeur invalide');
     // a budget is put straight into the partner's pot, so they can pay for it
     const budget = !pr.coupleId || b.budget == null || b.budget === '' || b.budget === 0 ? 0 : cents(b.budget, 'Budget');
     const row = await db.tx(async q => {
       const [r] = await q(
-        `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents,recur,series_id,auto_done,pair_id)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
-        [m.id, pr.coupleId, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt, budget || null, recur, recur ? m.id : null, !!b.autoDone, pr.pair]);
+        `INSERT INTO missions(id,couple_id,from_user,to_user,title,description,category,points,lat,lng,address,due_at,budget_cents,recur,series_id,auto_done,pair_id,mystery)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+        [m.id, pr.coupleId, req.user.id, partner.id, m.title, m.description, b.category, points, m.lat, m.lng, m.address, m.dueAt, budget || null, recur, recur ? m.id : null, !!b.autoDone, pr.pair, !!b.mystery]);
       if (budget) { // the budget becomes a transfer to make: it reaches the pot only once the partner confirms receiving it
         await q(`INSERT INTO wallet_tx(id,couple_id,owner,by_user,kind,amount_cents,note,mission_id,status) VALUES($1,$2,$3,$4,'credit',$5,$6,$7,'pending')`,
           [crypto.randomUUID(), req.user.couple_id, partner.id, req.user.id, budget, m.title, m.id]);
@@ -1084,8 +1120,32 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       return r;
     });
     notifyPair(pr.pair, { kind: 'mission_new', id: m.id, by: req.user.id },
-      { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}${budget ? ` · budget ${eur(budget)} à recevoir` : ''}` });
+      b.mystery ? { title: `🎁 Mission mystère de ${req.user.name}`, body: `Ouvre-la pour découvrir ce qui t'attend · ${money(points)}` }
+        : { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}${budget ? ` · budget ${eur(budget)} à recevoir` : ''}` });
     res.status(201).json(mapMission(row));
+  });
+
+  // open a mystery mission: its title appears, the sender is told
+  app.post('/api/missions/:id/reveal', auth, missionPair, async (req, res) => {
+    const [m] = await db.query('SELECT * FROM missions WHERE id=$1 AND to_user=$2 AND mystery', [req.params.id, req.user.id]);
+    if (!m) fail(404, 'Mission introuvable');
+    if (m.revealed_at) return res.json(mapMission(m));
+    const [r] = await db.query('UPDATE missions SET revealed_at=now() WHERE id=$1 AND revealed_at IS NULL RETURNING *', [m.id]);
+    if (r) notifyPair(req.pair, { kind: 'mission_reveal', id: r.id, by: req.user.id }, { title: `${req.user.name} a découvert ta mission mystère 🎁`, body: r.title });
+    res.json(mapMission(r || m));
+  });
+
+  // "relancer": a gentle nudge on an open mission I gave (once every 2 hours)
+  const NUDGE_GAP = Number(process.env.NUDGE_GAP_MS) || 2 * 3600_000;
+  app.post('/api/missions/:id/nudge', auth, missionPair, async (req, res) => {
+    const [m] = await db.query('SELECT * FROM missions WHERE id=$1', [req.params.id]);
+    if (!m || m.from_user !== req.user.id) fail(403, 'Seule la personne qui a donné la mission peut relancer');
+    if (m.status !== 'open') fail(409, 'La mission n\'est plus en cours');
+    if (m.nudged_at && Date.now() - new Date(m.nudged_at).getTime() < NUDGE_GAP) fail(429, 'Tu as déjà relancé il y a peu : laisse-lui un peu de temps 😉');
+    const [r] = await db.query('UPDATE missions SET nudged_at=now() WHERE id=$1 RETURNING *', [m.id]);
+    notifyPair(req.pair, { kind: 'mission_nudge', id: m.id, by: req.user.id, to: m.to_user },
+      { title: `${req.user.name} te relance 👀`, body: hidden(m, m.to_user) ? 'Ta mission mystère t\'attend 🎁' : m.title });
+    res.json(mapMission(r));
   });
 
   const transition = (sql, whoField, from, kind, notFound, alert, extra) => async (req, res) => {
@@ -1266,12 +1326,41 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const hidden = await blockedBy(req.user.id); // people I blocked: their messages in a circle are hidden for me
     res.json({ messages: rows.reverse().filter(m => !hidden.has(m.from_user)).map(m => mapMsg(m, reacts)), more: rows.length === 50 });
   });
+  // search in one conversation (text only), newest first
+  app.get('/api/messages/search', auth, async (req, res) => {
+    const c = await convOf(req.user, req.query.conv);
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    if (q.length < 2) return res.json({ messages: [] });
+    const like = `%${q.replace(/[\\%_]/g, x => `\\${x}`)}%`;
+    const rows = await db.query(`SELECT * FROM messages WHERE conv=$1 AND body ILIKE $2 ORDER BY created_at DESC LIMIT 40`, [c.conv, like]);
+    const hidden = await blockedBy(req.user.id);
+    res.json({ messages: rows.filter(m => !hidden.has(m.from_user)).map(m => mapMsg(m)) });
+  });
+  // the messages around one message (to jump to a search result)
+  app.get('/api/messages/around', auth, async (req, res) => {
+    const c = await convOf(req.user, req.query.conv);
+    const [m] = await db.query('SELECT * FROM messages WHERE id=$1 AND conv=$2', [String(req.query.id || ''), c.conv]);
+    if (!m) fail(404, 'Message introuvable');
+    const rows = await db.query(`SELECT * FROM messages WHERE conv=$1 AND created_at >= $2 ORDER BY created_at ASC, id ASC LIMIT 80`, [c.conv, m.created_at]);
+    const before = await db.query(`SELECT * FROM messages WHERE conv=$1 AND created_at < $2 ORDER BY created_at DESC LIMIT 10`, [c.conv, m.created_at]);
+    const all = [...before.reverse(), ...rows];
+    const reacts = all.length ? await db.query('SELECT * FROM message_reactions WHERE message_id = ANY($1)', [all.map(r => r.id)]) : [];
+    const hidden = await blockedBy(req.user.id);
+    res.json({ messages: all.filter(x => !hidden.has(x.from_user)).map(x => mapMsg(x, reacts)), more: before.length === 10 });
+  });
   app.post('/api/messages', auth, chatLimit, async (req, res) => {
     const c = await convOf(req.user, req.body?.conv);
+    // a message written offline is sent again with the same id: never twice
+    const cid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.body?.cid || '') ? req.body.cid.toLowerCase() : null;
+    if (cid) {
+      const [old] = await db.query('SELECT * FROM messages WHERE id=$1', [cid]);
+      if (old && old.from_user === req.user.id) return res.status(200).json(mapMsg(old));
+      if (old) fail(409, 'Message déjà envoyé');
+    }
     const media = req.body?.media ? await storeMedia(req.user, req.body.media, c.conv) : null;
     const body = media ? optText(req.body?.body, 'Message', 1000) : text(req.body?.body, 'Message', 1, 1000);
     const [m] = await db.query('INSERT INTO messages(id,couple_id,conv,from_user,body,media_id,media_kind,media_secs) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',
-      [crypto.randomUUID(), c.coupleId || null, c.conv, req.user.id, body, media?.id || null, media?.kind || null, media?.secs || null]);
+      [cid || crypto.randomUUID(), c.coupleId || null, c.conv, req.user.id, body, media?.id || null, media?.kind || null, media?.secs || null]);
     const msg = mapMsg(m);
     const said = body || (media?.kind === 'voice' ? '🎤 Message vocal' : '📷 Photo');
     const short = said.length > 140 ? `${said.slice(0, 137)}…` : said;
@@ -1951,6 +2040,37 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- rewards ---------- */
+  // "Votre semaine": the last 7 days of a duo (couple or friends), for the recap story
+  app.get('/api/recap', auth, async (req, res) => {
+    const me = req.user, other = String(req.query.with || '');
+    const [o] = await db.query('SELECT id, name, couple_id FROM users WHERE id=$1', [other]);
+    if (!o || o.id === me.id) fail(404, 'Duo introuvable');
+    const couple = me.couple_id && o.couple_id === me.couple_id;
+    if (!couple && !(await areFriends(me.id, o.id))) fail(404, 'Duo introuvable');
+    const pair = couple ? me.couple_id : pairId(me.id, o.id);
+    const conv = couple ? `couple:${me.couple_id}` : `dm:${[me.id, o.id].sort().join(':')}`;
+    const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+    const since = new Date(day0.getTime() - 6 * 86400_000), prevSince = new Date(since.getTime() - 7 * 86400_000);
+    const done = await db.query(`SELECT to_user, points, title, category, validated_at FROM missions WHERE pair_id=$1 AND status='validated' AND validated_at >= $2 ORDER BY points DESC, validated_at DESC`, [pair, since.toISOString()]);
+    const [prev] = await db.query(`SELECT count(*)::int AS n FROM missions WHERE pair_id=$1 AND status='validated' AND validated_at >= $2 AND validated_at < $3`, [pair, prevSince.toISOString(), since.toISOString()]);
+    const [sent] = await db.query(`SELECT count(*)::int AS n FROM missions WHERE pair_id=$1 AND created_at >= $2`, [pair, since.toISOString()]);
+    const [msg] = await db.query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE media_kind='photo')::int AS photos, count(*) FILTER (WHERE media_kind='voice')::int AS voices,
+      count(*) FILTER (WHERE from_user=$3)::int AS mine FROM messages WHERE conv=$1 AND created_at >= $2`, [conv, since.toISOString(), me.id]);
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const a = since.getTime() + i * 86400_000;
+      return { at: new Date(a).toISOString(), n: done.filter(m => { const t = new Date(m.validated_at).getTime(); return t >= a && t < a + 86400_000; }).length };
+    });
+    const cats = done.reduce((acc, m) => ({ ...acc, [m.category]: (acc[m.category] || 0) + 1 }), {});
+    const topCategory = Object.entries(cats).sort((x, y) => y[1] - x[1])[0]?.[0] || null;
+    const by = id => done.filter(m => m.to_user === id);
+    res.json({
+      with: { id: o.id, name: o.name }, couple: !!couple, from: since.toISOString(), days,
+      done: { me: by(me.id).length, them: by(o.id).length }, points: { me: by(me.id).reduce((t, m) => t + m.points, 0), them: by(o.id).reduce((t, m) => t + m.points, 0) },
+      prev: prev.n, sent: sent.n, messages: { total: msg.n, mine: msg.mine, photos: msg.photos, voices: msg.voices },
+      best: done[0] ? { title: done[0].title, points: done[0].points, by: done[0].to_user, category: done[0].category } : null, topCategory,
+    });
+  });
+
   app.post('/api/rewards', auth, needCouple, async (req, res) => {
     const title = text(req.body?.title, 'Récompense', 2, 60);
     const cost = Number(req.body?.cost);
@@ -2446,10 +2566,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function runReminders() {
     const due = await db.query(`UPDATE missions SET reminded=true
       WHERE status='open' AND NOT reminded AND due_at IS NOT NULL AND due_at > now() AND due_at <= now() + interval '1 hour'
-      RETURNING id, pair_id, to_user, title`);
+      RETURNING id, pair_id, to_user, title, mystery, revealed_at, status`);
     for (const m of due) {
       notifyPair(m.pair_id, { kind: 'reminder', id: m.id });
-      if (push) push.sendTo(m.to_user, { title: 'Plus qu\'une heure !', body: m.title, kind: 'reminder', id: m.id }).catch(() => {});
+      if (push) push.sendTo(m.to_user, { title: 'Plus qu\'une heure !', body: hidden(m, m.to_user) ? MYSTERY : m.title, kind: 'reminder', id: m.id }).catch(() => {});
     }
     const soon = await db.query(`UPDATE dates SET reminded=true WHERE status='accepted' AND NOT reminded AND at > now() AND at <= now() + interval '1 hour'
       RETURNING id, couple_id, from_user, to_user, place_name`);

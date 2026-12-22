@@ -33,7 +33,7 @@ async def toast(page, *subs, timeout=8000):
     raise AssertionError(f"pas de toast {subs}: {await page.evaluate('window.__toasts || []')}")
 
 async def main():
-    env = {**os.environ, "PORT": str(PORT), "PGLITE_DIR": tempfile.mkdtemp(), "JWT_SECRET": "x", "DATABASE_URL": "", "DEMO_KEY": "k", "ZONE_GAP_MS": "1500"}
+    env = {**os.environ, "PORT": str(PORT), "PGLITE_DIR": tempfile.mkdtemp(), "JWT_SECRET": "x", "DATABASE_URL": "", "DEMO_KEY": "k", "ZONE_GAP_MS": "1500", "ASK_HOME_HOURS": "0-24"}
     srv = subprocess.Popen(["node", "server/index.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     for _ in range(150):
         try: urllib.request.urlopen(URL + "/api/health", timeout=1); break
@@ -78,9 +78,22 @@ async def main():
             await lea.screenshot(path=str(SHOTS / "zn1-lieux.png"))
             await lm.get_by_role("button", name="Fermer le menu").click()
 
-            step("Elle part puis revient : « Léa est arrivée au travail »")
+            step("Elle part du travail le soir : « Tu rentres ? » ; un tap prévient Moi")
+            api("PUT", "/api/me/home", {"lat": 35.20, "lng": 33.36}, ltok)
             await cl.set_geolocation({"latitude": 35.186, "longitude": 33.36})  # ~1,1 km
             await toast(moi, "a quitté le travail", timeout=30000)
+            ask = lea.get_by_test_id("home-ask")
+            await expect(ask).to_contain_text("Préviens Moi", timeout=15000)
+            await lea.screenshot(path=str(SHOTS / "zn-ask-home.png"))
+            await ask.get_by_role("button", name="Oui, je rentre").click()
+            await toast(lea, "Bon retour 🏠", "Moi suit ton trajet")
+            await toast(moi, "rentre 🏠", timeout=15000)
+            lst = api("GET", "/api/state", None, ltok)[1]
+            mine = [t for t in lst["circle"]["trips"] if t["by"] == lst["me"]["id"] and t["status"] == "active"]
+            assert len(mine) == 1 and mine[0]["dest"]["name"] == "Maison", mine
+            assert api("POST", f"/api/trips/{mine[0]['id']}/cancel", {}, ltok)[0] == 200
+
+            step("Elle revient : « Léa est arrivée au travail »")
             await moi.wait_for_timeout(1700)
             await cl.set_geolocation({"latitude": 35.1761, "longitude": 33.3601})
             await toast(moi, "est arrivé·e au travail", timeout=30000)

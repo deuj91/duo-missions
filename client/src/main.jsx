@@ -14,6 +14,8 @@ import { initTheme } from './theme.js';
 
 initTheme();
 import { setToken, reportError } from './lib.js';
+if (new URLSearchParams(location.search).get('recap')) window.__looveRecap = true; // a « Votre semaine » notification
+if (new URLSearchParams(location.search).get('home')) window.__looveHome = true; // a « Tu rentres ? » notification
 
 window.addEventListener('error', e => reportError('window', e.error || e.message));
 window.addEventListener('unhandledrejection', e => reportError('promise', e.reason));

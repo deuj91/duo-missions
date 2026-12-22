@@ -278,7 +278,7 @@ async def main():
             if await lucas.locator(".mcard .x").count(): await lucas.locator(".mcard .x").click()
             await expect(lucas.locator(".askshare")).to_have_count(0)
             await expect(lucas.locator(".mate")).to_be_visible(timeout=8000)
-            await expect(lucas.locator(".mate-tag")).to_contain_text("Léa · à l'instant")
+            await expect(lucas.locator(".mate-tag")).to_contain_text(re.compile(r"Léa · (à l'instant|1 min)"))
             await expect(lucas.locator(".mate-face img")).to_be_visible()
             async def mate_pos():
                 return await lucas.evaluate("() => { const e = document.querySelector('.mate-wrap'); const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }")

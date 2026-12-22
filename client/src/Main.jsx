@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import WeekRecap from './Recap.jsx';
 // The map engine is the heaviest part: it loads in parallel so the rest of the app shows at once.
 // Vector map (smooth, GTA colours) when the phone can; otherwise, or if it fails, the simple image map.
 const retry = load => () => load().catch(() => new Promise(r => setTimeout(r, 800)).then(load));
@@ -71,7 +72,7 @@ const NAV_ICONS = {
   duo: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
 };
 const NOBODY = { id: '', name: 'ton duo', slot: 'B' };
-const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false });
+const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false, mystery: false });
 
 export default function Main({ state: raw, reload, logout, fb }) {
   // cancelled missions are gone from the game (they stay in the data so the other phone can say so)
@@ -203,6 +204,32 @@ export default function Main({ state: raw, reload, logout, fb }) {
     let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* old phone */ }
     if (tz && store.get('dm_tz') !== `${me.id}:${tz}`) api('PATCH', '/me', { tz }).then(() => store.set('dm_tz', `${me.id}:${tz}`), () => {});
   }, [me.id]);
+  // « Tu rentres ? »: leaving work in the evening, one tap shares the trip home
+  const [homeAsk, setHomeAsk] = useState(null); // { who: [{id, name}] }
+  useEffect(() => {
+    const ask = e => {
+      const who = e.detail?.who;
+      if (who) setHomeAsk({ who });
+      else api('GET', '/trips/ask').then(d => d.home && setHomeAsk({ who: d.who })).catch(() => {});
+    };
+    window.addEventListener('dm-ask-home', ask);
+    if (window.__looveHome) { window.__looveHome = false; ask({}); }
+    return () => window.removeEventListener('dm-ask-home', ask);
+  }, []);
+  const goHome = async () => {
+    const who = homeAsk?.who || [];
+    setHomeAsk(null);
+    if (!who.length) { window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'trip' } })); return; }
+    await act(() => api('POST', '/trips', { dest: 'home', mode: 'car', people: who.map(p => p.id), circles: [], ...(geo.pos ? { from: { lat: geo.pos.lat, lng: geo.pos.lng } } : {}) }),
+      () => toast('Bon retour 🏠', `${who.map(p => p.name).join(', ')} ${who.length > 1 ? 'suivent' : 'suit'} ton trajet`));
+  };
+  // « Votre semaine » asked by a notification: go to « Nous », the story opens there
+  useEffect(() => {
+    const go = () => { setTab('duo'); setTimeout(() => window.dispatchEvent(new CustomEvent('dm-recap')), 350); };
+    if (window.__looveRecap) setTab('duo');
+    window.addEventListener('dm-recap-open', go);
+    return () => window.removeEventListener('dm-recap-open', go);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // first opening of a new week: last week's recap, once
   useEffect(() => {
     const wk = weekStartLocal();
@@ -521,6 +548,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {sel && !picking && (
             <MissionCard
               m={sel} me={me} nameOf={nameOf} myPos={geo.pos} isNew={fresh === sel.id} busy={busy} now={now} toast={toast}
+              onReveal={() => act(() => api('POST', `/missions/${sel.id}/reveal`), r => { fanfare(); toast('Mission découverte 🎁', r?.title || ''); })}
+              onNudge={() => act(() => api('POST', `/missions/${sel.id}/nudge`), () => toast('Relance envoyée 👀', `${nameOf(sel.toUser)} a reçu une notification`))}
               onReplay={m => {
                 setSelected(null);
                 setDraft({ ...emptyDraft(), title: m.title, description: m.description || '', category: m.category, points: m.points || 1, pos: { lat: m.lat, lng: m.lng }, address: m.address || 'Même lieu que la dernière fois' });
@@ -633,11 +662,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && !isCouple && duo && (
-          <FriendDuo state={state} duo={duo} now={now} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
+          <FriendDuo state={state} duo={duo} now={now} recap={<WeekRecap me={me} duo={duo} onCreate={startCreate} />} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
         )}
         {tab === 'duo' && !duo && <NoDuo me={me} />}
         {tab === 'duo' && isCouple && couplePartner && (
-          <DuoView state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
+          <DuoView recap={<WeekRecap me={me} duo={partner} onCreate={startCreate} />} state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}
@@ -663,6 +692,19 @@ export default function Main({ state: raw, reload, logout, fb }) {
         {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={duo ? startCreate : () => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } }))} />}
       </main>
 
+      {homeAsk && (
+        <div className="homeask glass" role="dialog" aria-label="Tu rentres ?" data-testid="home-ask">
+          <span className="ha-ic" aria-hidden="true">🏠</span>
+          <div className="ha-txt">
+            <b>Tu rentres ?</b>
+            <small>{homeAsk.who.length ? `Préviens ${homeAsk.who.map(p => p.name).join(', ')} : ton trajet est suivi jusqu'à la maison` : 'Partage ton trajet avec tes proches'}</small>
+          </div>
+          <div className="ha-act">
+            <button className="btn sm" disabled={busy} onClick={goHome}>{homeAsk.who.length ? 'Oui, je rentre' : 'Choisir qui prévenir'}</button>
+            <button className="btn ghost sm" onClick={() => setHomeAsk(null)}>Pas maintenant</button>
+          </div>
+        </div>
+      )}
       {levelUp && <LevelUp rank={levelUp} name={me.name} onClose={() => setLevelUp(null)} />}
       <Sheet open={sheet === 'create'} onClose={closeSheet} title="Nouvelle mission">
         {draft && (
@@ -673,7 +715,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               () => api('POST', '/missions', {
                 title: draft.title, description: draft.description, category: draft.category, points: draft.points,
                 lat: draft.pos.lat, lng: draft.pos.lng, address: draft.address === ADDR_WAIT ? '' : draft.address, dueAt: draft.due || null,
-                recur: draft.recur || null, autoDone: !!draft.autoDone, to: draft.to || duo?.id || null,
+                recur: draft.recur || null, autoDone: !!draft.autoDone, mystery: !!draft.mystery, to: draft.to || duo?.id || null,
               }),
               m => { toast(`Mission envoyée à ${nameOf(m.toUser)}`, m.title); setDraft(null); setSheet(null); setTab('map'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
             )}

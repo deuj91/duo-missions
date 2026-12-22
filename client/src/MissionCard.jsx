@@ -14,7 +14,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay, onReveal, onNudge }) {
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
@@ -37,8 +37,19 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
     try { setShot(await compressImage(f)); } catch (x) { setErr(x.message); }
   }
 
+  const nudgedRecently = m.nudgedAt && Date.now() - new Date(m.nudgedAt).getTime() < 2 * 3600_000;
+  if (m.masked && mineToDo) return (
+    <article className="mcard mystery-card" aria-label="Mission mystère">
+      <button className="x" onClick={onClose} aria-label="Fermer la mission">×</button>
+      <div className="myst-box" aria-hidden="true"><span className="myst-gift">🎁</span><i /><i /><i /></div>
+      <h3>Mission mystère</h3>
+      <p className="state">{nameOf(m.fromUser)} t'a préparé une surprise{m.address && !/^point/i.test(m.address) ? ` : rendez-vous à ${m.address}` : ' : le lieu est sur la carte'}. Ouvre-la pour découvrir ce qu'il faut faire. <b className="cash">{money(m.points)}</b></p>
+      <DueChip iso={m.dueAt} now={now} status={m.status} />
+      <div className="row"><button className="btn" disabled={busy} onClick={onReveal}>Découvrir la mission</button></div>
+    </article>
+  );
   return (
-    <article className="mcard" aria-label={`Mission : ${m.title}`}>
+    <article className={`mcard${m.mystery && m.revealedAt && Date.now() - new Date(m.revealedAt).getTime() < 8000 && mineToDo ? ' revealed' : ''}`} aria-label={`Mission : ${m.title}`}>
       {isNew && <span className="newtag">Nouvelle mission</span>}
       <button className="x" onClick={onClose} aria-label="Fermer la mission">×</button>
       <div className="mhead">
@@ -68,6 +79,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
 
       {m.status === 'done' && mineToDo && <p className="state">Bravo ! En attente de validation par {nameOf(m.fromUser)}.</p>}
       {m.status === 'open' && iGave && <p className="state">En cours chez {nameOf(m.toUser)} · donnée le {fmtDate(m.createdAt)}</p>}
+      {m.mystery && iGave && m.status === 'open' && <p className="chips"><span className="chip" data-testid="mystery-state">🎁 {m.revealedAt ? `Découverte à ${new Date(m.revealedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : `Mystère : ${nameOf(m.toUser)} ne l'a pas encore ouverte`}</span></p>}
       {m.status === 'done' && iGave && <p className="state">{nameOf(m.toUser)} dit l'avoir faite ({fmtDate(m.doneAt)}).</p>}
       {m.status === 'validated' && <p className="state">Mission réussie le {fmtDate(m.validatedAt)}.</p>}
 
@@ -111,6 +123,9 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
             <button className="btn ghost" onClick={() => setStep('nav')}>Itinéraire</button>
             <button className="btn" disabled={busy} onClick={() => setStep('proof')}>C'est fait !</button>
           </>)}
+          {m.status === 'open' && iGave && onNudge && (
+            <button className="btn ghost" disabled={busy || nudgedRecently} onClick={onNudge}>{nudgedRecently ? `Relancé·e à ${new Date(m.nudgedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : `Relancer ${nameOf(m.toUser)} 👀`}</button>
+          )}
           {m.status === 'done' && iGave && (<>
             <button className="btn ghost" disabled={busy} onClick={onReject}>Pas encore</button>
             <button className="btn" disabled={busy} onClick={onValidate}>Valider {money(m.points)}</button>

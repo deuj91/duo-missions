@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import QR from './QR.jsx';
 import { api } from './lib.js';
 
 export default function Pair({ state, reload, logout, onSolo }) {
@@ -29,6 +30,7 @@ export default function Pair({ state, reload, logout, onSolo }) {
         {waiting ? (<>
           <p className="lead">Envoie ce code à ton ou ta partenaire. Dès qu'il ou elle le saisit, vos deux comptes sont reliés.</p>
           <div className="code" aria-label="Code du couple">{state.couple.code}</div>
+          <div className="qrbox"><QR size={160} value={`${location.origin}/?code=${state.couple.code}`} label="QR code du couple" /><p className="muted small">Ou fais-lui scanner ce QR code avec son appareil photo.</p></div>
           <div className="row"><button className="btn" onClick={copy}>{copied ? 'Copié !' : 'Partager le code'}</button></div>
           <p className="muted center wait"><span className="dotpulse" /> En attente de ton ou ta partenaire…</p>
           <div className="row"><button className="btn ghost" disabled={busy} onClick={run(() => api('POST', '/couple/leave'))}>J'ai plutôt un code à saisir</button></div>

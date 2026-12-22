@@ -64,7 +64,7 @@ function Face({ user, color }) {
     </div>
   );
 }
-export function FriendDuo({ state, duo, onCouple, now = Date.now() }) {
+export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null }) {
   const me = state.me;
   const conv = (state.circle?.convs || []).find(v => v.kind === 'dm' && v.with?.includes(duo.id));
   const bday = (() => {
@@ -100,6 +100,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now() }) {
           </button>
         ))}
       </div>
+      {recap}
       <Compat a={me.birthDate} b={duo.birthday} nameA={me.name} nameB={duo.name} />
       <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>
         <h3>{duo.name}</h3>

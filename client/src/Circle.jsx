@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import QR from './QR.jsx';
 import { Safe } from './ErrorBoundary.jsx';
 import { api, store, seenLabel, fanfare } from './lib.js';
 import { Avatar } from './ui.jsx';
@@ -410,6 +411,7 @@ function NewCircle({ c, busyAct, onDone }) {
 
 /* my invitation link: share it, copy it; or add someone with their code */
 function Invite({ me, busyAct }) {
+  const [qr, setQr] = useState(false);
   const [code, setCode] = useState(null);
   const [copied, setCopied] = useState(false);
   const [other, setOther] = useState('');
@@ -421,11 +423,18 @@ function Invite({ me, busyAct }) {
     <div className="pp-form invite">
       <p className="state">Envoie ce lien : en l'ouvrant, la personne crée son compte et rejoint ton cercle d'amis.</p>
       <div className="linkbox" data-testid="invite-link">{url || '…'}</div>
+      {qr && url && (
+        <div className="qrbox" data-testid="invite-qr">
+          <QR value={url} label={`QR code d'invitation de ${me.name}`} />
+          <p className="muted small">Ton proche le scanne avec l'appareil photo de son téléphone : il arrive directement sur ton invitation.</p>
+        </div>
+      )}
       <div className="row">
         <button className="btn" disabled={!code} onClick={async () => {
           try { if (navigator.share) await navigator.share({ title: 'Loove', text, url }); else { await navigator.clipboard.writeText(text); setCopied(true); } } catch { /* cancelled */ }
         }}>Partager le lien</button>
         <button className="btn ghost" disabled={!code} onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setErr('Copie impossible : sélectionne le lien'); } }}>{copied ? 'Copié ✓' : 'Copier'}</button>
+        <button className="btn ghost" disabled={!code} aria-pressed={qr} onClick={() => setQr(v => !v)}>{qr ? 'Masquer le QR' : 'QR code'}</button>
       </div>
       <h3 className="f">Envoyer sur…</h3>
       <div className="nets">

@@ -116,6 +116,10 @@ export default function CreateMission({ draft, setDraft, partner, people = [], g
 
       </section>
 
+      <label className={`check mystery${draft.mystery ? ' on' : ''}`}>
+        <input type="checkbox" checked={!!draft.mystery} onChange={e => set('mystery', e.target.checked)} />
+        <span><b>🎁 Mission mystère</b><small>{partner.name} voit seulement « Mission mystère » et le lieu, jusqu'à l'ouvrir. Tu sauras quand c'est fait.</small></span>
+      </label>
       <details className="cstep more-opts" open={extras || undefined}>
         <summary className="cs-t"><i aria-hidden="true">3</i>Plus d'options<small>échéance, répétition</small></summary>
       <fieldset className="fs">

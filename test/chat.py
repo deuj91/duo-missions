@@ -135,6 +135,38 @@ async def main():
             await expect(moi.get_by_role("dialog", name="Messages avec Léa (test)").locator(".msg")).to_have_count(3, timeout=10000)
             assert moi.url.rstrip("/") == URL
 
+            step("Recherche dans la discussion : « pain » trouve le message de Léa, le toucher l'y amène")
+            dm = moi.get_by_role("dialog", name="Messages avec Léa (test)")
+            await dm.get_by_role("button", name="Rechercher dans la discussion").click()
+            await dm.get_by_role("searchbox", name="Chercher dans les messages").fill("PAIN")
+            res = dm.get_by_test_id("find-results")
+            await expect(res.locator("li button")).to_have_count(1)
+            await expect(res.locator("mark")).to_have_text("pain")
+            await res.locator("li button").click()
+            await expect(dm.locator(".chat-row-wrap.marked")).to_contain_text("tu prends du pain")
+            await dm.get_by_role("button", name="Rechercher dans la discussion").click()
+            await dm.get_by_role("searchbox").fill("zzzz")
+            await expect(res).to_contain_text("Aucun message")
+            await dm.get_by_role("button", name="Rechercher dans la discussion").click()
+
+            step("Hors connexion : le message attend sur le téléphone, part tout seul au retour du réseau, une seule fois")
+            await cm.set_offline(True)
+            await dm.get_by_role("textbox").fill("Écrit dans le métro 🚇")
+            await dm.get_by_role("button", name="Envoyer", exact=True).click()
+            await expect(dm.get_by_test_id("queued")).to_have_text(re.compile("Partira avec le réseau"))
+            assert len(await moi.evaluate("JSON.parse(localStorage.getItem('loove_outbox'))")) == 1
+            await moi.wait_for_timeout(500)
+            await expect(dl.locator(".msg", has_text="Écrit dans le métro")).to_have_count(0)
+            await cm.set_offline(False)
+            await moi.evaluate("window.dispatchEvent(new Event('online'))")
+            await expect(dl.locator(".msg", has_text="Écrit dans le métro")).to_have_count(1, timeout=12000)
+            await expect(dm.get_by_test_id("queued")).to_have_count(0)
+            await expect(dm.locator(".msg", has_text="Écrit dans le métro")).to_have_count(1)
+            assert await moi.evaluate("JSON.parse(localStorage.getItem('loove_outbox') || '[]').length") == 0
+            await moi.wait_for_timeout(800)
+            await expect(dl.locator(".msg", has_text="Écrit dans le métro")).to_have_count(1)
+            errors[:] = [e for e in errors if "ERR_INTERNET_DISCONNECTED" not in e and "EventSource" not in e]
+
             assert not errors, errors
             ok = True
             print("chat OK")

@@ -498,3 +498,39 @@ export async function addToCalendar(kind, id) {
   const { url } = await api('POST', '/calendar', { kind, id });
   window.location.href = url;
 }
+
+/* ---------- messages written offline: kept on the phone, sent when the network is back ---------- */
+const OUTBOX = 'loove_outbox';
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+export const outbox = {
+  list(conv) { const l = store.json(OUTBOX, []); return conv ? l.filter(m => m.conv === conv) : l; },
+  newId: uuid,
+  add(m) { store.set(OUTBOX, JSON.stringify([...outbox.list().filter(x => x.cid !== m.cid), m])); },
+  drop(cid) { store.set(OUTBOX, JSON.stringify(outbox.list().filter(x => x.cid !== cid))); },
+};
+let flushing = false;
+/** Sends every waiting message, oldest first; each one sent is announced like a live message. */
+export async function flushOutbox() {
+  if (flushing || !getToken()) return 0;
+  flushing = true;
+  let sent = 0;
+  try {
+    for (const m of outbox.list()) {
+      try {
+        const r = await api('POST', '/messages', { conv: m.conv, body: m.body, cid: m.cid });
+        outbox.drop(m.cid); sent++;
+        window.dispatchEvent(new CustomEvent('dm-outbox-sent', { detail: { cid: m.cid, message: { ...r, conv: m.conv } } }));
+      } catch (e) {
+        if (e.status === 0) break; // still offline: try again later
+        outbox.drop(m.cid); // refused for good (conversation gone…)
+        window.dispatchEvent(new CustomEvent('dm-outbox-sent', { detail: { cid: m.cid, failed: e.message } }));
+      }
+    }
+  } finally { flushing = false; }
+  return sent;
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => setTimeout(flushOutbox, 800));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine !== false) flushOutbox(); });
+  setInterval(() => { if (outbox.list().length && navigator.onLine !== false) flushOutbox(); }, 20_000);
+}
