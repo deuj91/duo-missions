@@ -331,6 +331,45 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ token: sign(u) });
   });
 
+  /* ---------- « Continuer avec Apple » (iPhone app): Apple's signed token is checked against Apple's public keys ---------- */
+  let appleKeys = { at: 0, keys: [] };
+  async function appleKey(kid) {
+    if (Date.now() - appleKeys.at > 6 * 3600_000 || !appleKeys.keys.some(k => k.kid === kid)) {
+      const r = await fetchImpl(process.env.APPLE_KEYS_URL || 'https://appleid.apple.com/auth/keys', { signal: AbortSignal.timeout(5000) });
+      appleKeys = { at: Date.now(), keys: (await r.json()).keys || [] };
+    }
+    const k = appleKeys.keys.find(x => x.kid === kid);
+    return k ? crypto.createPublicKey({ key: k, format: 'jwk' }) : null;
+  }
+  app.post('/api/auth/apple', authLimit, async (req, res) => {
+    const b = req.body || {};
+    const idt = String(b.identityToken || '');
+    let claims;
+    try {
+      const kid = JSON.parse(Buffer.from(idt.split('.')[0] || '', 'base64url').toString()).kid;
+      const key = await appleKey(kid);
+      if (!key) throw new Error('clé');
+      const auds = String(process.env.APPLE_AUDIENCES || 'com.loove.app').split(',').map(x => x.trim()).filter(Boolean);
+      claims = jwt.verify(idt, key, { algorithms: ['RS256'], issuer: 'https://appleid.apple.com', audience: auds });
+    } catch { fail(401, 'Connexion Apple refusée, réessaie'); }
+    const sub = String(claims.sub);
+    const email = typeof claims.email === 'string' ? claims.email.toLowerCase() : '';
+    let [u] = await db.query('SELECT id, token_v FROM users WHERE apple_sub=$1', [sub]);
+    let created = false;
+    if (!u && email && (claims.email_verified === true || claims.email_verified === 'true')) {
+      [u] = await db.query('UPDATE users SET apple_sub=$2 WHERE email=$1 AND apple_sub IS NULL RETURNING id, token_v', [email, sub]);
+    }
+    if (!u) {
+      if (!email) fail(400, 'Apple n\'a pas donné d\'e-mail : connecte-toi avec ton e-mail et ton mot de passe');
+      const name = String(b.name || '').trim().slice(0, 30) || email.split('@')[0].replace(/[._-]+/g, ' ').slice(0, 30) || 'Moi';
+      const id = crypto.randomUUID();
+      // no password: a random one nobody knows (« Mot de passe oublié » can set one later)
+      await db.query('INSERT INTO users(id,email,name,pass_hash,share_loc,apple_sub) VALUES($1,$2,$3,$4,true,$5)', [id, email, name, await hashPassword(crypto.randomBytes(24).toString('hex')), sub]);
+      u = { id, token_v: 0 }; created = true;
+    }
+    res.status(created ? 201 : 200).json({ token: sign(u), created });
+  });
+
   /* ---------- forgotten password: a link by e-mail, valid one hour ---------- */
   const resetLimit = limiter({ windowMs: 15 * 60_000, max: 5 });
   const publicUrl = () => process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 3000}`;
@@ -401,8 +440,36 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- full state for the signed-in user ---------- */
+  /* ---------- crashes: grouped by kind + place + message; the admins get a push at the 1st, 10th, 100th time ---------- */
+  const admins = () => String(process.env.ADMIN_EMAILS || '').toLowerCase().split(/[,\s]+/).filter(Boolean);
+  function isAdmin(user) { return !!user?.email && admins().includes(String(user.email).toLowerCase()); }
+  const errUsers = new Map(); // fp -> Set of user ids (since start)
+  async function recordError({ kind, place = '', message, stack = '', build = '', ua = '', userId = null }) {
+    try {
+      const norm = String(message || 'inconnu').replace(/\d+/g, '#').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, 'ID').slice(0, 200);
+      const fp = crypto.createHash('sha1').update(`${kind}|${place}|${norm}`).digest('hex').slice(0, 16);
+      const set = errUsers.get(fp) || new Set(); if (userId) set.add(userId); errUsers.set(fp, set);
+      const [r] = await db.query(`INSERT INTO app_errors(fp,kind,place,message,stack,build,ua,users) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT (fp) DO UPDATE SET count=app_errors.count+1, last_at=now(), stack=EXCLUDED.stack, build=EXCLUDED.build, ua=EXCLUDED.ua, users=GREATEST(app_errors.users, EXCLUDED.users)
+        RETURNING count`, [fp, kind, String(place).slice(0, 60), String(message || 'inconnu').slice(0, 400), String(stack).slice(0, 2000), String(build).slice(0, 40), String(ua).slice(0, 200), set.size]);
+      if (push && [1, 10, 100, 1000].includes(r.count) && admins().length) {
+        const ids = await db.query('SELECT id FROM users WHERE lower(email) = ANY($1)', [admins()]);
+        for (const a of ids) push.sendTo(a.id, { title: r.count === 1 ? `⚠️ Loove : nouveau bug (${kind === 'server' ? 'serveur' : 'téléphone'})` : `⚠️ Loove : ce bug est arrivé ${r.count} fois`, body: `${place ? `${place} · ` : ''}${String(message).slice(0, 120)}`, kind: 'admin_error', id: fp }).catch(() => {});
+      }
+    } catch { /* never fail because of the reporter */ }
+  }
+  app.locals.recordError = recordError;
+  const adminOnly = (req, res, next) => (isAdmin(req.user) ? next() : next(new HttpError(404, 'Introuvable')));
+  app.get('/api/admin/health', auth, adminOnly, async (req, res) => {
+    const errors = await db.query('SELECT * FROM app_errors ORDER BY last_at DESC LIMIT 60');
+    const [u] = await db.query(`SELECT count(*)::int AS users, count(*) FILTER (WHERE seen_at > now() - interval '1 day')::int AS day, count(*) FILTER (WHERE seen_at > now() - interval '7 days')::int AS week FROM users`);
+    const [m] = await db.query(`SELECT count(*)::int AS missions, count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS week FROM missions`);
+    res.json({ users: u, missions: m, uptime: Math.round(process.uptime()), errors: errors.map(e => ({ fp: e.fp, kind: e.kind, place: e.place, message: e.message, stack: e.stack, build: e.build, ua: e.ua, count: e.count, users: e.users, firstAt: e.first_at, lastAt: e.last_at })) });
+  });
+  app.delete('/api/admin/errors/:fp', auth, adminOnly, async (req, res) => { await db.query('DELETE FROM app_errors WHERE fp=$1', [req.params.fp]); res.json({ ok: true }); });
+
   async function stateFor(user) {
-    const me = { id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
+    const me = { admin: isAdmin(user) || undefined, id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
       sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
@@ -576,14 +643,58 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [t] = await db.query(`INSERT INTO trips(id,user_id,dest_name,dest_lat,dest_lng,mode,watchers,eta_at,dist_m,last_lat,last_lng,last_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [crypto.randomUUID(), req.user.id, dest.name, dest.lat, dest.lng, mode, JSON.stringify(watchers), eta, dist, from?.lat ?? null, from?.lng ?? null, from ? new Date() : null]);
     const ev = { kind: 'trip', id: t.id, by: req.user.id };
+    liveTrip(t, req.user, 'start');
     notifyUsers([...new Set([...watchers, req.user.id, ...old.flatMap(o => JSON.parse(o.watchers))])], ev, null);
     notifyUsers(watchers, ev, { title: `${req.user.name} ${dest.name === 'Maison' ? 'rentre 🏠' : `part vers ${dest.name} 🚗`}`, body: eta ? `Arrivée vers ${hhmmIn(eta, req.user.tz)} · ${kmTxt(dist)}` : 'Suis le trajet en direct dans Loove' });
     res.status(201).json(mapTrip(t, req.user.id));
+  });
+  /* the trip on the followers' lock screen (Live Activity): started by a push, updated as it goes, ended at the arrival */
+  const liveSent = new Map(); // trip id -> last update time
+  const liveState = (t, user, status) => ({ name: user.name, dest: t.dest_name, etaAt: t.eta_at ? Math.floor(new Date(t.eta_at).getTime() / 1000) : 0,
+    distM: t.dist_m ?? -1, status, updatedAt: Math.floor(Date.now() / 1000) });
+  async function liveTrip(t, user, phase, how) {
+    const apns = push?.apns;
+    if (!apns) return;
+    try {
+      const w = JSON.parse(t.watchers || '[]');
+      if (phase === 'start') {
+        const toks = await db.query('SELECT user_id, token, sandbox FROM live_start WHERE user_id = ANY($1)', [w]);
+        for (const x of toks) {
+          apns.send(x.token, { aps: { timestamp: Math.floor(Date.now() / 1000), event: 'start', 'content-state': liveState(t, user, 'moving'),
+            'attributes-type': 'TripAttributes', attributes: { tripId: t.id, who: user.name, dest: t.dest_name },
+            alert: { title: `${user.name} ${t.dest_name === 'Maison' ? 'rentre 🏠' : `part vers ${t.dest_name}`}`, body: 'Suis son trajet sur ton écran verrouillé' } } },
+          { sandbox: x.sandbox, type: 'liveactivity', topic: `${apns.bundle}.push-type.liveactivity` }).catch(() => {});
+        }
+        return;
+      }
+      if (phase === 'update') {
+        const last = liveSent.get(t.id) || 0;
+        if (Date.now() - last < 30_000) return; // Apple limits the updates: one every 30 s is plenty
+        liveSent.set(t.id, Date.now());
+      }
+      const toks = await db.query('SELECT token, sandbox FROM live_tokens WHERE trip_id=$1', [t.id]);
+      const status = phase === 'end' ? (how === 'arrived' ? 'arrived' : how === 'expired' ? 'lost' : 'stopped') : (t.warned_at ? 'lost' : 'moving');
+      for (const x of toks) {
+        apns.live(x.token, liveState(t, user, status), { end: phase === 'end', sandbox: x.sandbox,
+          alertText: phase === 'end' && how === 'arrived' ? { title: `${user.name} est bien ${arrivedWord(user)}`, body: t.dest_name === 'Maison' ? 'À la maison 🏠' : `À ${t.dest_name}` } : undefined }).catch(() => {});
+      }
+      if (phase === 'end') { liveSent.delete(t.id); db.query('DELETE FROM live_tokens WHERE trip_id=$1', [t.id]).catch(() => {}); }
+    } catch (e) { logger.warn?.(`live trip: ${e.message}`); }
+  }
+  app.post('/api/trips/:id/live', auth, async (req, res) => {
+    const token = hexTok(req.body?.token);
+    if (!token) fail(400, 'Jeton invalide');
+    const [t] = await db.query(`SELECT * FROM trips WHERE id=$1 AND status='active'`, [req.params.id]);
+    if (!t || !JSON.parse(t.watchers || '[]').includes(req.user.id)) fail(404, 'Trajet introuvable');
+    await db.query(`INSERT INTO live_tokens(trip_id,user_id,token,sandbox) VALUES($1,$2,$3,$4) ON CONFLICT (trip_id,user_id) DO UPDATE SET token=EXCLUDED.token, sandbox=EXCLUDED.sandbox`,
+      [t.id, req.user.id, token, !!req.body?.sandbox]);
+    res.status(201).json({ ok: true });
   });
   async function endTrip(user, t, how) {
     const [x] = await db.query(`UPDATE trips SET status=$2, ended_at=now(), dist_m=CASE WHEN $2='arrived' THEN 0 ELSE dist_m END WHERE id=$1 AND status='active' RETURNING *`, [t.id, how]);
     if (!x) return null;
     const w = JSON.parse(x.watchers || '[]');
+    liveTrip(x, user, 'end', how);
     notifyUsers([...w, user.id], { kind: 'trip', id: x.id, by: user.id }, null);
     const ev = { kind: 'trip', id: x.id, by: user.id };
     if (how === 'arrived') notifyUsers(w, ev, { title: `${user.name} est bien ${arrivedWord(user)} ${x.dest_name === 'Maison' ? '🏠' : '📍'}`, body: `${x.dest_name === 'Maison' ? 'À la maison' : `À ${x.dest_name}`} · confirmé par GPS à ${hhmmIn(new Date(), user.tz)}` });
@@ -616,6 +727,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     await db.query('UPDATE trips SET dist_m=$2, speed=$3, eta_at=$4, last_lat=$5, last_lng=$6, last_acc=$7, last_at=now(), warned_at=NULL WHERE id=$1', [t.id, dist, speed, eta, lat, lng, acc]);
     // live update for the people who follow (no lock-screen notification: only at departure and arrival)
     const w = JSON.parse(t.watchers || '[]');
+    liveTrip({ ...t, dist_m: dist, eta_at: eta, warned_at: null }, user, 'update');
     notifyUsers([...w, user.id], { kind: 'trip_live', id: t.id, by: user.id, trip: mapTrip({ ...t, dist_m: dist, eta_at: eta, last_lat: lat, last_lng: lng, last_at: new Date(), warned_at: null }, null) }, null);
   }
   // every minute: a trip whose phone went quiet (Loove closed in a browser, no network) is flagged; a trip never confirmed expires
@@ -2040,6 +2152,42 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- rewards ---------- */
+  // the weather where you are, for the mission ideas (Open-Meteo, no key; cached 20 min per ~10 km)
+  const weatherCache = new Map();
+  app.get('/api/weather', auth, async (req, res) => {
+    const lat = Number(req.query.lat), lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Position invalide');
+    const base = process.env.WEATHER_URL ?? 'https://api.open-meteo.com/v1/forecast';
+    if (!base || base === 'off') return res.json({ weather: null });
+    const k = `${lat.toFixed(1)},${lng.toFixed(1)}`, hit = weatherCache.get(k);
+    if (hit && Date.now() - hit.at < 20 * 60_000) return res.json({ weather: hit.w });
+    try {
+      const r = await fetch(`${base}?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&current=temperature_2m,weather_code`, { signal: AbortSignal.timeout(3500) });
+      const d = await r.json();
+      const w = d?.current ? { temp: d.current.temperature_2m, code: d.current.weather_code } : null;
+      if (weatherCache.size > 2000) weatherCache.clear();
+      weatherCache.set(k, { at: Date.now(), w });
+      res.json({ weather: w });
+    } catch { res.json({ weather: null }); }
+  });
+
+  // « Pense à toi » 💓: a heartbeat on the other phone (couple partner or friend), a few per minute at most
+  const thinkLog = new Map(); // "from:to" -> recent send times
+  app.post('/api/think', auth, async (req, res) => {
+    const to = String(req.body?.to || '');
+    const [o] = await db.query('SELECT id, name, couple_id FROM users WHERE id=$1', [to]);
+    if (!o || o.id === req.user.id) fail(404, 'Personne introuvable');
+    const couple = req.user.couple_id && o.couple_id === req.user.couple_id;
+    if (!couple && !(await areFriends(req.user.id, o.id))) fail(404, 'Personne introuvable');
+    if ((await blockedBy(o.id)).has(req.user.id)) fail(404, 'Personne introuvable');
+    const k = `${req.user.id}:${o.id}`, t = Date.now();
+    const recent = (thinkLog.get(k) || []).filter(x => t - x < 60_000);
+    if (recent.length >= 6) fail(429, 'Doucement 😄 Ton cœur est bien arrivé');
+    thinkLog.set(k, [...recent, t]);
+    notifyUsers([o.id], { kind: 'think', by: req.user.id, name: req.user.name, couple: !!couple }, { title: `💓 ${req.user.name} pense à toi`, body: couple ? 'Un petit battement de cœur, juste comme ça' : 'Un petit coucou, juste comme ça' });
+    res.json({ ok: true });
+  });
+
   // "Votre semaine": the last 7 days of a duo (couple or friends), for the recap story
   app.get('/api/recap', auth, async (req, res) => {
     const me = req.user, other = String(req.query.with || '');
@@ -2557,6 +2705,27 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       ON CONFLICT (endpoint) DO UPDATE SET user_id=EXCLUDED.user_id, p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth`, [endpoint, req.user.id, p256dh, authKey]);
     res.status(201).json({ ok: true });
   });
+  // the iPhone app: its APNs token (hex) and, for live trips, its token to start a Live Activity
+  const hexTok = v => (/^[0-9a-f]{64,200}$/i.test(String(v || '')) ? String(v).toLowerCase() : null);
+  app.post('/api/push/native', auth, async (req, res) => {
+    const token = hexTok(req.body?.token);
+    if (!token) fail(400, 'Jeton invalide');
+    await db.query(`INSERT INTO native_push(token,user_id,sandbox,updated_at) VALUES($1,$2,$3,now())
+      ON CONFLICT (token) DO UPDATE SET user_id=EXCLUDED.user_id, sandbox=EXCLUDED.sandbox, updated_at=now()`,
+    [token, req.user.id, !!req.body?.sandbox]);
+    res.status(201).json({ ok: true, apns: !!push?.apns });
+  });
+  // iOS 17.2+: the token that lets the server start a followed trip on this lock screen
+  app.post('/api/push/live-start', auth, async (req, res) => {
+    const token = hexTok(req.body?.token);
+    if (!token) fail(400, 'Jeton invalide');
+    await db.query(`INSERT INTO live_start(user_id,token,sandbox) VALUES($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET token=EXCLUDED.token, sandbox=EXCLUDED.sandbox`, [req.user.id, token, !!req.body?.sandbox]);
+    res.status(201).json({ ok: true });
+  });
+  app.delete('/api/push/native', auth, async (req, res) => {
+    await db.query('DELETE FROM native_push WHERE token=$1 AND user_id=$2', [String(req.body?.token || '').toLowerCase(), req.user.id]);
+    res.json({ ok: true });
+  });
   app.delete('/api/push/subscribe', auth, async (req, res) => {
     await db.query('DELETE FROM push_subs WHERE endpoint=$1 AND user_id=$2', [String(req.body?.endpoint || ''), req.user.id]);
     res.json({ ok: true });
@@ -2782,6 +2951,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const b = req.body || {};
     const cut = (v, n) => String(v ?? '').slice(0, n);
     logger.warn(`[téléphone] ${JSON.stringify({ where: cut(b.where, 40), message: cut(b.message, 300), stack: cut(b.stack, 900), build: cut(b.build, 40), ua: cut(req.get('user-agent'), 180) })}`);
+    let uid = null;
+    try { uid = jwt.verify(String(req.get('authorization') || '').replace(/^Bearer /, ''), secret)?.sub || null; } catch { /* anonymous */ }
+    recordError({ kind: 'client', place: cut(b.where, 40), message: cut(b.message, 300), stack: cut(b.stack, 1500), build: cut(b.build, 40), ua: cut(req.get('user-agent'), 180), userId: uid });
     res.status(204).end();
   });
 
@@ -2863,6 +3035,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Requête invalide' });
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Requête trop lourde' });
     logger.error(err);
+    recordError({ kind: 'server', place: `${req.method} ${String(req.route?.path || req.path).slice(0, 50)}`, message: err?.message || String(err), stack: String(err?.stack || ''), userId: req.user?.id });
     res.status(500).json({ error: 'Erreur serveur, réessaie' });
   });
 

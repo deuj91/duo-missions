@@ -473,6 +473,43 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- V29: the iPhone app: its notification token (APNs), its token to start a Live Activity, and each live trip's token
+CREATE TABLE IF NOT EXISTS native_push (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sandbox BOOLEAN NOT NULL DEFAULT false,
+  start_token TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS native_push_user ON native_push(user_id);
+CREATE TABLE IF NOT EXISTS live_tokens (
+  trip_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token TEXT NOT NULL,
+  sandbox BOOLEAN NOT NULL DEFAULT false,
+  PRIMARY KEY (trip_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS live_start (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  token TEXT NOT NULL,
+  sandbox BOOLEAN NOT NULL DEFAULT false
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_sub TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS users_apple_sub ON users(apple_sub) WHERE apple_sub IS NOT NULL;
+-- V28: crashes seen on phones and on the server, grouped, for the « Santé de l'app » page and the alerts
+CREATE TABLE IF NOT EXISTS app_errors (
+  fp TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  place TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL,
+  stack TEXT NOT NULL DEFAULT '',
+  build TEXT NOT NULL DEFAULT '',
+  ua TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 1,
+  users INTEGER NOT NULL DEFAULT 0,
+  first_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 -- V27: mystery missions (the title stays hidden until opened) and gentle reminders ("relancer")
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS mystery BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS revealed_at TIMESTAMPTZ;

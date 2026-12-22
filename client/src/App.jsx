@@ -8,6 +8,8 @@ import Pair from './Pair.jsx';
 import { ChatHub, MatchOverlay, InviteAccept } from './Circle.jsx';
 import Welcome from './Welcome.jsx';
 import Main from './Main.jsx';
+import { ThinkReceived, sendThink } from './Think.jsx';
+import { startNative, stopNative, showTripLive } from './native.js';
 import { useFeedback } from './ui.jsx';
 
 const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
@@ -38,11 +40,24 @@ export default function App() {
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
   // everyone has the full app (couple, friends, or alone for now); the couple screen opens on demand
+  const [thinkEv, setThinkEv] = useState(null); // « X pense à toi »
   const [pairing, setPairing] = useState(() => !!new URLSearchParams(location.search).get('code')); // an invitation link opens the couple screen
   useEffect(() => { const on = () => setPairing(true); window.addEventListener('dm-pair', on); return () => window.removeEventListener('dm-pair', on); }, []);
   useEffect(() => { if (state?.partner) setPairing(false); }, [state?.partner?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const fb = useFeedback();
   const { toast, banner } = fb;
+  // iPhone app: notifications through Apple, live trips on the lock screen
+  useEffect(() => { if (state?.me?.id) startNative(); }, [state?.me?.id]);
+  const liveShown = useRef(new Set());
+  useEffect(() => {
+    const me = state?.me?.id;
+    for (const t of state?.circle?.trips || []) {
+      if (t.status !== 'active' || t.by === me || liveShown.current.has(t.id)) continue;
+      liveShown.current.add(t.id);
+      const who = state.partner?.id === t.by ? state.partner.name : (state.circle?.friends || []).find(f => f.id === t.by)?.name || state.circle?.people?.[t.by]?.name || 'Ton proche';
+      showTripLive(t, who);
+    }
+  }, [state?.circle?.trips]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (state?.me?.id && outbox.list().length) flushOutbox().then(n => n && toast(n > 1 ? `${n} messages envoyés` : 'Message envoyé', 'Écrits hors connexion, partis avec le réseau')); }, [state?.me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const inflight = useRef(null);
   const inflightCtl = useRef(null), inflightAt = useRef(0);
@@ -87,18 +102,21 @@ export default function App() {
 
   /* a tapped lock-screen notification asks the app to open a mission */
   useEffect(() => {
-    const h = e => {
+    const h = ev => {
+      const e = { data: ev.data || ev.detail }; // the web notification (service worker) or the iPhone app's (APNs)
       if (e.data?.type !== 'open') return;
       if (e.data.kind === 'recap') window.dispatchEvent(new CustomEvent('dm-recap-open'));
+      else if (e.data.kind === 'think') { /* opening the app is enough */ }
       else if (e.data.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: {} }));
       else if (e.data.kind === 'message') window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv: e.data.conv } }));
       else window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind, place: e.data.place } }));
     };
     navigator.serviceWorker?.addEventListener('message', h);
-    return () => navigator.serviceWorker?.removeEventListener('message', h);
+    window.addEventListener('dm-notif-open', h);
+    return () => { navigator.serviceWorker?.removeEventListener('message', h); window.removeEventListener('dm-notif-open', h); };
   }, []);
 
-  const logout = useCallback(() => { setToken(null); store.set('dm_state', null); setTok(null); setState(null); }, []);
+  const logout = useCallback(() => { stopNative(); setToken(null); store.set('dm_state', null); setTok(null); setState(null); }, []);
   useEffect(() => {
     window.addEventListener('dm-logout', logout);
     return () => window.removeEventListener('dm-logout', logout);
@@ -214,6 +232,7 @@ export default function App() {
           setState(s => (s?.circle ? { ...s, circle: { ...s.circle, trips: (s.circle.trips || []).map(t => (t.id === ev.trip.id ? { ...t, ...ev.trip, watchers: t.watchers } : t)) } } : s));
           return;
         }
+        if (ev.kind === 'think' && ev.by !== stateRef.current?.me.id) setThinkEv({ by: ev.by, name: ev.name, at: Date.now() });
         if (ev.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: { who: ev.who || [] } }));
         if (ev.kind === 'message_react') {
           window.dispatchEvent(new CustomEvent('dm-msg-react', { detail: ev }));
@@ -460,6 +479,7 @@ export default function App() {
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && <SosAlert state={state} />}
+      {thinkEv && <ThinkReceived key={thinkEv.at} ev={thinkEv} onClose={() => setThinkEv(null)} onBack={() => { const e = thinkEv; setThinkEv(null); sendThink({ id: e.by }).then(() => toast(`💓 Renvoyé à ${e.name}`), err => toast(err.message, '', 'bad')); }} />}
       {state && offline ? (
         <div className="waking offline" role="status">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M5 12.9a10 10 0 0 1 4.6-2.5M15.5 10.6A10 10 0 0 1 19 12.9M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M3 3l18 18" /></svg>

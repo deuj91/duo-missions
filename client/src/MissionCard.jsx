@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TaxiRow } from './Taxi.jsx';
-import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros, addToCalendar } from './lib.js';
+import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros, addToCalendar, loadImage } from './lib.js';
+import { shareMission } from './shareCard.js';
 import { Photo } from './ui.jsx';
 
 const PIN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>;
@@ -14,7 +15,19 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay, onReveal, onNudge }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay, onReveal, onNudge, personOf }) {
+  const [sharing, setSharing] = useState(false);
+  const share = async () => {
+    setSharing(true);
+    try {
+      const p = id => personOf?.(id) || { name: nameOf(id) };
+      const [doer, giver] = [p(m.toUser), p(m.fromUser)];
+      const [dp, gp] = await Promise.all([doer.avatarId ? loadImage(doer.avatarId) : null, giver.avatarId ? loadImage(giver.avatarId) : null]);
+      const r = await shareMission({ title: m.title, doer: doer.id === me.id ? me.name : doer.name, giver: giver.id === me.id ? me.name : giver.name, points: m.points, when: m.validatedAt ? new Date(m.validatedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '', doerPhoto: dp, giverPhoto: gp });
+      if (r === 'downloaded') toast?.('Image enregistrée 📸', 'Publie-la en story depuis ta galerie');
+    } catch (e) { toast?.('Partage impossible', e.message, 'bad'); }
+    setSharing(false);
+  };
   const km = distanceKm(myPos, m);
   const mineToDo = m.toUser === me.id, iGave = m.fromUser === me.id;
   const [full, setFull] = useState(false);
@@ -130,6 +143,12 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
             <button className="btn ghost" disabled={busy} onClick={onReject}>Pas encore</button>
             <button className="btn" disabled={busy} onClick={onValidate}>Valider {money(m.points)}</button>
           </>)}
+          {m.status === 'validated' && (
+            <button className="btn share-btn" disabled={sharing} onClick={share} data-testid="share-mission">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>
+              {sharing ? 'Préparation…' : 'Partager en story'}
+            </button>
+          )}
           {(m.status === 'validated' || m.status === 'cancelled') && onReplay && (
             <button className="btn ghost" onClick={() => onReplay(m)}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>

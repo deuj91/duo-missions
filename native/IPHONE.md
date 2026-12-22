@@ -9,13 +9,15 @@ même quand l'appli est fermée** (comme Localiser ou Waze).
 - Un Mac avec Xcode (ou un service de compilation en ligne qui a des Mac, par exemple Codemagic).
 - Un compte Apple Developer (99 $/an) pour TestFlight et l'App Store.
 
+> **Le projet iPhone est maintenant prêt dans `ios/`** (widget écran verrouillé, notifications Apple, connexion Apple compris).
+> Pour publier sans Mac, suis **`native/APP_STORE.md`** (Codemagic + TestFlight). La suite de ce fichier sert si tu as un Mac.
+
 ## Fabriquer le projet iPhone (sur le Mac, une fois)
 ```bash
 git clone https://github.com/deuj91/duo-missions && cd duo-missions
 npm install
 npm run build
-npx cap add ios
-npx cap sync ios
+npx cap sync ios   # le dossier ios/ existe déjà
 npx cap open ios   # ouvre Xcode
 ```
 

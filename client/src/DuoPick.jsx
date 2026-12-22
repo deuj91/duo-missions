@@ -3,6 +3,7 @@ import { store } from './lib.js';
 import { MOODS } from '../../shared/moods.js';
 import { signOf } from './zodiac.js';
 import { Compat } from './Compat.jsx';
+import { ThinkButton } from './Think.jsx';
 import { Avatar, useAvatar } from './ui.jsx';
 
 /* « Mon duo du moment » : the person shown next to me at the top, chosen in one tap (my couple or a friend).
@@ -100,6 +101,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
           </button>
         ))}
       </div>
+      <div className="think-row"><ThinkButton user={duo} /></div>
       {recap}
       <Compat a={me.birthDate} b={duo.birthday} nameA={me.name} nameB={duo.name} />
       <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>

@@ -8,7 +8,7 @@ const toLocalInput = d => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export default function CreateMission({ draft, setDraft, partner, people = [], geo, busy, onPickMap, onPlace, onSubmit }) {
+export default function CreateMission({ draft, setDraft, partner, people = [], geo, busy, onPickMap, onPlace, onSubmit, ideas = null }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
@@ -58,13 +58,27 @@ export default function CreateMission({ draft, setDraft, partner, people = [], g
 
       <section className="cstep" aria-label="Quoi ?">
         <h3 className="cs-t"><i aria-hidden="true">1</i>Quoi ?</h3>
-      <div className="ideas" aria-label="Idées de missions">
-        {IDEAS.map(([t, c]) => (
-          <button type="button" key={t} className="idea" onClick={() => setDraft(d => ({ ...d, title: t, category: c }))}>
-            <span dangerouslySetInnerHTML={{ __html: catIcon(c, 16, 'currentColor') }} />{t}
-          </button>
-        ))}
-      </div>
+      {ideas?.length ? (
+        <div className="smart" aria-label="Idées pour maintenant" data-testid="smart-ideas">
+          <p className="smart-h"><span aria-hidden="true">✨</span> Idées pour maintenant</p>
+          <div className="smart-list">
+            {ideas.map(x => (
+              <button type="button" key={x.title} className={`smart-idea${draft.title === x.title ? ' on' : ''}`} onClick={() => setDraft(d => ({ ...d, title: x.title, category: x.category }))}>
+                <span className="si-ic" dangerouslySetInnerHTML={{ __html: catIcon(x.category, 18, 'currentColor') }} />
+                <span className="si-t"><b>{x.title}</b><small>{x.why}</small></span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="ideas" aria-label="Idées de missions">
+          {IDEAS.map(([t, c]) => (
+            <button type="button" key={t} className="idea" onClick={() => setDraft(d => ({ ...d, title: t, category: c }))}>
+              <span dangerouslySetInnerHTML={{ __html: catIcon(c, 16, 'currentColor') }} />{t}
+            </button>
+          ))}
+        </div>
+      )}
 
       <label className="f" htmlFor="mt">Mission</label>
       <div className="withmic">

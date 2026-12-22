@@ -5,7 +5,7 @@ import * as webpush from 'web-push';
 // Only the browsers' own push services may be called (protects the server from being used to reach other hosts).
 const PUSH_HOSTS = ['.googleapis.com', '.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com'];
 
-export async function setupPush(db, { subject = process.env.VAPID_SUBJECT || 'mailto:contact@duo-missions.app', allowHosts = process.env.PUSH_ALLOW_HOSTS, agent, logger = console } = {}) {
+export async function setupPush(db, { apns = null, subject = process.env.VAPID_SUBJECT || 'mailto:contact@duo-missions.app', allowHosts = process.env.PUSH_ALLOW_HOSTS, agent, logger = console } = {}) {
   let publicKey = process.env.VAPID_PUBLIC_KEY, privateKey = process.env.VAPID_PRIVATE_KEY;
   if (!publicKey || !privateKey) {
     const rows = await db.query("SELECT key, value FROM settings WHERE key IN ('vapid_public','vapid_private')");
@@ -31,6 +31,14 @@ export async function setupPush(db, { subject = process.env.VAPID_SUBJECT || 'ma
   }
 
   async function sendTo(userId, payload) {
+    if (apns) { // the iPhone app
+      const toks = await db.query('SELECT token, sandbox FROM native_push WHERE user_id=$1', [userId]).catch(() => []);
+      await Promise.all(toks.map(async t => {
+        const r = await apns.alert(t.token, payload, { sandbox: t.sandbox });
+        if (r.status === 410 || r.reason === 'BadDeviceToken' || r.reason === 'Unregistered') await db.query('DELETE FROM native_push WHERE token=$1', [t.token]).catch(() => {});
+        else if (r.status !== 200) logger.warn?.(`APNs ${r.status} ${r.reason || ''}`);
+      }));
+    }
     const subs = await db.query('SELECT endpoint, p256dh, auth FROM push_subs WHERE user_id=$1', [userId]);
     await Promise.all(subs.map(async s => {
       try {
@@ -42,5 +50,5 @@ export async function setupPush(db, { subject = process.env.VAPID_SUBJECT || 'ma
     }));
   }
 
-  return { publicKey, validEndpoint, sendTo };
+  return { publicKey, validEndpoint, sendTo, apns };
 }

@@ -1,4 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { smartIdeas } from '../../shared/ideas.js';
+import { dayKey } from '../../shared/challenges.js';
 import WeekRecap from './Recap.jsx';
 // The map engine is the heaviest part: it loads in parallel so the rest of the app shows at once.
 // Vector map (smooth, GTA colours) when the phone can; otherwise, or if it fails, the simple image map.
@@ -204,6 +206,20 @@ export default function Main({ state: raw, reload, logout, fb }) {
     let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* old phone */ }
     if (tz && store.get('dm_tz') !== `${me.id}:${tz}`) api('PATCH', '/me', { tz }).then(() => store.set('dm_tz', `${me.id}:${tz}`), () => {});
   }, [me.id]);
+  // smart mission ideas: weather here, time, day, the other's mood
+  const [weather, setWeather] = useState(null);
+  const wxAt = useRef(0);
+  useEffect(() => {
+    if (!geo.pos || Date.now() - wxAt.current < 20 * 60_000) return;
+    wxAt.current = Date.now();
+    api('GET', `/weather?lat=${geo.pos.lat.toFixed(2)}&lng=${geo.pos.lng.toFixed(2)}`).then(d => setWeather(d.weather)).catch(() => { wxAt.current = 0; });
+  }, [geo.pos]);
+  const ideasFor = p => {
+    if (!p?.id) return null;
+    const md = state.moods?.[p.id] || p.mood;
+    const recent = (state.missions || []).filter(m => m.fromUser === me.id && Date.now() - new Date(m.createdAt).getTime() < 3 * 86400_000).map(m => m.title);
+    return smartIdeas({ now: new Date(), weather, mood: md && md.day === dayKey() ? md.mood : null, couple: p.id === couplePartner?.id, name: p.name, recent });
+  };
   // « Tu rentres ? »: leaving work in the evening, one tap shares the trip home
   const [homeAsk, setHomeAsk] = useState(null); // { who: [{id, name}] }
   useEffect(() => {
@@ -548,6 +564,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {sel && !picking && (
             <MissionCard
               m={sel} me={me} nameOf={nameOf} myPos={geo.pos} isNew={fresh === sel.id} busy={busy} now={now} toast={toast}
+              personOf={who}
               onReveal={() => act(() => api('POST', `/missions/${sel.id}/reveal`), r => { fanfare(); toast('Mission découverte 🎁', r?.title || ''); })}
               onNudge={() => act(() => api('POST', `/missions/${sel.id}/nudge`), () => toast('Relance envoyée 👀', `${nameOf(sel.toUser)} a reçu une notification`))}
               onReplay={m => {
@@ -709,7 +726,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       <Sheet open={sheet === 'create'} onClose={closeSheet} title="Nouvelle mission">
         {draft && (
           <CreateMission
-            draft={draft} setDraft={setDraft} partner={who(draft.to) || duo || partner} people={duoPeople} geo={geo} busy={busy}
+            draft={draft} setDraft={setDraft} partner={who(draft.to) || duo || partner} people={duoPeople} geo={geo} busy={busy} ideas={ideasFor(who(draft.to) || duo || partner)}
             onPickMap={pickOnMap} onPlace={placeDraft}
             onSubmit={() => act(
               () => api('POST', '/missions', {

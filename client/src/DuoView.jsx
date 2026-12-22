@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BirthPick, birthOk } from './BirthPick.jsx';
 import { signOf } from './zodiac.js';
 import { Compat } from './Compat.jsx';
+import { ThinkButton, useThinkPress } from './Think.jsx';
 import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store, seenLabel } from './lib.js';
 import { useAvatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
@@ -29,7 +30,8 @@ function useCountUp(value, ms = 700) {
 function Rolling({ value, fmt = v => v }) { return <>{fmt(useCountUp(value))}</>; }
 
 /** One of the two "characters": big portrait cut at an angle, name, rank and points. */
-function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday }) {
+function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday, onThink }) {
+  const press = useThinkPress(mine ? null : user, onThink, onThink);
   const sign = signOf(birthday);
   const url = useAvatar(user.avatarId);
   const rank = rankOf(earned);
@@ -39,9 +41,9 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday }) 
   const seen = mine ? '' : seenLabel(user, now);
   return (
     <div className={`portrait fighter ${side}${mine ? ' mine' : ''}`} style={{ '--c': COLORS[user.slot] }}>
-      <div className="f-art">
+      <div className={`f-art${mine ? '' : ' think-ok'}`} {...(mine ? {} : press)}>
         {url
-          ? <img src={url} alt={`Photo de ${user.name}`} />
+          ? <img src={url} alt={`Photo de ${user.name}`} draggable={false} />
           : (
             <svg className="silhouette" viewBox="0 0 120 160" aria-hidden="true">
               <circle cx="60" cy="52" r="28" /><path d="M10 160c4-40 24-62 50-62s46 22 50 62z" />
@@ -143,6 +145,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
   const { me, partner, missions, balances, couple } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const hearts = complicity(missions);
+  const thought = r => (r instanceof Error ? toast?.(r.message, '', 'bad') : toast?.(`💓 Envoyé à ${partner.name}`, 'Son téléphone vient de vibrer'));
   const together = bal(me.id).earned + bal(partner.id).earned;
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(couple.goalTitle || '');
@@ -166,16 +169,17 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
     <div className="view duo" tabIndex={-1}>
       <section className="stage hero" aria-label="Votre duo">
         <div className="portraits fighters">
-          <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} mood={state.moods?.[left.id]} birthday={left.id === me.id ? me.birthDate : left.birthday} />
+          <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} onThink={thought} mood={state.moods?.[left.id]} birthday={left.id === me.id ? me.birthDate : left.birthday} />
           <div className="vs" aria-label={`Score de la semaine : ${left.name} ${week[left.id]}, ${right.name} ${week[right.id]}`}>
             <small>Semaine</small>
             <b style={{ color: COLORS[left.slot] }}>{week[left.id]}</b>
             <i>VS</i>
             <b style={{ color: COLORS[right.slot] }}>{week[right.id]}</b>
           </div>
-          <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} mood={state.moods?.[right.id]} birthday={right.id === me.id ? me.birthDate : right.birthday} />
+          <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} onThink={thought} mood={state.moods?.[right.id]} birthday={right.id === me.id ? me.birthDate : right.birthday} />
         </div>
       </section>
+      {partner && <div className="think-row"><div><ThinkButton user={partner} toast={toast} /><small>ou appui long sur sa photo</small></div></div>}
 
       <div className="statsbar kpis" role="list">
         <div className="kpi" role="listitem"><small>Mes points</small><b><Rolling value={bal(me.id).balance} fmt={money} /></b></div>

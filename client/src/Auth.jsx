@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, store } from './lib.js';
 import { BirthPick, birthOk } from './BirthPick.jsx';
+import { isNative, appleSignIn } from './native.js';
 
 export default function Auth({ onToken }) {
   const [mode, setMode] = useState('register');
@@ -61,7 +62,17 @@ export default function Auth({ onToken }) {
       <form className="card" onSubmit={submit}>
         <div className="brand big">LOOVE</div>
         {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Loove</p>}
-        <p className="lead">Le jeu de votre couple, sur la vraie carte de votre ville. Des missions, des trajets suivis en direct, des points à gagner ensemble.</p>
+        <p className="lead">Le jeu de ton duo, sur la vraie carte de ta ville : ton amour, tes amis. Des missions, des trajets suivis en direct, des points à gagner ensemble.</p>
+        {isNative() && (<>
+          <button type="button" className="btn apple wide" disabled={busy} onClick={async () => {
+            setErr(''); setBusy(true);
+            try {
+              const a = await appleSignIn();
+              if (a) { const { token } = await api('POST', '/auth/apple', { identityToken: a.identityToken, name: a.name }); onToken(token); }
+            } catch (e) { setErr(e.message || 'Connexion Apple impossible'); } finally { setBusy(false); }
+          }}><span aria-hidden="true">{'\uF8FF'}</span> Continuer avec Apple</button>
+          <p className="or" aria-hidden="true"><span>ou avec ton e-mail</span></p>
+        </>)}
         <div className="seg wide" role="tablist">
           <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setErr(''); }}>Créer un compte</button>
           <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { setMode('login'); setErr(''); }}>Se connecter</button>

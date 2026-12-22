@@ -352,7 +352,7 @@ export function reportError(where, err) {
     if (reported.has(key) || reported.size > 20) return;
     reported.add(key);
     fetch('/api/client-log', {
-      method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' },
+      method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', ...(getToken() ? { authorization: `Bearer ${getToken()}` } : {}) },
       body: JSON.stringify({ where, message, stack: String(err?.stack || ''), build: typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : '' }),
     }).catch(() => {});
   } catch { /* never throw from the reporter */ }

@@ -99,6 +99,8 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <Appearance accent={accent} onAccent={onAccent} />
       </section>
 
+      {me.admin && <Health toast={toast} />}
+
       <section className="setgroup" aria-label="Compte">
         <h3 className="sg-t">Compte</h3>
         {couple ? <p className="muted">En couple avec <b>{partner.name}</b> · code <b className="mono">{code}</b></p>
@@ -112,6 +114,47 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <p className="small"><a className="link" href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
       </section>
     </>
+  );
+}
+
+/* « Santé de l'app » (admins only): who uses Loove, and every crash seen, grouped */
+function Health({ toast }) {
+  const [h, setH] = useState(null);
+  const [open, setOpen] = useState(null);
+  const load = () => api('GET', '/admin/health').then(setH).catch(e => toast?.(e.message, '', 'bad'));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const ago = d => { const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+  return (
+    <section className="setgroup health" aria-label="Santé de l'app" data-testid="health">
+      <h3 className="sg-t">Santé de l'app</h3>
+      {!h ? <p className="muted">Chargement…</p> : (<>
+        <div className="hl-kpis">
+          <span><b>{h.users.users}</b><small>inscrits</small></span>
+          <span><b>{h.users.day}</b><small>actifs 24 h</small></span>
+          <span><b>{h.users.week}</b><small>actifs 7 j</small></span>
+          <span><b>{h.missions.week}</b><small>missions 7 j</small></span>
+        </div>
+        <p className="muted small">{h.errors.length ? `${h.errors.length} bug${h.errors.length > 1 ? 's' : ''} noté${h.errors.length > 1 ? 's' : ''} · tu reçois une notification au 1er, 10e et 100e` : 'Aucun bug noté 🎉 Tu recevras une notification au premier.'}</p>
+        <ul className="hl-errs">
+          {h.errors.map(e => (
+            <li key={e.fp} className={open === e.fp ? 'open' : ''}>
+              <button className="hl-row" onClick={() => setOpen(o => (o === e.fp ? null : e.fp))} aria-expanded={open === e.fp}>
+                <span className={`hl-kind ${e.kind}`}>{e.kind === 'server' ? 'Serveur' : 'Téléphone'}</span>
+                <span className="hl-msg"><b>{e.message}</b><small>{e.place} · {e.count}× · {e.users} pers. · {ago(e.lastAt)}</small></span>
+              </button>
+              {open === e.fp && (
+                <div className="hl-more">
+                  <pre>{e.stack || 'Pas de détail'}</pre>
+                  <p className="muted small">{e.ua}{e.build ? ` · version ${e.build}` : ''} · vu la 1re fois {ago(e.firstAt)}</p>
+                  <button className="btn ghost sm" onClick={() => api('DELETE', `/admin/errors/${e.fp}`).then(load)}>Marquer comme réglé</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="muted small">Base de données : sauvegarde continue par Render, restaurable à la seconde près sur les 3 derniers jours (tableau de bord Render › base › Recovery).</p>
+      </>)}
+    </section>
   );
 }
 

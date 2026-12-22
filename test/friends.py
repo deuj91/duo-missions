@@ -46,7 +46,7 @@ async def main():
             br = await pw.chromium.launch(**kw)
             async def phone(who):
                 ctx = await br.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="fr-FR", timezone_id="Asia/Nicosia",
-                                           permissions=["geolocation"], geolocation={"latitude": 35.176, "longitude": 33.36})
+                                           permissions=["geolocation"], geolocation={"latitude": 35.176, "longitude": 33.36}, accept_downloads=True)
                 await mock_ofm(ctx)
                 await ctx.route(re.compile(r"nominatim|commons\.wikimedia|overpass"), lambda r: r.fulfill(json={}))
                 p = await ctx.new_page()
@@ -98,6 +98,15 @@ async def main():
             await tom.locator(".tabs [role=tab]", has_text="Missions").click()
             await tom.get_by_role("tab", name=re.compile("Passées")).click()
             await expect(tom.locator(".brief", has_text="Rapporter des croissants")).to_contain_text("Réussie", timeout=10000)
+            await tom.locator(".brief", has_text="Rapporter des croissants").click()
+            async with tom.expect_download() as dl:
+                await tom.get_by_test_id("share-mission").click()
+            d = await dl.value
+            await d.save_as("/tmp/share_story.png")
+            from PIL import Image
+            im = Image.open("/tmp/share_story.png"); assert im.size == (1080, 1920), im.size
+            await expect(tom.locator(".toast", has_text="Image enregistrée")).to_be_visible()
+            await tom.locator(".mcard").get_by_role("button", name="Fermer la mission").click()
 
             step("« Votre semaine » : la carte dans Nous, puis le récap en story ; une notification l'ouvre directement")
             await sam.locator(".tabs [role=tab]", has_text="Nous").click()
@@ -124,6 +133,18 @@ async def main():
             await expect(sam.get_by_test_id("recap-story")).to_be_visible(timeout=15000)
             await sam.get_by_role("button", name="Fermer le récap").click()
             await expect(sam.get_by_test_id("recap-story")).to_have_count(0)
+
+            step("« Pense à toi » 💓 : Sam l'envoie depuis Nous, Tom le reçoit et le renvoie")
+            await sam.locator(".tabs [role=tab]", has_text="Nous").click()
+            await sam.get_by_test_id("think").click()
+            await expect(sam.get_by_test_id("think")).to_contain_text("Envoyé 💓")
+            got = tom.get_by_test_id("think-in")
+            await expect(got).to_contain_text("Sam pense à toi", timeout=10000)
+            await tom.screenshot(path="/tmp/think.png")
+            await got.get_by_role("button", name="Renvoyer 💓").click()
+            await expect(sam.get_by_test_id("think-in")).to_contain_text("Tom pense à toi", timeout=10000)
+            await sam.get_by_test_id("think-in").click()
+            await expect(sam.get_by_test_id("think-in")).to_have_count(0)
 
             step("Mission mystère : Tom ne voit que « Mission mystère », l'ouvre ; Sam est prévenu, puis relance")
             await sam.locator(".tabs [role=tab]", has_text="Carte").click()

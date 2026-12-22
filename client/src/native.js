@@ -54,3 +54,63 @@ export async function openAppSettings() {
   if (!isNative()) return false;
   try { await BackgroundGeolocation.openSettings(); return true; } catch { return false; }
 }
+
+/* ---------- the iPhone app's own features (Loove's Swift bridge: ios/App/App/LooveNative.swift) ---------- */
+const LooveNative = registerPlugin('LooveNative');
+const PushNotifications = registerPlugin('PushNotifications');
+const Haptics = registerPlugin('Haptics');
+
+let nativeEnv = null;
+async function env() {
+  if (!nativeEnv) nativeEnv = await LooveNative.env().catch(() => ({ sandbox: false }));
+  return nativeEnv;
+}
+const authed = (method, path, body) => fetch(path, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${getToken()}` }, body: JSON.stringify(body) }).catch(() => null);
+
+/** After sign-in: the session for the native side, notifications (APNs), and the live trips on the lock screen. */
+let nativeReady = false;
+export async function startNative() {
+  if (!isNative() || nativeReady || !getToken()) return;
+  nativeReady = true;
+  const { sandbox } = await env();
+  LooveNative.setSession({ token: getToken(), base: location.origin }).catch(() => {});
+  // notifications through Apple (the web ones don't exist inside an app)
+  try {
+    PushNotifications.addListener('registration', t => authed('POST', '/api/push/native', { token: t.value, sandbox }));
+    PushNotifications.addListener('pushNotificationActionPerformed', a => {
+      const d = a?.notification?.data || {};
+      window.dispatchEvent(new CustomEvent('dm-notif-open', { detail: { type: 'open', kind: d.kind, id: d.id, conv: d.conv, place: d.place } }));
+    });
+    const p = await PushNotifications.checkPermissions();
+    const ok = p.receive === 'granted' || (p.receive === 'prompt' && (await PushNotifications.requestPermissions()).receive === 'granted');
+    if (ok) await PushNotifications.register();
+  } catch { /* no notifications: the app still works */ }
+  // Live Activities: the token that lets the server start a trip on this lock screen (iOS 17.2+)
+  try {
+    LooveNative.addListener('startToken', t => authed('POST', '/api/push/live-start', { token: t.token, sandbox: t.sandbox }));
+    await LooveNative.watchLiveActivities();
+  } catch { /* older iPhone */ }
+}
+/** Signing out: the native side forgets the session. */
+export function stopNative() { if (isNative()) { nativeReady = false; LooveNative.setSession({ token: '', base: location.origin }).catch(() => {}); } }
+
+/** iOS 16.2 → 17.1 (no push to start): the app starts the followed trip on the lock screen itself when it sees it. */
+export async function showTripLive(trip, who) {
+  if (!isNative()) return;
+  const s = await LooveNative.liveSupported().catch(() => ({ supported: false }));
+  if (!s.supported || s.pushToStart) return; // with push-to-start, the server already did it
+  LooveNative.startTrip({ tripId: trip.id, who, dest: trip.dest?.name || '', etaAt: trip.etaAt ? new Date(trip.etaAt).getTime() / 1000 : 0, distM: trip.dist ?? -1 }).catch(() => {});
+}
+
+/** « Continuer avec Apple » (iPhone app only). Resolves { identityToken, name } or null when cancelled. */
+export async function appleSignIn() {
+  try { return await LooveNative.signInWithApple(); } catch (e) { if (e?.code === 'CANCELLED' || /cancel/i.test(e?.message || '')) return null; throw e; }
+}
+
+/** A heartbeat in the hand (« Pense à toi »). */
+export function heartbeat() {
+  if (!isNative()) return false;
+  Haptics.impact({ style: 'HEAVY' }).then(() => new Promise(r => setTimeout(r, 140))).then(() => Haptics.impact({ style: 'MEDIUM' })).catch(() => {});
+  setTimeout(() => Haptics.impact({ style: 'HEAVY' }).then(() => new Promise(r => setTimeout(r, 140))).then(() => Haptics.impact({ style: 'MEDIUM' })).catch(() => {}), 650);
+  return true;
+}

@@ -1,0 +1,53 @@
+# Builds the Loove iPhone app on Codemagic's Macs and sends it to TestFlight.
+# One-time setup in Codemagic (see native/APP_STORE.md):
+#   - Team integrations › Developer Portal: add an App Store Connect API key, name it "Loove ASC"
+#   - Code signing: automatic, with that key (bundle ids com.loove.app and com.loove.app.widgets)
+workflows:
+  ios-testflight:
+    name: Loove iOS → TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Loove ASC
+    environment:
+      node: 24
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.loove.app
+      vars:
+        XCODE_PROJECT: ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+        APP_STORE_APPLE_ID: "0000000000" # ← l'identifiant Apple de l'app (App Store Connect › Infos de l'app), à remplacer
+    triggering:
+      events: [tag]
+      tag_patterns:
+        - pattern: "ios-*"
+    scripts:
+      - name: Dependencies and web build
+        script: |
+          npm ci
+          npm run build
+      - name: Capacitor sync
+        script: npx cap sync ios
+      - name: Signing profiles (app + Live Activity widget)
+        script: |
+          app-store-connect fetch-signing-files com.loove.app --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files com.loove.app.widgets --type IOS_APP_STORE --create
+          keychain initialize
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build number
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          cd ios/App && agvtool new-version -all $((LATEST + 1))
+      - name: Build the .ipa
+        script: |
+          xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

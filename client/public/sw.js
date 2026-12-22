@@ -1,6 +1,6 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v9.1.0';
+const CACHE = 'duo-missions-v9.2.0';
 // the map, kept on the phone so it still shows without internet (kept across app updates, trimmed when it grows)
 const MAP_CACHE = 'loove-map-1';
 const MAP_MAX = 6000;
@@ -115,7 +115,7 @@ self.addEventListener('push', e => {
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const { id, kind, place, conv } = e.notification.data || {};
-  const url = kind === 'recap' ? '/?recap=1' : kind === 'ask_home' ? '/?home=1' : kind === 'message' ? `/?chat=1${conv ? `&conv=${encodeURIComponent(conv)}` : ''}` : kind === 'place_alert' && place ? `/?pl=${encodeURIComponent(JSON.stringify(place))}`
+  const url = kind === 'think' ? '/' : kind === 'recap' ? '/?recap=1' : kind === 'ask_home' ? '/?home=1' : kind === 'message' ? `/?chat=1${conv ? `&conv=${encodeURIComponent(conv)}` : ''}` : kind === 'place_alert' && place ? `/?pl=${encodeURIComponent(JSON.stringify(place))}`
     : id && (String(kind || '').startsWith('mission') || kind === 'reminder') ? `/?m=${encodeURIComponent(id)}` : '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const c of list) {

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
+import { setupApns } from './apns.js';
 import { setupPush } from './push.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,7 +47,9 @@ if (!secret) {
 }
 
 const db = await openDb();
-const push = await setupPush(db);
+const apns = setupApns(); // the iPhone app's notifications and live trips, once the Apple key is set
+if (apns) console.log('APNs activé (appli iPhone)');
+const push = await setupPush(db, { apns });
 // DWELL_MS / OVERPASS_URL only exist for the browser tests (fake place lookup, short stay)
 const app = createApp({ db, secret, push, staticDir: path.join(root, 'dist'),
   dwellMs: Number(process.env.DWELL_MS) || undefined, overpassUrl: process.env.OVERPASS_URL || undefined, placesBase: process.env.PLACES_BASE || undefined });
@@ -61,4 +64,7 @@ const stop = async () => {
 };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
+// a promise nobody waited for: noted (Santé de l'app + alert), the server keeps running
+process.on('unhandledRejection', e => { console.error('Promesse non gérée :', e); app.locals.recordError?.({ kind: 'server', place: 'promesse', message: e?.message || String(e), stack: String(e?.stack || '') }); });
 }
+

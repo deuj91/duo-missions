@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import ece from 'http_ece';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/app.js';
@@ -1681,5 +1682,106 @@ test('mission mystère, relance, récap de la semaine, messages hors connexion (
     assert.equal((await c2('GET', `/api/messages/search?conv=${encodeURIComponent(conv)}&q=fleurs`, null, eve)).status, 404);
     const ar = (await c2('GET', `/api/messages/around?conv=${encodeURIComponent(conv)}&id=${s1.body.id}`, null, bob)).body;
     assert.equal(ar.messages[0].id, s1.body.id);
+  } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('idées de missions intelligentes : météo, heure, jour, humeur', async () => {
+  const { smartIdeas, weatherKind } = await import('../shared/ideas.js');
+  assert.equal(weatherKind(61), 'rain'); assert.equal(weatherKind(0), 'clear'); assert.equal(weatherKind(95), 'storm'); assert.equal(weatherKind(null), null);
+  const at = (d, h) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return x; };
+  const rainy = smartIdeas({ now: at('2026-03-10', 17), weather: { code: 63, temp: 9 }, name: 'Lyna' });
+  assert.equal(rainy[0].title, 'Rapporter un truc chaud à boire'); assert.match(rainy[0].why, /pleut, 9°/);
+  assert.equal(new Set(rainy.map(x => x.category)).size, rainy.length); // variety first
+  const sad = smartIdeas({ now: at('2026-03-10', 12), mood: 'sad', name: 'Lyna' });
+  assert.equal(sad[0].title, 'Lui préparer une petite surprise'); assert.match(sad[0].why, /Lyna n'a pas le moral/);
+  const sunday = smartIdeas({ now: at('2026-03-08', 8), weather: { code: 0, temp: 30 } }, 6);
+  assert.ok(sunday.some(x => x.title === 'Ramener des croissants')); assert.ok(sunday.some(x => x.title === 'Rapporter des glaces'));
+  const friend = smartIdeas({ now: at('2026-02-10', 23), couple: false, recent: ['Faire les courses'] }, 10);
+  assert.ok(!friend.some(x => x.category === 'romance')); assert.ok(!friend.some(x => x.title === 'Faire les courses'));
+  assert.ok(smartIdeas({ now: at('2026-02-10', 12) }).some(x => /Saint-Valentin/.test(x.title)));
+});
+
+test('santé de l\'app : bugs groupés, alerte aux admins, page réservée', async () => {
+  const sent = [];
+  process.env.ADMIN_EMAILS = 'boss@loove.fr';
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (id, p) => { sent.push([id, p]); } } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const boss = (await c2('POST', '/api/auth/register', { email: 'Boss@loove.fr', name: 'Boss', password: 'motdepasse1' })).body.token;
+    const joe = (await c2('POST', '/api/auth/register', { email: 'joe@loove.fr', name: 'Joe', password: 'motdepasse1' })).body.token;
+    const bossId = (await c2('GET', '/api/state', null, boss)).body.me.id;
+    assert.equal((await c2('GET', '/api/state', null, boss)).body.me.admin, true);
+    assert.equal((await c2('GET', '/api/state', null, joe)).body.me.admin, undefined);
+    for (const n of [1, 2, 3]) await c2('POST', '/api/client-log', { where: 'carte', message: `x is undefined at line ${n}`, stack: 'at Map' }, joe);
+    await new Promise(r => setTimeout(r, 100));
+    assert.equal((await c2('GET', '/api/admin/health', null, joe)).status, 404);
+    const h = (await c2('GET', '/api/admin/health', null, boss)).body;
+    const e = h.errors.find(x => x.place === 'carte');
+    assert.equal(e.count, 3); assert.equal(e.kind, 'client'); assert.equal(e.users, 1);
+    const alerts = sent.filter(([id, p]) => id === bossId && p.kind === 'admin_error');
+    assert.equal(alerts.length, 1); assert.match(alerts[0][1].title, /nouveau bug/);
+    assert.ok(h.users.users >= 2);
+    assert.equal((await c2('DELETE', `/api/admin/errors/${e.fp}`, null, boss)).status, 200);
+    assert.ok(!(await c2('GET', '/api/admin/health', null, boss)).body.errors.some(x => x.fp === e.fp));
+  } finally { delete process.env.ADMIN_EMAILS; app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('appli iPhone : « Continuer avec Apple », jetons APNs, trajet en direct sur l\'écran verrouillé', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
+  const fakeFetch = async (url, o) => (String(url).includes('appleid') ? { ok: true, json: async () => ({ keys: [jwk] }) } : globalThis.fetch(url, o));
+  const calls = [];
+  const apns = { bundle: 'com.loove.app', alert: async (...a) => { calls.push(['alert', ...a]); return { status: 200 }; },
+    send: async (...a) => { calls.push(['send', ...a]); return { status: 200 }; }, live: async (...a) => { calls.push(['live', ...a]); return { status: 200 }; } };
+  const app2 = createApp({ db, secret: 'test-secret', fetchImpl: fakeFetch, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {}, apns } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  const appleTok = (claims, aud = 'com.loove.app') => jwt.sign({ email_verified: true, ...claims }, privateKey, { algorithm: 'RS256', keyid: 'k1', issuer: 'https://appleid.apple.com', audience: aud, expiresIn: '5m' });
+  try {
+    // a new person: account created with the name given by the phone
+    const a1 = await c2('POST', '/api/auth/apple', { identityToken: appleTok({ sub: 'apple-1', email: 'nina@privaterelay.appleid.com' }), name: 'Nina' });
+    assert.equal(a1.status, 201); assert.equal(a1.body.created, true);
+    const st = (await c2('GET', '/api/state', null, a1.body.token)).body.me;
+    assert.equal(st.name, 'Nina');
+    const a2 = await c2('POST', '/api/auth/apple', { identityToken: appleTok({ sub: 'apple-1' }) }); // Apple gives the e-mail only the 1st time
+    assert.equal(a2.status, 200); assert.equal((await c2('GET', '/api/state', null, a2.body.token)).body.me.id, st.id);
+    // someone already registered with the same e-mail: the Apple account is linked, not duplicated
+    const old = (await c2('POST', '/api/auth/register', { email: 'max@loove.fr', name: 'Max', password: 'motdepasse1' })).body.token;
+    const oldId = (await c2('GET', '/api/state', null, old)).body.me.id;
+    const a3 = await c2('POST', '/api/auth/apple', { identityToken: appleTok({ sub: 'apple-2', email: 'MAX@loove.fr' }) });
+    assert.equal((await c2('GET', '/api/state', null, a3.body.token)).body.me.id, oldId);
+    // forged or wrong-app tokens are refused
+    assert.equal((await c2('POST', '/api/auth/apple', { identityToken: appleTok({ sub: 'apple-3', email: 'x@y.fr' }, 'com.autre.app') })).status, 401);
+    const evil = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+    assert.equal((await c2('POST', '/api/auth/apple', { identityToken: jwt.sign({ sub: 'apple-1' }, evil, { algorithm: 'RS256', keyid: 'k1', issuer: 'https://appleid.apple.com', audience: 'com.loove.app' }) })).status, 401);
+    assert.equal((await c2('POST', '/api/auth/apple', { identityToken: 'nimporte.quoi' })).status, 401);
+
+    // native tokens; a trip starts the Live Activity on the follower's phone, updates and ends it
+    const ninaTok = a1.body.token, maxTok = old;
+    const ninaId = st.id;
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, ninaTok)).body.code }, maxTok);
+    const hex = n => 'a'.repeat(63) + n;
+    assert.equal((await c2('POST', '/api/push/native', { token: 'zz' }, maxTok)).status, 400);
+    assert.equal((await c2('POST', '/api/push/native', { token: hex(1), sandbox: true }, maxTok)).status, 201);
+    assert.equal((await c2('POST', '/api/push/live-start', { token: hex(2), sandbox: true }, maxTok)).status, 201);
+    await c2('PUT', '/api/location', { lat: 35.10, lng: 33.30, acc: 10 }, ninaTok);
+    const trip = (await c2('POST', '/api/trips', { dest: { name: 'Bureau', lat: 35.20, lng: 33.40 }, mode: 'car', people: [oldId], circles: [] }, ninaTok)).body;
+    const start = calls.find(c => c[0] === 'send' && c[1] === hex(2));
+    assert.ok(start, 'start'); assert.equal(start[2].aps.event, 'start'); assert.equal(start[2].aps.attributes.who, 'Nina'); assert.equal(start[3].sandbox, true);
+    assert.equal((await c2('POST', `/api/trips/${trip.id}/live`, { token: hex(3) }, ninaTok)).status, 404); // only a follower
+    assert.equal((await c2('POST', `/api/trips/${trip.id}/live`, { token: hex(3) }, maxTok)).status, 201);
+    await new Promise(r => setTimeout(r, 4200)); // the server takes one position every 4 s
+    await c2('PUT', '/api/location', { lat: 35.1004, lng: 33.3004, acc: 10 }, ninaTok);
+    await new Promise(r => setTimeout(r, 200));
+    const up = calls.find(c => c[0] === 'live' && c[1] === hex(3) && !c[3].end);
+    assert.ok(up, 'update'); assert.equal(up[2].name, 'Nina'); assert.ok(up[2].distM > 0);
+    await c2('POST', `/api/trips/${trip.id}/cancel`, {}, ninaTok);
+    await new Promise(r => setTimeout(r, 200));
+    const end = calls.find(c => c[0] === 'live' && c[1] === hex(3) && c[3].end);
+    assert.ok(end, 'end'); assert.equal(end[2].status, 'stopped');
+    assert.ok(ninaId);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });

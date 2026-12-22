@@ -5,3 +5,7 @@ data
 test
 *.log
 .git
+ios
+native
+test
+codemagic.yaml
