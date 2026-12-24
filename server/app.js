@@ -12,7 +12,9 @@ import { matchIdeas, matchText } from '../shared/matches.js';
 import { kindOf, alertFor, KINDS, au } from '../shared/placeAlerts.js';
 import { OFFER_TTL_MIN, offerEmoji, plainWhat } from '../shared/offers.js';
 import { trackPage, trackScript } from './pages/track.js';
-import { en as toEn } from '../shared/translate.js';
+import { tr, langCode } from '../shared/tr-server.js';
+import { stickerOf } from '../shared/stickers.js';
+import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
 const scrypt = promisify(crypto.scrypt);
@@ -107,7 +109,10 @@ const LOC_TTL = 12 * 3600_000; // a position older than 12 h is not shown
 // the battery level of a person, if shared and recent (30 min)
 const batteryOf = r => (r && r.share_battery !== false && r.battery != null && r.battery_at && Date.now() - new Date(r.battery_at).getTime() < 30 * 60_000
   ? { level: r.battery, charging: !!r.battery_charging, at: iso(r.battery_at) } : null);
-const mapLoc = r => ({ lat: r.loc_lat, lng: r.loc_lng, acc: r.loc_acc, heading: r.loc_heading, at: iso(r.loc_at) });
+// driving: seen moving at car speed in the last 3 minutes (a status, shown to one's people; nothing is restricted)
+const DRIVE_MS = 3 * 60_000;
+const isDriving = r => !!r?.driving_at && Date.now() - new Date(r.driving_at).getTime() < DRIVE_MS;
+const mapLoc = r => ({ lat: r.loc_lat, lng: r.loc_lng, acc: r.loc_acc, heading: r.loc_heading, at: iso(r.loc_at), ...(isDriving(r) ? { driving: true } : {}) });
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from(crypto.randomBytes(6), b => CODE_CHARS[b % CODE_CHARS.length]).join('');
@@ -166,6 +171,9 @@ const mapMsg = (m, reacts = [], votes = []) => ({ id: m.id, conv: m.conv || (m.c
   body: m.once ? '' : m.body, at: iso(m.created_at), readAt: iso(m.read_at), ...(m.expires_at ? { expiresAt: iso(m.expires_at) } : {}),
   media: m.media_id && !m.once ? { id: m.media_id, kind: m.media_kind, secs: m.media_secs || null } : m.once && m.media_kind ? { kind: m.media_kind, hidden: true } : null,
   ...(m.once ? { once: true, openedAt: iso(m.opened_at) } : {}),
+  ...(m.reply_to ? { reply: { id: m.reply_to, from: m.reply_from, snip: m.reply_snip || '' } } : {}),
+  ...(m.sticker ? { sticker: m.sticker } : {}),
+  ...(m.gif && !m.once ? { gif: JSON.parse(m.gif) } : {}),
   ...(m.poll ? { poll: { ...JSON.parse(m.poll), votes: Object.fromEntries(votes.filter(v => v.message_id === m.id).map(v => [v.user_id, v.choice])) } } : {}),
   reactions: Object.fromEntries(reacts.filter(r => r.message_id === m.id).map(r => [r.user_id, r.emoji])) });
 // "now" as a wall clock in a time zone, as a Date whose local fields are those of that zone (for day keys)
@@ -178,6 +186,20 @@ function localNow(tz, now = new Date()) {
 }
 // birthday: day and month only, "MM-DD" (a full "YYYY-MM-DD" from an older app is accepted, its year dropped).
 // Kept as "2000-MM-DD" (a leap year, so 29 February exists): the real year is never stored.
+// minimum age to use Loove (13 by default, MIN_AGE to change it); the year of birth stays private
+const MIN_AGE = Number(process.env.MIN_AGE) || 13;
+function ageOf(year, mmdd, now = new Date()) {
+  const [mo, da] = String(mmdd || '01-01').split('-').map(Number);
+  let a = now.getFullYear() - year;
+  if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < da)) a--;
+  return a;
+}
+function birthYear(v) {
+  const y = Number(v);
+  if (!Number.isInteger(y) || y < 1900 || y > new Date().getFullYear()) fail(400, 'Année de naissance invalide');
+  return y;
+}
+const tooYoung = () => fail(403, `Loove est réservé aux personnes de ${MIN_AGE} ans et plus`);
 function birthDate(v) {
   const s = String(v ?? '').trim();
   let m = /^(\d{2})-(\d{2})$/.exec(s), mo, da;
@@ -237,7 +259,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org https://server.arcgisonline.com", // the simple fallback map, satellite
+      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org https://server.arcgisonline.com https://*.giphy.com", // the simple fallback map, satellite
       "media-src 'self' blob:",
       "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org https://server.arcgisonline.com",
       "frame-src https://www.google.com", // Street View (Google's own viewer)
@@ -251,9 +273,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   // English: error messages follow the phone's language (header sent by the app)
   app.use('/api', (req, res, next) => {
-    if (String(req.get('x-loove-lang') || '').startsWith('en')) {
+    const lang = langCode(req.get('x-loove-lang'));
+    if (lang !== 'fr') {
       const json = res.json.bind(res);
-      res.json = body => json(body && typeof body.error === 'string' ? { ...body, error: toEn(body.error) } : body);
+      res.json = body => json(body && typeof body.error === 'string' ? { ...body, error: tr(lang, body.error) } : body);
     }
     next();
   });
@@ -328,13 +351,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub, v;
     try { ({ sub, v } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v, share_battery, sos_contacts, battery, birth_date, lang FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v, share_battery, sos_contacts, battery, birth_date, birth_year, lang FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     // a password change signs out every other phone
     if ((v || 0) !== (u.token_v || 0)) return res.status(401).json({ error: 'Session expirée, reconnecte-toi' });
     req.user = u;
     // remember the language, for the notifications sent later
-    const lang = String(req.get('x-loove-lang') || '').startsWith('en') ? 'en' : req.get('x-loove-lang') ? 'fr' : null;
+    const lang = req.get('x-loove-lang') ? langCode(req.get('x-loove-lang')) : null;
     if (lang && lang !== u.lang) db.query('UPDATE users SET lang=$2 WHERE id=$1', [u.id, lang]).catch(() => {});
     next();
   }
@@ -353,13 +376,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // asked by the app at sign-up (older apps don't send it: asked later in the app)
     const birth = b.birthDate == null || b.birthDate === '' ? null : birthDate(b.birthDate);
     if (b.birthDate && !birth) fail(400, 'Date de naissance invalide');
+    // the year: the minimum age is checked here, and the year is never shown to anyone
+    const year = b.birthYear == null || b.birthYear === '' ? null : birthYear(b.birthYear);
+    if (year && ageOf(year, birth ? birth.slice(5) : '12-31') < MIN_AGE) tooYoung();
     if (typeof b.password !== 'string' || b.password.length < 8) fail(400, 'Mot de passe : 8 caractères minimum');
     if (b.password.length > 200) fail(400, 'Mot de passe trop long');
     const [exists] = await db.query('SELECT 1 FROM users WHERE email=$1', [email]);
     if (exists) fail(409, 'Un compte existe déjà avec cet email');
     const u = { id: crypto.randomUUID(), email, name };
     try {
-      await db.query('INSERT INTO users(id,email,name,pass_hash,share_loc,birth_date) VALUES($1,$2,$3,$4,true,$5)', [u.id, email, name, await hashPassword(b.password), birth]);
+      await db.query('INSERT INTO users(id,email,name,pass_hash,share_loc,birth_date,birth_year) VALUES($1,$2,$3,$4,true,$5,$6)', [u.id, email, name, await hashPassword(b.password), birth, year]);
     } catch (e) {
       if (e.code === '23505') fail(409, 'Un compte existe déjà avec cet email');
       throw e;
@@ -516,7 +542,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function stateFor(user) {
     const me = { admin: isAdmin(user) || undefined, id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
-      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null,
+      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null, birthYear: user.birth_year || null, minAge: MIN_AGE, tier: (await loyaltyOf(user.id)).tier,
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     // every mission I gave or received, with my couple or my friends
     const myMissions = async () => {
@@ -541,7 +567,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cid = user.couple_id;
     const [[couple], members, mine, rewards, purchases, txs] = await Promise.all([
       db.query('SELECT id, code, goal_title, goal_target, accent FROM couples WHERE id=$1', [cid]),
-      db.query('SELECT id, name, slot, avatar_id, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date FROM users WHERE couple_id=$1', [cid]),
       myMissions(),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
@@ -556,9 +582,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const byMission = {};
     for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
     const pub = m => (m ? {
-      id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, sharing: !!m.share_loc,
+      id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, tier: m.tier || 'bronze', sharing: !!m.share_loc,
       location: m.share_loc && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
       battery: batteryOf(m),
+      ...(m.share_loc && isDriving(m) ? { driving: true } : {}),
       pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
       online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
       birthday: m.birth_date ? m.birth_date.slice(5) : null, // day and month only: the year (age) stays private
@@ -595,11 +622,17 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.patch('/api/me', auth, async (req, res) => {
     const b = req.body || {};
     if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.tz === undefined
-      && b.gender === undefined && b.placeAlerts === undefined && b.shareBattery === undefined && b.birthDate === undefined) fail(400, 'Rien à modifier');
+      && b.gender === undefined && b.placeAlerts === undefined && b.shareBattery === undefined && b.birthDate === undefined && b.birthYear === undefined) fail(400, 'Rien à modifier');
     if (b.birthDate !== undefined) {
       const birth = birthDate(b.birthDate);
       if (!birth) fail(400, 'Date de naissance invalide');
       await db.query('UPDATE users SET birth_date=$1 WHERE id=$2', [birth, req.user.id]);
+    }
+    if (b.birthYear !== undefined) {
+      const year = birthYear(b.birthYear);
+      const [u] = await db.query('SELECT birth_date FROM users WHERE id=$1', [req.user.id]);
+      if (ageOf(year, u?.birth_date ? u.birth_date.slice(5) : '12-31') < MIN_AGE) tooYoung();
+      await db.query('UPDATE users SET birth_year=$1 WHERE id=$2', [year, req.user.id]);
     }
     if (b.shareBattery !== undefined) {
       if (typeof b.shareBattery !== 'boolean') fail(400, 'Valeur invalide');
@@ -617,7 +650,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       const tz = String(b.tz);
       try { if (tz.length > 60) throw 0; new Intl.DateTimeFormat('fr', { timeZone: tz }); } catch { fail(400, 'Fuseau horaire invalide'); }
       await db.query('UPDATE users SET tz=$1 WHERE id=$2', [tz, req.user.id]);
-      if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.gender === undefined && b.placeAlerts === undefined && b.birthDate === undefined) return res.json({ ok: true });
+      if (b.name === undefined && b.shareLocation === undefined && b.payRevolut === undefined && b.payPaypal === undefined && b.gender === undefined && b.placeAlerts === undefined && b.birthDate === undefined && b.birthYear === undefined) return res.json({ ok: true });
     }
     if (b.payRevolut !== undefined) await db.query('UPDATE users SET pay_revolut=$1 WHERE id=$2', [payHandle(b.payRevolut, 'revolut.me'), req.user.id]);
     if (b.payPaypal !== undefined) await db.query('UPDATE users SET pay_paypal=$1 WHERE id=$2', [payHandle(b.payPaypal, 'paypal.me'), req.user.id]);
@@ -1017,7 +1050,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   };
   app.post('/api/zones', auth, async (req, res) => {
     const [{ n }] = await db.query('SELECT count(*)::int AS n FROM zones WHERE user_id=$1', [req.user.id]);
-    if (n >= 10) fail(400, '10 lieux au maximum');
+    const maxPlaces = perksOf(await tierNow(req.user.id)).places;
+    if (n >= maxPlaces) fail(400, maxPlaces === 10 ? '10 lieux au maximum' : `${maxPlaces} lieux au maximum`);
     const z = await zoneBody(req.user, req.body || {});
     // where is the person now? "j'y suis" (added at their own position) says it; else their last position of the past 10 min, if any
     let inside = req.body?.here === true ? true : null;
@@ -1155,6 +1189,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   /* live position (only stored while the person shares it) */
   const lastLoc = new Map(); // userId -> ms, to ignore bursts
+  const friendIdsOf = async uid => (await db.query('SELECT CASE WHEN user_a=$1 THEN user_b ELSE user_a END AS id FROM friendships WHERE user_a=$1 OR user_b=$1', [uid])).map(r => r.id);
   app.put('/api/location', auth, async (req, res) => {
     const b = req.body || {};
     const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
@@ -1172,8 +1207,19 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     app.locals.noteJob = openNotes(req.user, lat, lng, acc).catch(e => logger.warn?.(`notes: ${e.message}`));
     if (!req.user.share_loc) return res.json({ stored: false, reason: 'off' });
     lastLoc.set(req.user.id, now);
-    const [row] = await db.query('UPDATE users SET loc_lat=$1, loc_lng=$2, loc_acc=$3, loc_heading=$4, loc_at=now() WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at',
-      [lat, lng, acc, heading, req.user.id]);
+    // speed: from the phone when it gives it, else from the last position; ≥ 25 km/h = « au volant », < 8 km/h for a while = no more
+    const [prev] = await db.query('SELECT loc_lat, loc_lng, loc_at, loc_acc, driving_at FROM users WHERE id=$1', [req.user.id]);
+    let kmh = Number.isFinite(Number(b.speed)) && Number(b.speed) >= 0 ? Number(b.speed) * 3.6 : null;
+    if (kmh == null && prev?.loc_at && prev.loc_lat != null) {
+      const dt = (now - new Date(prev.loc_at).getTime()) / 1000;
+      if (dt >= 6 && dt <= 240 && (acc ?? 30) < 80 && (prev.loc_acc ?? 30) < 80) kmh = metres(prev.loc_lat, prev.loc_lng, lat, lng) / dt * 3.6;
+    }
+    const drive = kmh != null && kmh >= 25 && kmh <= 250 ? 'now' : kmh != null && kmh < 8 ? 'stop' : 'keep';
+    const [row] = await db.query(`UPDATE users SET loc_lat=$1, loc_lng=$2, loc_acc=$3, loc_heading=$4, loc_at=now(),
+      driving_at = CASE WHEN $6 = 'now' THEN now() WHEN $6 = 'stop' AND driving_at < now() - interval '60 seconds' THEN NULL ELSE driving_at END
+      WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at`,
+      [lat, lng, acc, heading, req.user.id, drive]);
+    if (isDriving(row) !== isDriving(prev)) notifyUsers((await friendIdsOf(req.user.id)), { kind: 'presence', by: req.user.id, driving: isDriving(row) });
     if (req.user.couple_id) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: mapLoc(row) });
     res.json({ stored: true });
     // after the answer: has this person been at the same spot (a bar, a resto…) for 5 minutes?
@@ -1578,6 +1624,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   const imgLimit = limiter({ windowMs: 60_000, max: 20 });
+  const routeLimitGif = limiter({ windowMs: 60_000, max: 40 });
   const sniff = b => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg'
     : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
       : b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : null);
@@ -1641,6 +1688,51 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const hidden = await blockedBy(req.user.id);
     res.json({ messages: all.filter(x => !hidden.has(x.from_user)).map(x => mapMsg(x, reacts, votes)), more: before.length === 10 });
   });
+  // one message in a conversation, from the app or from a message sent later (the same checks, the same notifications)
+  const GIF_HOST = /^https:\/\/media\d?\.giphy\.com\//;
+  async function createMessage(user, c, b, cid = null) {
+    const media = b.media ? await storeMedia(user, b.media, c.conv) : null;
+    // a poll: a question and 2 to 4 answers
+    let poll = null;
+    if (b.poll) {
+      const p = b.poll;
+      if (!Array.isArray(p.options) || p.options.length < 2 || p.options.length > 4) fail(400, 'Un sondage a de 2 à 4 réponses');
+      poll = { q: text(p.q, 'La question', 2, 120), options: p.options.map((o, i) => text(o, `Réponse ${i + 1}`, 1, 40)) };
+    }
+    const once = b.once === true;
+    if (once && poll) fail(400, 'Un sondage ne peut pas être à vue unique');
+    // a sticker of Loove's own set, or a GIF from GIPHY
+    const st = b.sticker ? stickerOf(String(b.sticker)) : null;
+    if (b.sticker && !st) fail(400, 'Sticker inconnu');
+    if (st?.tier && tierIndex(await tierNow(user.id)) < tierIndex(st.tier)) fail(403, `Sticker réservé au palier ${TIERS[tierIndex(st.tier)].name}`);
+    let gif = null;
+    if (b.gif) {
+      const g = b.gif;
+      if (!GIF_HOST.test(String(g.url || '')) || String(g.url).length > 400) fail(400, 'GIF invalide');
+      gif = { url: String(g.url), still: GIF_HOST.test(String(g.still || '')) ? String(g.still) : null, w: Math.min(2000, Math.max(1, Number(g.w) || 200)), h: Math.min(2000, Math.max(1, Number(g.h) || 200)) };
+    }
+    const body = poll ? poll.q : st ? `${st.e} ${st.t}` : gif ? optText(b.body, 'Message', 1000) || 'GIF' : media ? optText(b.body, 'Message', 1000) : text(b.body, 'Message', 1, 1000);
+    // the message it answers: a few of its words are kept with the answer (still there if the first one disappears)
+    let rep = null;
+    if (b.replyTo) {
+      const [o] = await db.query('SELECT * FROM messages WHERE id=$1 AND conv=$2', [String(b.replyTo), c.conv]);
+      if (!o) fail(404, 'Message introuvable');
+      const snip = o.once ? '👀 Vue unique' : o.poll ? `🗳️ ${o.body}` : o.sticker || o.gif ? o.body : o.media_kind === 'photo' && !o.body ? '📷 Photo' : o.media_kind === 'voice' ? '🎤 Message vocal' : o.body;
+      rep = { id: o.id, from: o.from_user, snip: String(snip || '').slice(0, 90) };
+    }
+    const [ttl] = await db.query('SELECT hours FROM conv_ttl WHERE conv=$1', [c.conv]);
+    const [m] = await db.query(`INSERT INTO messages(id,couple_id,conv,from_user,body,media_id,media_kind,media_secs,poll,once,expires_at,reply_to,reply_from,reply_snip,sticker,gif)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $11::int > 0 THEN now() + make_interval(hours => $11::int) END,$12,$13,$14,$15,$16) RETURNING *`,
+      [cid || crypto.randomUUID(), c.coupleId || null, c.conv, user.id, body, media?.id || null, media?.kind || null, media?.secs || null, poll ? JSON.stringify(poll) : null, once, ttl?.hours || 0,
+        rep?.id || null, rep?.from || null, rep?.snip || null, st?.id || null, gif ? JSON.stringify(gif) : null]);
+    const msg = mapMsg(m);
+    const said = once ? (media?.kind === 'photo' ? '👀 Photo à vue unique' : '👀 Message à vue unique') : poll ? `🗳️ Sondage : ${poll.q}` : gif ? 'GIF' : body || (media?.kind === 'voice' ? '🎤 Message vocal' : '📷 Photo');
+    const short = said.length > 140 ? `${said.slice(0, 137)}…` : said;
+    const ev = { kind: 'message', id: m.id, by: user.id, conv: c.conv, message: msg };
+    if (c.kind === 'couple') notify(c.coupleId, ev, { title: `${user.name} 💬`, body: short });
+    else notifyUsers(c.ids, ev, { title: c.kind === 'circle' ? `${c.name} · ${user.name}` : `${user.name} 💬`, body: short });
+    return msg;
+  }
   app.post('/api/messages', auth, chatLimit, async (req, res) => {
     const c = await convOf(req.user, req.body?.conv);
     // a message written offline is sent again with the same id: never twice
@@ -1650,28 +1742,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (old && old.from_user === req.user.id) return res.status(200).json(mapMsg(old));
       if (old) fail(409, 'Message déjà envoyé');
     }
-    const media = req.body?.media ? await storeMedia(req.user, req.body.media, c.conv) : null;
-    // a poll: a question and 2 to 4 answers
-    let poll = null;
-    if (req.body?.poll) {
-      const p = req.body.poll;
-      if (!Array.isArray(p.options) || p.options.length < 2 || p.options.length > 4) fail(400, 'Un sondage a de 2 à 4 réponses');
-      poll = { q: text(p.q, 'La question', 2, 120), options: p.options.map((o, i) => text(o, `Réponse ${i + 1}`, 1, 40)) };
-    }
-    const once = req.body?.once === true;
-    if (once && poll) fail(400, 'Un sondage ne peut pas être à vue unique');
-    const body = poll ? poll.q : media ? optText(req.body?.body, 'Message', 1000) : text(req.body?.body, 'Message', 1, 1000);
-    const [ttl] = await db.query('SELECT hours FROM conv_ttl WHERE conv=$1', [c.conv]);
-    const [m] = await db.query(`INSERT INTO messages(id,couple_id,conv,from_user,body,media_id,media_kind,media_secs,poll,once,expires_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $11::int > 0 THEN now() + make_interval(hours => $11::int) END) RETURNING *`,
-      [cid || crypto.randomUUID(), c.coupleId || null, c.conv, req.user.id, body, media?.id || null, media?.kind || null, media?.secs || null, poll ? JSON.stringify(poll) : null, once, ttl?.hours || 0]);
-    const msg = mapMsg(m);
-    const said = once ? (media?.kind === 'photo' ? '👀 Photo à vue unique' : '👀 Message à vue unique') : poll ? `🗳️ Sondage : ${poll.q}` : body || (media?.kind === 'voice' ? '🎤 Message vocal' : '📷 Photo');
-    const short = said.length > 140 ? `${said.slice(0, 137)}…` : said;
-    const ev = { kind: 'message', id: m.id, by: req.user.id, conv: c.conv, message: msg };
-    if (c.kind === 'couple') notify(c.coupleId, ev, { title: `${req.user.name} 💬`, body: short });
-    else notifyUsers(c.ids, ev, { title: c.kind === 'circle' ? `${c.name} · ${req.user.name}` : `${req.user.name} 💬`, body: short });
-    res.status(201).json(msg);
+    res.status(201).json(await createMessage(req.user, c, req.body || {}, cid));
   });
   // disappearing messages: everyone in the conversation sees the choice (and who made it)
   const TTLS = [0, 24, 168, 720];
@@ -1684,6 +1755,289 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const ev = { kind: 'message_ttl', by: req.user.id, conv: c.conv, hours };
     if (c.kind === 'couple') notify(c.coupleId, ev); else notifyUsers(c.ids, ev);
     res.json({ ttl: hours });
+  });
+  /* ---------- calls, audio or video, between two people (WebRTC: the server only passes the messages) ---------- */
+  const calls = new Map(); // id -> { id, conv, from, to, video, state: ring|on|end, at, on }
+  const CALL_RING_MS = 45_000;
+  const callLimit = limiter({ windowMs: 60_000, max: 300 });
+  const callOf = (id, uid) => { const k = calls.get(String(id)); if (!k || (k.from !== uid && k.to !== uid)) fail(404, 'Appel introuvable'); return k; };
+  const pubCall = k => ({ id: k.id, conv: k.conv, from: k.from, to: k.to, video: k.video, state: k.state, at: new Date(k.at).toISOString() });
+  // the servers that help two phones find each other (STUN; TURN when set, for strict networks)
+  app.get('/api/calls/ice', auth, (req, res) => {
+    const ice = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+    if (process.env.TURN_URL) ice.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USER || '', credential: process.env.TURN_PASS || '' });
+    res.json({ iceServers: ice });
+  });
+  // a call that rings for me right now (the app opened from the notification)
+  app.get('/api/calls/active', auth, (req, res) => {
+    const k = [...calls.values()].find(c => c.to === req.user.id && c.state === 'ring' && Date.now() - c.at < CALL_RING_MS);
+    res.json({ call: k ? pubCall(k) : null });
+  });
+  app.post('/api/calls', auth, callLimit, async (req, res) => {
+    const c = await convOf(req.user, req.body?.conv);
+    if (c.kind === 'circle') fail(400, 'Les appels se font à deux');
+    const to = c.ids.find(i => i !== req.user.id);
+    if ((await blockedBy(to)).has(req.user.id) || (await blockedBy(req.user.id)).has(to)) fail(403, 'Appel impossible');
+    const video = req.body?.video === true;
+    // already in a call: busy
+    const busy = [...calls.values()].some(k => k.state !== 'end' && Date.now() - k.at < 4 * 3600e3 && [k.from, k.to].includes(to) && (k.state === 'on' || Date.now() - k.at < CALL_RING_MS));
+    if (busy) fail(409, 'Déjà en appel');
+    const k = { id: crypto.randomUUID(), conv: c.conv, from: req.user.id, to, video, state: 'ring', at: Date.now(), on: null };
+    calls.set(k.id, k);
+    notifyUsers([to], { kind: 'call_ring', id: k.id, by: req.user.id, conv: c.conv, call: pubCall(k), name: req.user.name },
+      { title: video ? `🎥 ${req.user.name} t'appelle en vidéo` : `📞 ${req.user.name} t'appelle`, body: 'Ouvre Loove pour répondre' });
+    setTimeout(() => { if (k.state === 'ring') endCall(k, 'missed').catch(() => {}); }, CALL_RING_MS + 2000);
+    res.status(201).json(pubCall(k));
+  });
+  // the end of a call leaves a line in the conversation: missed, declined, or how long it lasted
+  async function endCall(k, why) {
+    if (k.state === 'end') return;
+    const was = k.state; k.state = 'end';
+    const secs = k.on ? Math.round((Date.now() - k.on) / 1000) : 0;
+    const icon = k.video ? '🎥' : '📞';
+    const line = was === 'on' ? `${icon} Appel ${k.video ? 'vidéo ' : ''}· ${secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${String(secs % 60).padStart(2, '0')}`}`
+      : why === 'declined' ? `${icon} Appel refusé` : `${icon} Appel manqué`;
+    notifyUsers([k.from, k.to], { kind: 'call_signal', id: k.id, by: null, conv: k.conv, type: 'end', why });
+    try {
+      const [u] = await db.query('SELECT * FROM users WHERE id=$1', [k.from]);
+      const c = u && await convOf(u, k.conv);
+      if (c) {
+        const [m] = await db.query('INSERT INTO messages(id,couple_id,conv,from_user,body) VALUES($1,$2,$3,$4,$5) RETURNING *', [crypto.randomUUID(), c.coupleId || null, c.conv, k.from, line]);
+        const ev = { kind: 'message', id: m.id, by: k.from, conv: c.conv, message: mapMsg(m) };
+        const missed = was !== 'on' && why === 'missed';
+        if (c.kind === 'couple') notify(c.coupleId, ev, missed ? { title: `${icon} Appel manqué`, body: `${u.name} a essayé de t'appeler` } : undefined);
+        else notifyUsers(c.ids, ev, missed ? { title: `${icon} Appel manqué`, body: `${u.name} a essayé de t'appeler` } : undefined);
+      }
+    } catch (e) { logger.warn?.(`appel: ${e.message}`); }
+    setTimeout(() => calls.delete(k.id), 60_000);
+  }
+  app.post('/api/calls/:id/signal', auth, callLimit, async (req, res) => {
+    const k = callOf(req.params.id, req.user.id);
+    const type = String(req.body?.type || '');
+    if (!['offer', 'answer', 'ice', 'accept', 'decline', 'end', 'video'].includes(type)) fail(400, 'Signal inconnu');
+    if (k.state === 'end') fail(410, 'Appel terminé');
+    const other = k.from === req.user.id ? k.to : k.from;
+    if (type === 'accept') { if (req.user.id !== k.to || k.state !== 'ring') fail(409, 'Appel déjà pris'); k.state = 'on'; k.on = Date.now(); }
+    if (type === 'decline' || type === 'end') { await endCall(k, type === 'decline' ? 'declined' : k.state === 'ring' ? 'missed' : 'hangup'); return res.json({ ok: true }); }
+    const data = req.body?.data;
+    if (data != null && JSON.stringify(data).length > 20_000) fail(413, 'Signal trop lourd');
+    notifyUsers([other], { kind: 'call_signal', id: k.id, by: req.user.id, conv: k.conv, type, data: data ?? null });
+    res.json({ ok: true, call: pubCall(k) });
+  });
+
+  /* ---------- loyalty: points over the last 90 days → a tier (Bronze → Légende), its looks and its room ---------- */
+  const loyaltyCache = new Map(); // userId -> { at, data }
+  async function loyaltyOf(uid, fresh = false) {
+    const hit = loyaltyCache.get(uid);
+    if (!fresh && hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
+    const since = `now() - interval '90 days'`;
+    const one = async (sql) => Number((await db.query(sql, [uid]))[0]?.n || 0);
+    const [done, given, days, dates, stories, moments, trips, msgs, life] = await Promise.all([
+      one(`SELECT count(*) AS n FROM missions WHERE to_user=$1 AND status='validated' AND validated_at > ${since}`),
+      one(`SELECT count(*) AS n FROM missions WHERE from_user=$1 AND to_user<>$1 AND status='validated' AND validated_at > ${since}`),
+      one(`SELECT count(DISTINCT d) AS n FROM (SELECT date_trunc('day', created_at) AS d FROM messages WHERE from_user=$1 AND created_at > ${since}
+           UNION SELECT date_trunc('day', created_at) FROM missions WHERE (from_user=$1 OR to_user=$1) AND created_at > ${since}) x`),
+      one(`SELECT count(*) AS n FROM dates WHERE (from_user=$1 OR to_user=$1) AND status='accepted' AND created_at > ${since}`),
+      one(`SELECT count(*) AS n FROM stories WHERE user_id=$1 AND created_at > ${since}`).catch(() => 0),
+      one(`SELECT count(*) AS n FROM moment_shots WHERE user_id=$1 AND at > ${since}`).catch(() => 0),
+      one(`SELECT count(*) AS n FROM trips WHERE user_id=$1 AND status='arrived' AND started_at > ${since}`).catch(() => 0),
+      one(`SELECT count(*) AS n FROM messages WHERE from_user=$1 AND created_at > ${since}`),
+      one(`SELECT count(*) AS n FROM missions WHERE to_user=$1 AND status='validated'`),
+    ]);
+    const parts = [['missions', done * 10], ['given', given * 4], ['days', days * 3], ['dates', dates * 8], ['stories', stories * 4], ['moments', moments * 5], ['trips', trips * 3], ['messages', Math.min(150, Math.round(msgs * 0.3))]];
+    const score = parts.reduce((a, [, v]) => a + v, 0);
+    const t = tierOf(score), i = tierIndex(t.id), next = TIERS[i + 1] || null;
+    const data = { score, tier: t.id, next: next ? { tier: next.id, at: next.min, left: next.min - score } : null, parts: Object.fromEntries(parts), lifetime: life };
+    loyaltyCache.set(uid, { at: Date.now(), data });
+    if (loyaltyCache.size > 5000) loyaltyCache.clear();
+    const [u] = await db.query('SELECT tier FROM users WHERE id=$1', [uid]);
+    if (u && u.tier !== t.id) {
+      await db.query('UPDATE users SET tier=$2 WHERE id=$1', [uid, t.id]);
+      if (tierIndex(t.id) > tierIndex(u.tier)) notifyUsers([uid], { kind: 'tier_up', by: null, tier: t.id }, { title: `${t.icon} Tu passes ${t.name} !`, body: 'De nouveaux bonus sont débloqués dans Loove' });
+    }
+    return data;
+  }
+  app.get('/api/loyalty', auth, async (req, res) => res.json(await loyaltyOf(req.user.id, req.query.fresh === '1')));
+  const tierNow = async uid => (await loyaltyOf(uid)).tier;
+
+  /* ---------- stories: a photo or a video (30 s), with a caption, for 24 hours, seen by one's people ---------- */
+  const STORY_MS = 24 * 3600e3;
+  const storyLimit = limiter({ windowMs: 60_000, max: 20 });
+  // who sees my stories: my partner, my friends, the people of my circles (not those I blocked or who blocked me)
+  async function storyPeople(user) {
+    const ids = new Set(await relatedIds(user.id));
+    if (user.couple_id) for (const r of await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id])) ids.add(r.id);
+    const blocked = await db.query('SELECT blocker, blocked FROM blocks WHERE blocker=$1 OR blocked=$1', [user.id]);
+    for (const b of blocked) { ids.delete(b.blocker); ids.delete(b.blocked); }
+    return [...ids];
+  }
+  const VIDEO = b => (b.length > 12 && b.toString('ascii', 4, 8) === 'ftyp' ? (b.toString('ascii', 8, 10) === 'qt' ? 'video/quicktime' : 'video/mp4')
+    : b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3 ? 'video/webm' : null);
+  const mapStory = (s, me, views = []) => {
+    const mine = s.user_id === me;
+    const v = views.filter(x => x.story_id === s.id);
+    return { id: s.id, kind: s.kind, caption: s.caption, secs: s.secs || null, at: iso(s.created_at), expiresAt: iso(s.expires_at), media: s.media_id,
+      seen: mine || v.some(x => x.user_id === me), liked: v.some(x => x.user_id === me && x.liked),
+      ...(mine ? { views: v.length, likes: v.filter(x => x.liked).length } : {}) };
+  };
+  app.use('/api/stories', express.json({ limit: '13mb' }));
+  app.post('/api/stories', auth, storyLimit, async (req, res) => {
+    const b = req.body || {};
+    const m = /^data:([a-z]+\/[a-z0-9.+-]+)(;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
+    if (!m) fail(400, 'Photo ou vidéo invalide');
+    const buf = Buffer.from(m[3], 'base64');
+    const kind = b.kind === 'video' ? 'video' : 'photo';
+    const mime = kind === 'video' ? VIDEO(buf) : sniff(buf);
+    if (!mime) fail(400, kind === 'video' ? 'Format de vidéo non reconnu' : 'Format de photo non reconnu');
+    if (buf.length > (kind === 'video' ? 12_000_000 : 1_800_000)) fail(413, kind === 'video' ? 'Vidéo trop lourde' : 'Photo trop lourde');
+    const perk = perksOf(await tierNow(req.user.id));
+    const secs = kind === 'video' ? Math.min(perk.storySecs + 1, Math.max(1, Number(b.secs) || 10)) : null;
+    if (kind === 'video' && Number(b.secs) > perk.storySecs + 1) fail(400, `Vidéo trop longue (${perk.storySecs} s max)`);
+    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM stories WHERE user_id=$1 AND expires_at > now()`, [req.user.id]);
+    if (n >= 30) fail(409, 'Déjà 30 stories en ligne');
+    const mid = crypto.randomUUID();
+    await db.query('INSERT INTO story_media(id,owner,mime,data) VALUES($1,$2,$3,$4)', [mid, req.user.id, mime, buf]);
+    const [s] = await db.query('INSERT INTO stories(id,user_id,media_id,kind,caption,secs,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+      [crypto.randomUUID(), req.user.id, mid, kind, optText(b.caption, 'Légende', 200) || '', secs, new Date(Date.now() + perk.storyHours * 3600e3).toISOString()]);
+    notifyUsers(await storyPeople(req.user), { kind: 'story', by: req.user.id, id: s.id });
+    res.status(201).json(mapStory(s, req.user.id));
+  });
+  // my people's stories (and mine), unseen first
+  app.get('/api/stories', auth, async (req, res) => {
+    const people = await storyPeople(req.user);
+    const ids = [req.user.id, ...people];
+    const rows = await db.query(`SELECT s.*, u.name, u.avatar_id FROM stories s JOIN users u ON u.id=s.user_id WHERE s.user_id = ANY($1) AND s.expires_at > now() ORDER BY s.created_at`, [ids]);
+    const views = rows.length ? await db.query('SELECT story_id, user_id, liked FROM story_views WHERE story_id = ANY($1)', [rows.map(r => r.id)]) : [];
+    const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [req.user.id])).map(r => [r.target, r.name]));
+    const by = new Map();
+    for (const r of rows) {
+      if (!by.has(r.user_id)) by.set(r.user_id, { user: { id: r.user_id, name: nicks.get(r.user_id) || r.name, avatarId: r.avatar_id || null }, stories: [] });
+      by.get(r.user_id).stories.push(mapStory(r, req.user.id, views.filter(v => r.user_id === req.user.id || v.user_id === req.user.id)));
+    }
+    const list = [...by.values()].map(g => ({ ...g, unseen: g.stories.some(s => !s.seen), last: g.stories[g.stories.length - 1].at }));
+    list.sort((a, b) => (a.user.id === req.user.id ? -1 : b.user.id === req.user.id ? 1 : (b.unseen - a.unseen) || b.last.localeCompare(a.last)));
+    res.json({ stories: list });
+  });
+  async function storyFor(user, id) {
+    const [s] = await db.query('SELECT * FROM stories WHERE id=$1 AND expires_at > now()', [String(id)]);
+    if (!s || (s.user_id !== user.id && !(await storyPeople(user)).includes(s.user_id))) fail(404, 'Story introuvable');
+    return s;
+  }
+  // the photo or the video (with byte ranges: the iPhone reads videos in pieces)
+  app.get('/api/stories/media/:id', auth, async (req, res) => {
+    const [s] = await db.query('SELECT s.id, s.user_id FROM stories s WHERE s.media_id=$1 AND s.expires_at > now()', [req.params.id]);
+    if (!s) fail(404, 'Story introuvable');
+    await storyFor(req.user, s.id);
+    const [m] = await db.query('SELECT mime, data FROM story_media WHERE id=$1', [req.params.id]);
+    if (!m) fail(404, 'Story introuvable');
+    const buf = Buffer.from(m.data);
+    res.setHeader('Content-Type', m.mime); res.setHeader('Accept-Ranges', 'bytes'); res.setHeader('Cache-Control', 'private, max-age=86400');
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.get('range') || '');
+    if (r) {
+      const start = r[1] ? +r[1] : Math.max(0, buf.length - +r[2]), end = r[1] && r[2] ? Math.min(+r[2], buf.length - 1) : buf.length - 1;
+      if (start >= buf.length || start > end) { res.status(416).setHeader('Content-Range', `bytes */${buf.length}`); return res.end(); }
+      res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${buf.length}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      return res.end(buf.subarray(start, end + 1));
+    }
+    res.setHeader('Content-Length', String(buf.length));
+    res.end(buf);
+  });
+  app.post('/api/stories/:id/view', auth, async (req, res) => {
+    const s = await storyFor(req.user, req.params.id);
+    if (s.user_id !== req.user.id) await db.query('INSERT INTO story_views(story_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [s.id, req.user.id]);
+    res.json({ ok: true });
+  });
+  app.post('/api/stories/:id/like', auth, async (req, res) => {
+    const s = await storyFor(req.user, req.params.id);
+    if (s.user_id === req.user.id) fail(400, 'C\'est ta propre story 😄');
+    const on = req.body?.on !== false;
+    const [was] = await db.query('SELECT liked FROM story_views WHERE story_id=$1 AND user_id=$2', [s.id, req.user.id]);
+    await db.query('INSERT INTO story_views(story_id,user_id,liked) VALUES($1,$2,$3) ON CONFLICT (story_id,user_id) DO UPDATE SET liked=EXCLUDED.liked', [s.id, req.user.id, on]);
+    if (on && !was?.liked) notifyUsers([s.user_id], { kind: 'story_like', by: req.user.id, id: s.id }, { title: `❤️ ${req.user.name} a aimé ta story`, body: s.caption || (s.kind === 'video' ? '🎬 Ta vidéo' : '📸 Ta photo') });
+    res.json({ liked: on });
+  });
+  // answering a story: a message in our chat, with a reminder of the story
+  app.post('/api/stories/:id/reply', auth, chatLimit, async (req, res) => {
+    const s = await storyFor(req.user, req.params.id);
+    if (s.user_id === req.user.id) fail(400, 'C\'est ta propre story 😄');
+    const [u] = await db.query('SELECT couple_id FROM users WHERE id=$1', [s.user_id]);
+    const conv = u?.couple_id && u.couple_id === req.user.couple_id ? `couple:${u.couple_id}` : (await areFriends(req.user.id, s.user_id)) ? dmId(req.user.id, s.user_id) : null;
+    if (!conv) fail(409, 'Ajoute d\'abord cette personne en ami pour lui répondre');
+    const c = await convOf(req.user, conv);
+    const body = text(req.body?.body, 'Message', 1, 1000);
+    const msg = await createMessage(req.user, c, { body });
+    const snip = `${s.kind === 'video' ? '🎬' : '📸'} Story${s.caption ? ` : ${s.caption}` : ''}`.slice(0, 90);
+    await db.query('UPDATE messages SET reply_to=$2, reply_from=$3, reply_snip=$4 WHERE id=$1', [msg.id, s.id, s.user_id, snip]);
+    res.status(201).json({ ...msg, reply: { id: s.id, from: s.user_id, snip, story: true } });
+  });
+  app.get('/api/stories/:id/views', auth, async (req, res) => {
+    const s = await storyFor(req.user, req.params.id);
+    if (s.user_id !== req.user.id) fail(403, 'Seule la personne qui a publié la story voit qui l\'a vue');
+    const rows = await db.query('SELECT v.user_id, v.liked, v.at, u.name, u.avatar_id FROM story_views v JOIN users u ON u.id=v.user_id WHERE v.story_id=$1 ORDER BY v.liked DESC, v.at DESC', [s.id]);
+    res.json({ views: rows.map(r => ({ id: r.user_id, name: r.name, avatarId: r.avatar_id || null, liked: r.liked, at: iso(r.at) })) });
+  });
+  app.delete('/api/stories/:id', auth, async (req, res) => {
+    const [s] = await db.query('DELETE FROM stories WHERE id=$1 AND user_id=$2 RETURNING media_id', [req.params.id, req.user.id]);
+    if (!s) fail(404, 'Story introuvable');
+    if (s.media_id) await db.query('DELETE FROM story_media WHERE id=$1', [s.media_id]);
+    res.json({ ok: true });
+  });
+  async function sweepStories() {
+    const old = await db.query('DELETE FROM stories WHERE expires_at < now() RETURNING media_id');
+    const ids = old.map(o => o.media_id).filter(Boolean);
+    if (ids.length) await db.query('DELETE FROM story_media WHERE id = ANY($1)', [ids]);
+    return old.length;
+  }
+  app.locals.sweepStories = sweepStories;
+
+  // messages sent later: written now, they leave by themselves at the chosen time (1 min to 1 year ahead)
+  const mapSched = s => ({ id: s.id, conv: s.conv, body: s.body, at: iso(s.send_at) });
+  app.get('/api/messages/scheduled', auth, async (req, res) => {
+    const c = await convOf(req.user, req.query.conv);
+    res.json({ scheduled: (await db.query('SELECT * FROM scheduled_messages WHERE conv=$1 AND from_user=$2 ORDER BY send_at', [c.conv, req.user.id])).map(mapSched) });
+  });
+  app.post('/api/messages/scheduled', auth, chatLimit, async (req, res) => {
+    const c = await convOf(req.user, req.body?.conv);
+    const body = text(req.body?.body, 'Message', 1, 1000);
+    const at = Date.parse(req.body?.at);
+    if (!Number.isFinite(at) || at < Date.now() + 50_000) fail(400, 'Choisis une heure dans le futur');
+    if (at > Date.now() + 366 * 86400e3) fail(400, 'Pas plus d\'un an à l\'avance');
+    const [{ n }] = await db.query('SELECT count(*)::int AS n FROM scheduled_messages WHERE from_user=$1', [req.user.id]);
+    if (n >= 30) fail(409, 'Trop de messages programmés en attente');
+    const [s] = await db.query('INSERT INTO scheduled_messages(id,conv,from_user,body,send_at) VALUES($1,$2,$3,$4,$5) RETURNING *', [crypto.randomUUID(), c.conv, req.user.id, body, new Date(at).toISOString()]);
+    res.status(201).json(mapSched(s));
+  });
+  app.delete('/api/messages/scheduled/:id', auth, async (req, res) => {
+    const gone = await db.query('DELETE FROM scheduled_messages WHERE id=$1 AND from_user=$2 RETURNING id', [req.params.id, req.user.id]);
+    if (!gone.length) fail(404, 'Message introuvable');
+    res.json({ ok: true });
+  });
+  async function runScheduled() {
+    const due = await db.query('DELETE FROM scheduled_messages WHERE id IN (SELECT id FROM scheduled_messages WHERE send_at <= now() ORDER BY send_at LIMIT 50) RETURNING *');
+    for (const s of due) {
+      try {
+        const [u] = await db.query('SELECT * FROM users WHERE id=$1', [s.from_user]);
+        if (!u) continue;
+        const c = await convOf(u, s.conv); // still friends / still in the circle, or it doesn't leave
+        await createMessage(u, c, { body: s.body });
+      } catch (e) { logger.warn?.(`message programmé ${s.id}: ${e.message}`); }
+    }
+    return due.length;
+  }
+  app.locals.runScheduled = runScheduled;
+  // GIFs (GIPHY): only when a GIPHY key is set on the server
+  app.get('/api/gifs', auth, routeLimitGif, async (req, res) => {
+    const key = process.env.GIPHY_KEY;
+    if (!key) return res.json({ on: false, gifs: [] });
+    const q = String(req.query.q || '').trim().slice(0, 60);
+    const base = process.env.GIPHY_URL || 'https://api.giphy.com';
+    const lang = String(req.get('x-loove-lang') || 'fr').slice(0, 2);
+    const url = q ? `${base}/v1/gifs/search?api_key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&limit=24&rating=pg-13&lang=${lang}` : `${base}/v1/gifs/trending?api_key=${encodeURIComponent(key)}&limit=24&rating=pg-13`;
+    try {
+      const d = await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json();
+      res.json({ on: true, gifs: (d.data || []).map(g => ({ id: g.id, url: g.images?.fixed_width?.url, still: g.images?.fixed_width_still?.url, w: Number(g.images?.fixed_width?.width) || 200, h: Number(g.images?.fixed_width?.height) || 200 })).filter(g => GIF_HOST.test(g.url || '')) });
+    } catch { res.json({ on: true, gifs: [], error: 'GIF indisponibles pour le moment' }); }
   });
   // "vu": everything the others sent until now is read
   app.post('/api/messages/read', auth, async (req, res) => {
@@ -2178,14 +2532,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   // everything about the people around someone: partner, friends, circles, and every conversation with its unread count
   async function circleFor(user, partner) {
-    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, f.created_at AS since FROM friendships f
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, f.created_at AS since FROM friendships f
       JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE (f.user_a=$1 OR f.user_b=$1) ORDER BY u.name`, [user.id]);
     const circles = await db.query(`SELECT c.id, c.name, c.emoji, c.created_at, cm.joined_at, cm.last_read_at FROM circles c JOIN circle_members cm ON cm.circle_id=c.id AND cm.user_id=$1 ORDER BY c.created_at`, [user.id]);
     const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
     const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [user.id])).map(r => [r.target, r.name]));
     for (const u of [...friends, ...members]) if (nicks.has(u.id) && !u.realName) { u.realName = u.name; u.name = nicks.get(u.id); }
-    const person = (u, relation) => ({ id: u.id, name: u.name, ...(u.realName ? { realName: u.realName } : {}), avatarId: u.avatar_id || null, relation, online: isOnline(u.id),
-      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null });
+    const person = (u, relation) => ({ id: u.id, name: u.name, ...(u.realName ? { realName: u.realName } : {}), avatarId: u.avatar_id || null, tier: u.tier || 'bronze', relation, online: isOnline(u.id),
+      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(u.share_loc && isDriving(u) ? { driving: true } : {}) });
     const friendIds = new Set(friends.map(f => f.id));
     const rel = id => (partner && id === partner.id ? 'couple' : friendIds.has(id) ? 'friend' : 'circle');
     const convs = [];
@@ -3283,6 +3637,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (push) push.sendTo(m.to_user, { title: 'Plus qu\'une heure !', body: hidden(m, m.to_user) ? MYSTERY : m.title, kind: 'reminder', id: m.id }).catch(() => {});
     }
     await runMoments().catch(e => logger.warn?.(`moments: ${e.message}`));
+    await runScheduled().catch(e => logger.warn?.(`programmés: ${e.message}`));
+    await sweepStories().catch(e => logger.warn?.(`stories: ${e.message}`));
     // photos seen once: gone for good 10 minutes after being opened
     const gone = await db.query(`SELECT id, media_id FROM messages WHERE once AND opened_at < now() - interval '10 minutes' AND (media_id IS NOT NULL OR body <> '')`).catch(() => []);
     if (gone.length) {
@@ -3431,7 +3787,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         await q('INSERT INTO couples(id, code) VALUES($1,$2)', [cid, newCode()]);
         for (const [i, email] of emails.entries()) {
           if (users.some(u => u.email === email)) continue;
-          await q('INSERT INTO users(id,email,name,pass_hash,couple_id,slot) VALUES($1,$2,$3,$4,$5,$6)',
+          await q('INSERT INTO users(id,email,name,pass_hash,couple_id,slot,birth_year) VALUES($1,$2,$3,$4,$5,$6,1994)',
             [crypto.randomUUID(), email, i ? 'Léa (test)' : 'Moi', await hashPassword(crypto.randomBytes(24).toString('hex')), cid, i ? 'B' : 'A']);
         }
         users = await q('SELECT id, email, couple_id FROM users WHERE email = ANY($1)', [emails]);

@@ -258,7 +258,7 @@ export default function MapView({
     L.marker([loc.lat, loc.lng], {
       icon: L.divIcon({
         className: 'mate-wrap', iconSize: [48, 64], iconAnchor: [24, 24],
-        html: `<div class="mate${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? ' stale' : ''}" style="--c:${COLORS[partner.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(partner.name)} · ${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? 'app fermée · ' : ''}${esc(ago(loc.at))}${partner.battery ? ` · ${esc(batteryLabel(partner.battery))}` : ''}</span></div>`,
+        html: `<div class="mate${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? ' stale' : ''}" style="--c:${COLORS[partner.slot]}"><div class="mate-face">${face}</div>${loc.driving ? '<span class="mate-drive">🚗</span>' : ''}<span class="mate-tag">${esc(partner.name)} · ${loc.driving ? 'au volant · ' : ''}${Date.now() - Date.parse(loc.at) > 5 * 60_000 ? 'app fermée · ' : ''}${esc(ago(loc.at))}${partner.battery ? ` · ${esc(batteryLabel(partner.battery))}` : ''}</span></div>`,
       }),
       title: `${partner.name}, ${ago(loc.at)}`, keyboard: true, zIndexOffset: 400,
     }).on('click', ev => { L.DomEvent.stopPropagation(ev); cb.current.onPartner?.(); }).addTo(g);

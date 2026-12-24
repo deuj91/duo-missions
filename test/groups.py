@@ -53,7 +53,7 @@ async def main():
             mtok = await moi.evaluate("localStorage.dm_token"); ltok = await lea.evaluate("localStorage.dm_token")
             api("PATCH", "/api/me", {"gender": "f"}, ltok)
             # Oujdi: Moi's friend (by his link)
-            otok = api("POST", "/api/auth/register", {"email": "oujdi@test.fr", "password": "motdepasse1", "name": "Oujdi"})[1]["token"]
+            otok = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "oujdi@test.fr", "password": "motdepasse1", "name": "Oujdi"})[1]["token"]
             assert api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, mtok)[1]["code"]}, otok)[0] == 201
             co, ouj = await phone("oujdi")
             await ouj.goto(URL); await ouj.evaluate(f"localStorage.setItem('dm_token', {json.dumps(otok)})"); await ouj.evaluate("localStorage.setItem('loove_solo', '1')"); await ouj.reload()

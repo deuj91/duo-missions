@@ -41,8 +41,8 @@ async def main():
         for _ in range(60):
             try: urllib.request.urlopen(URL + "/api/health"); break
             except Exception: time.sleep(0.25)
-        a = api("POST", "/api/auth/register", {"email": "va@v.fr", "name": "Deuj", "password": "motdepasse1"})[1]["token"]
-        b = api("POST", "/api/auth/register", {"email": "vb@v.fr", "name": "Lyna", "password": "motdepasse1"})[1]["token"]
+        a = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "va@v.fr", "name": "Deuj", "password": "motdepasse1"})[1]["token"]
+        b = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "vb@v.fr", "name": "Lyna", "password": "motdepasse1"})[1]["token"]
         api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, a)[1]["code"]}, b)
         ib = api("GET", "/api/state", None, b)[1]["me"]["id"]
         async with async_playwright() as p:

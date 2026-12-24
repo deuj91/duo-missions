@@ -57,7 +57,7 @@ async def main():
             cm, moi = await phone("moi")
             await moi.goto(f"{URL}/demo?key=k"); await expect(moi.locator(".tabs")).to_be_visible()
             mtok = await moi.evaluate("localStorage.dm_token")
-            s, r = api("POST", "/api/auth/register", {"email": "oujdi@test.fr", "name": "Oujdi", "password": "motdepasse1"}); otok = r["token"]
+            s, r = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "oujdi@test.fr", "name": "Oujdi", "password": "motdepasse1"}); otok = r["token"]
             assert api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, mtok)[1]["code"]}, otok)[0] in (200, 201)
             await moi.reload(); await expect(moi.locator(".tabs")).to_be_visible()
             title = moi.locator(".duo-title")

@@ -2059,3 +2059,175 @@ test('guidage dans l\'app : itinéraire, étapes en français, erreurs', async (
     assert.equal((await g('/api/route?from=0,0&to=0.01,0.01', t, 'en')).body.error, 'No route found to there');
   } finally { srv2.close(); osrm.close(); if (before == null) delete process.env.ROUTER_URL; else process.env.ROUTER_URL = before; }
 });
+
+test('année de naissance : 13 ans minimum, année privée', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  const y = new Date().getFullYear();
+  try {
+    const young = await c2('POST', '/api/auth/register', { email: 'jeune@p.fr', name: 'Jeune', password: 'motdepasse1', birthDate: '01-01', birthYear: y - 12 });
+    assert.equal(young.status, 403); assert.match(young.body.error, /13 ans/);
+    assert.equal((await c2('POST', '/api/auth/register', { email: 'x@p.fr', name: 'X', password: 'motdepasse1', birthYear: 1800 })).status, 400);
+    const ok = await c2('POST', '/api/auth/register', { email: 'adulte@p.fr', name: 'Adulte', password: 'motdepasse1', birthDate: '01-01', birthYear: y - 13 });
+    assert.equal(ok.status, 201);
+    const me = (await c2('GET', '/api/state', null, ok.body.token)).body.me;
+    assert.equal(me.birthYear, y - 13); assert.equal(me.minAge, 13);
+    // an older account without the year: asked later, the same check
+    const old = (await c2('POST', '/api/auth/register', { email: 'ancien@p.fr', name: 'Ancien', password: 'motdepasse1' })).body.token;
+    assert.equal((await c2('GET', '/api/state', null, old)).body.me.birthYear, null);
+    assert.equal((await c2('PATCH', '/api/me', { birthYear: y - 8 }, old)).status, 403);
+    assert.equal((await c2('PATCH', '/api/me', { birthYear: 1990 }, old)).status, 200);
+    assert.equal((await c2('GET', '/api/state', null, old)).body.me.birthYear, 1990);
+    // nobody else sees the year
+    const ia = (await c2('GET', '/api/state', null, ok.body.token)).body.me.id;
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, ok.body.token)).body.code }, old);
+    const st = (await c2('GET', '/api/state', null, old)).body;
+    assert.ok(!JSON.stringify(st.circle).includes(String(y - 13)), 'année visible chez un ami');
+    assert.ok((st.circle.friends || []).some(f => f.id === ia));
+  } finally { srv2.close(); }
+});
+
+test('réponses citées, stickers, messages programmés, appels', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('ra@p.fr'), b = await reg('rb@p.fr'), x = await reg('rx@p.fr');
+    const [ia, ib] = [(await c2('GET', '/api/state', null, a)).body.me.id, (await c2('GET', '/api/state', null, b)).body.me.id];
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+    const conv = `dm:${[ia, ib].sort().join(':')}`;
+    // reply
+    const first = (await c2('POST', '/api/messages', { conv, body: 'On se voit à 20h au port ?' }, a)).body;
+    const rep = (await c2('POST', '/api/messages', { conv, body: 'Carrément !', replyTo: first.id }, b)).body;
+    assert.deepEqual(rep.reply, { id: first.id, from: ia, snip: 'On se voit à 20h au port ?' });
+    assert.equal((await c2('POST', '/api/messages', { conv, body: 'x', replyTo: 'nope' }, b)).status, 404);
+    // stickers and gifs
+    const st = (await c2('POST', '/api/messages', { conv, sticker: 'love' }, a)).body;
+    assert.equal(st.sticker, 'love'); assert.match(st.body, /Je t'aime/);
+    assert.equal((await c2('POST', '/api/messages', { conv, sticker: 'zzz' }, a)).status, 400);
+    assert.equal((await c2('POST', '/api/messages', { conv, gif: { url: 'https://evil.com/x.gif' } }, a)).status, 400);
+    const g = (await c2('POST', '/api/messages', { conv, gif: { url: 'https://media2.giphy.com/media/abc/200w.gif', w: 200, h: 150 } }, a)).body;
+    assert.equal(g.gif.url, 'https://media2.giphy.com/media/abc/200w.gif');
+    assert.equal((await c2('GET', '/api/gifs', null, a)).body.on, false); // no GIPHY key here
+    // scheduled
+    assert.equal((await c2('POST', '/api/messages/scheduled', { conv, body: 'Bonne nuit', at: new Date(Date.now() + 10_000).toISOString() }, a)).status, 400);
+    const s = (await c2('POST', '/api/messages/scheduled', { conv, body: 'Joyeux anniversaire 🎂', at: new Date(Date.now() + 3600e3).toISOString() }, a)).body;
+    assert.equal((await c2('GET', `/api/messages/scheduled?conv=${encodeURIComponent(conv)}`, null, a)).body.scheduled.length, 1);
+    assert.equal((await c2('GET', `/api/messages/scheduled?conv=${encodeURIComponent(conv)}`, null, b)).body.scheduled.length, 0); // the other doesn't see it coming
+    await db.query(`UPDATE scheduled_messages SET send_at = now() - interval '1 second' WHERE id=$1`, [s.id]);
+    assert.equal(await app2.locals.runScheduled(), 1);
+    const list = (await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, b)).body.messages;
+    assert.ok(list.some(m => m.body === 'Joyeux anniversaire 🎂' && m.from === ia));
+    const s2 = (await c2('POST', '/api/messages/scheduled', { conv, body: 'Annulé', at: new Date(Date.now() + 3600e3).toISOString() }, a)).body;
+    assert.equal((await c2('DELETE', `/api/messages/scheduled/${s2.id}`, null, b)).status, 404);
+    assert.equal((await c2('DELETE', `/api/messages/scheduled/${s2.id}`, null, a)).status, 200);
+    // calls
+    assert.equal((await c2('POST', '/api/calls', { conv }, x)).status, 404);
+    const call = (await c2('POST', '/api/calls', { conv, video: true }, a)).body;
+    assert.equal(call.state, 'ring'); assert.equal(call.to, ib);
+    assert.equal((await c2('GET', '/api/calls/active', null, b)).body.call.id, call.id);
+    assert.equal((await c2('POST', '/api/calls', { conv }, b)).status, 409); // already in a call
+    assert.equal((await c2('POST', `/api/calls/${call.id}/signal`, { type: 'accept' }, a)).status, 409); // the caller can't accept
+    assert.equal((await c2('POST', `/api/calls/${call.id}/signal`, { type: 'accept' }, b)).body.call.state, 'on');
+    assert.equal((await c2('POST', `/api/calls/${call.id}/signal`, { type: 'offer', data: { type: 'offer', sdp: 'v=0' } }, a)).status, 200);
+    assert.equal((await c2('POST', `/api/calls/${call.id}/signal`, { type: 'nope' }, a)).status, 400);
+    assert.equal((await c2('POST', `/api/calls/${call.id}/signal`, { type: 'end' }, b)).status, 200);
+    const after = (await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, a)).body.messages;
+    assert.ok(after.some(m => /^🎥 Appel vidéo · \d+ s$/.test(m.body)), after.map(m => m.body).join(' | '));
+    const call2 = (await c2('POST', '/api/calls', { conv }, b)).body;
+    await c2('POST', `/api/calls/${call2.id}/signal`, { type: 'decline' }, a);
+    assert.ok((await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, a)).body.messages.some(m => m.body === '📞 Appel refusé'));
+    assert.ok((await c2('GET', '/api/calls/ice', null, a)).body.iceServers[0].urls.length >= 1);
+    // driving: two positions 20 s apart, 300 m → 54 km/h
+    await c2('PATCH', '/api/me', { shareLocation: true }, b);
+    await db.query(`UPDATE users SET loc_lat=35.17, loc_lng=33.36, loc_acc=10, loc_at=now() - interval '20 seconds' WHERE id=$1`, [ib]);
+    await c2('PUT', '/api/location', { lat: 35.1727, lng: 33.36, acc: 10 }, b);
+    const fa = (await c2('GET', '/api/state', null, a)).body.circle.friends.find(f => f.id === ib);
+    assert.equal(fa.driving, true);
+  } finally { srv2.close(); }
+});
+
+test('stories : publier, voir, aimer, répondre, qui a vu, 24 h', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t, h = {}) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...h, ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, headers: r.headers, buf: Buffer.from(await r.clone().arrayBuffer()), body: await r.json().catch(() => ({})) }; };
+  const jpg = 'data:image/jpeg;base64,' + Buffer.from(await (await import('node:fs/promises')).readFile(new URL('./fixtures/lucas.jpg', import.meta.url))).toString('base64');
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom'), Buffer.alloc(2000, 7)]);
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('sa@s.fr'), b = await reg('sb@s.fr'), x = await reg('sx@s.fr');
+    const ib = (await c2('GET', '/api/state', null, b)).body.me.id;
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+    assert.equal((await c2('POST', '/api/stories', { kind: 'photo', data: 'data:image/jpeg;base64,AAAA' }, a)).status, 400);
+    const ph = (await c2('POST', '/api/stories', { kind: 'photo', data: jpg, caption: 'Coucher de soleil 🌅' }, a)).body;
+    assert.equal(ph.kind, 'photo'); assert.equal(ph.caption, 'Coucher de soleil 🌅');
+    assert.equal((await c2('POST', '/api/stories', { kind: 'video', data: 'data:video/mp4;base64,' + mp4.toString('base64'), secs: 45 }, a)).status, 400);
+    const vd = (await c2('POST', '/api/stories', { kind: 'video', data: 'data:video/mp4;base64,' + mp4.toString('base64'), secs: 12 }, a)).body;
+    assert.equal(vd.kind, 'video');
+    // the friend sees both, unseen; a stranger sees nothing
+    const feed = (await c2('GET', '/api/stories', null, b)).body.stories;
+    assert.equal(feed.length, 1); assert.equal(feed[0].stories.length, 2); assert.equal(feed[0].unseen, true);
+    assert.equal((await c2('GET', '/api/stories', null, x)).body.stories.length, 0);
+    assert.equal((await c2('GET', `/api/stories/media/${ph.media}`, null, x)).status, 404);
+    const img = await c2('GET', `/api/stories/media/${ph.media}`, null, b);
+    assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/jpeg');
+    const part = await c2('GET', `/api/stories/media/${vd.media}`, null, b, { range: 'bytes=0-99' });
+    assert.equal(part.status, 206); assert.equal(part.buf.length, 100); assert.match(part.headers.get('content-range'), /^bytes 0-99\/\d+$/);
+    // view, like, reply
+    await c2('POST', `/api/stories/${ph.id}/view`, null, b);
+    assert.equal((await c2('GET', '/api/stories', null, b)).body.stories[0].stories[0].seen, true);
+    assert.equal((await c2('POST', `/api/stories/${ph.id}/like`, { on: true }, b)).body.liked, true);
+    assert.equal((await c2('POST', `/api/stories/${ph.id}/like`, { on: true }, a)).status, 400);
+    const rep = (await c2('POST', `/api/stories/${ph.id}/reply`, { body: 'Magnifique 😍' }, b)).body;
+    assert.equal(rep.body, 'Magnifique 😍'); assert.match(rep.reply.snip, /^📸 Story : Coucher de soleil/);
+    const conv = rep.conv;
+    const inChat = (await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, a)).body.messages.find(m => m.id === rep.id);
+    assert.match(inChat.reply.snip, /Story/);
+    // the author sees who viewed and liked; the others can't
+    const mine = (await c2('GET', '/api/stories', null, a)).body.stories[0].stories.find(s => s.id === ph.id);
+    assert.equal(mine.views, 1); assert.equal(mine.likes, 1);
+    const v = (await c2('GET', `/api/stories/${ph.id}/views`, null, a)).body.views;
+    assert.deepEqual(v.map(z => [z.id, z.liked]), [[ib, true]]);
+    assert.equal((await c2('GET', `/api/stories/${ph.id}/views`, null, b)).status, 403);
+    // delete, and 24 h later gone
+    assert.equal((await c2('DELETE', `/api/stories/${vd.id}`, null, b)).status, 404);
+    assert.equal((await c2('DELETE', `/api/stories/${vd.id}`, null, a)).status, 200);
+    await db.query(`UPDATE stories SET expires_at = now() - interval '1 minute' WHERE id=$1`, [ph.id]);
+    assert.equal(await app2.locals.sweepStories(), 1);
+    assert.equal((await c2('GET', '/api/stories', null, b)).body.stories.length, 0);
+    assert.equal((await db.query('SELECT 1 FROM story_media WHERE id=$1', [ph.media])).length, 0);
+  } finally { srv2.close(); }
+});
+
+test('fidélité : points sur 90 jours, paliers, bonus débloqués', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('fa@f.fr'), b = await reg('fb@f.fr');
+    const [ia, ib] = [(await c2('GET', '/api/state', null, a)).body.me.id, (await c2('GET', '/api/state', null, b)).body.me.id];
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+    const conv = `dm:${[ia, ib].sort().join(':')}`;
+    const l0 = (await c2('GET', '/api/loyalty?fresh=1', null, a)).body;
+    assert.equal(l0.tier, 'bronze'); assert.equal(l0.next.tier, 'argent');
+    assert.equal((await c2('POST', '/api/messages', { conv, sticker: 'crown' }, a)).status, 403); // locked for Bronze
+    // 70 stories (4 pts each) and 10 days of play → Argent
+    for (let i = 0; i < 70; i++) await db.query(`INSERT INTO stories(id,user_id,kind,caption,expires_at,created_at) VALUES($1,$2,'photo','',now() - interval '1 day', now() - make_interval(days => $3))`, [`ls${i}`, ia, i % 60]);
+    const l1 = (await c2('GET', '/api/loyalty?fresh=1', null, a)).body;
+    assert.ok(l1.score >= 250, String(l1.score)); assert.equal(l1.tier, 'argent');
+    assert.equal((await c2('GET', '/api/state', null, a)).body.me.tier, 'argent');
+    assert.equal((await c2('GET', '/api/state', null, b)).body.circle.friends.find(f => f.id === ia).tier, 'argent'); // the ring shows to friends
+    assert.equal((await c2('POST', '/api/messages', { conv, sticker: 'crown' }, a)).status, 201);
+    assert.equal((await c2('POST', '/api/messages', { conv, sticker: 'gem' }, a)).status, 403); // Diamant only
+    // old activity (more than 90 days) doesn't count
+    await db.query(`UPDATE stories SET created_at = now() - interval '120 days' WHERE user_id=$1`, [ia]);
+    assert.equal((await c2('GET', '/api/loyalty?fresh=1', null, a)).body.tier, 'bronze');
+  } finally { srv2.close(); }
+});

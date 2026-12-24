@@ -89,7 +89,7 @@ async def main():
             await expect(ouj.locator(".invited")).to_contain_text("Moi t'invite")
             await ouj.evaluate("localStorage.removeItem('loove_test_nowelcome')")
             await ouj.get_by_label("Prénom").fill("Oujdi")
-            await ouj.select_option("#birth", "28"); await ouj.get_by_label("Mois de naissance").select_option("12")
+            await ouj.select_option("#birth", "28"); await ouj.get_by_label("Mois de naissance").select_option("12"); await ouj.select_option("#birth-year", "1994")
             await expect(ouj.locator(".bp-sign")).to_contain_text("Capricorne")
             await ouj.get_by_label("Email").fill("oujdi@test.fr")
             await ouj.get_by_label("Mot de passe").fill("motdepasse1")

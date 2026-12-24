@@ -22,3 +22,21 @@ export function BirthPick({ id, value, onChange, required = false, describedBy }
   );
 }
 export const birthOk = v => /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v || '');
+
+/** the year of birth (private: only to check the minimum age) */
+export function YearPick({ id, value, onChange, minAge = 13, describedBy }) {
+  const now = new Date().getFullYear();
+  return (
+    <select className="in" id={id} aria-label="Année de naissance" required aria-describedby={describedBy} value={value || ''} onChange={e => onChange(+e.target.value || '')} data-testid="birth-year">
+      <option value="">Année</option>
+      {/* born after (this year − minimum age): always too young, not even proposed */}
+      {Array.from({ length: now - minAge - 1919 }, (_, i) => now - minAge - i).map(y => <option key={y} value={y}>{y}</option>)}
+    </select>
+  );
+}
+export const ageFrom = (year, mmdd, now = new Date()) => {
+  const [mo, da] = String(mmdd || '12-31').split('-').map(Number);
+  let a = now.getFullYear() - year;
+  if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < da)) a--;
+  return a;
+};

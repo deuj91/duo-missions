@@ -24,8 +24,8 @@ async def main():
         for _ in range(150):
             try: urllib.request.urlopen(URL + "/api/health", timeout=1); break
             except Exception: time.sleep(0.2)
-        a = call("POST", "/auth/register", {"email": "lucas@x.fr", "name": "Lucas", "password": "motdepasse1"})["token"]
-        b = call("POST", "/auth/register", {"email": "lea@x.fr", "name": "Léa", "password": "motdepasse1"})["token"]
+        a = call("POST", "/auth/register", {"birthYear": 1994, "email": "lucas@x.fr", "name": "Lucas", "password": "motdepasse1"})["token"]
+        b = call("POST", "/auth/register", {"birthYear": 1994, "email": "lea@x.fr", "name": "Léa", "password": "motdepasse1"})["token"]
         code = call("POST", "/couple", None, a)["code"]; call("POST", "/couple/join", {"code": code}, b)
         import base64
         for t, f in ((a, "lucas.jpg"), (b, "lea.jpg")):

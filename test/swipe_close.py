@@ -34,8 +34,8 @@ async def main():
         for _ in range(60):
             try: urllib.request.urlopen(URL + "/api/health"); break
             except Exception: time.sleep(0.25)
-        a = api("POST", "/api/auth/register", {"email": "sa@sw.fr", "name": "Sacha", "password": "motdepasse1"})[1]["token"]
-        b = api("POST", "/api/auth/register", {"email": "sb@sw.fr", "name": "Bea", "password": "motdepasse1"})[1]["token"]
+        a = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "sa@sw.fr", "name": "Sacha", "password": "motdepasse1"})[1]["token"]
+        b = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "sb@sw.fr", "name": "Bea", "password": "motdepasse1"})[1]["token"]
         api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, a)[1]["code"]}, b)
         async with async_playwright() as p:
             br = await p.chromium.launch(executable_path=os.environ.get("CHROME") or None)

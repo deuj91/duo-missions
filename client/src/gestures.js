@@ -31,6 +31,7 @@ export function useSwipeClose(ref, onClose, { axis = 'x', enabled = true } = {})
     const down = e => {
       if (e.touches?.length > 1 || e.target.closest(NO_DRAG) || window.getSelection?.()?.toString()) return;
       const p = e.touches ? e.touches[0] : e;
+      if (axis === 'x' && e.target.closest('.msg') && p.clientX > 30) return; // sliding a message = answering it; the edge still closes
       s = { x: p.clientX, y: p.clientY, t: performance.now(), dragging: false, scroller: axis === 'y' ? scrollerOf(e.target) : null };
     };
     const move = e => {

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { later } from './lazy.jsx';
 import LockScreen, { clearLock } from './Lock.jsx';
 import FeteLayer from './Fete.jsx';
+const YearGate = later(() => import('./YearGate.jsx'));
+import CallLayer from './Call.jsx';
 import { SosAlert } from './Sos.jsx';
 import { setAccent } from './theme.js';
 import { MOODS } from '../../shared/moods.js';
 import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur, flushOutbox, outbox, setLooks, lookOf } from './lib.js';
-import Auth from './Auth.jsx';
-import Pair from './Pair.jsx';
+const Auth = later(() => import('./Auth.jsx'));
+const Pair = later(() => import('./Pair.jsx'));
 import { ChatHub, MatchOverlay, InviteAccept } from './Circle.jsx';
-import Welcome from './Welcome.jsx';
+const Welcome = later(() => import('./Welcome.jsx'));
 import Main from './Main.jsx';
 import { ThinkReceived, sendThink } from './Think.jsx';
 import { startNative, stopNative, showTripLive } from './native.js';
@@ -94,6 +97,9 @@ export default function App() {
     evs.forEach(e => window.addEventListener(e, u, true));
     return () => evs.forEach(e => window.removeEventListener(e, u, true));
   }, []);
+
+  /* a toast asked from anywhere (components without the toast function) */
+  useEffect(() => { const h = e => toast(e.detail.t, e.detail.b || '', e.detail.k || ''); window.addEventListener('dm-toast', h); return () => window.removeEventListener('dm-toast', h); }, [toast]);
 
   /* a new version of the app was deployed */
   useEffect(() => {
@@ -254,6 +260,9 @@ export default function App() {
           if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
         }
         if (ev.kind === 'message_poll') { window.dispatchEvent(new CustomEvent('dm-msg-poll', { detail: ev })); return; }
+        if (ev.kind === 'tier_up') { window.dispatchEvent(new Event('dm-tier')); reload(); return; }
+        if (ev.kind === 'story' || ev.kind === 'story_like') { window.dispatchEvent(new CustomEvent('dm-story', { detail: ev })); if (ev.kind === 'story_like') { const st = stateRef.current; const nm = st?.partner?.id === ev.by ? st.partner.name : (st?.circle?.friends || []).find(f => f.id === ev.by)?.name; toast(`❤️ ${nm || 'Quelqu\'un'} a aimé ta story`); } return; }
+        if (ev.kind === 'call_ring' || ev.kind === 'call_signal') { window.dispatchEvent(new CustomEvent('dm-call', { detail: ev })); return; }
         if (ev.kind === 'message_ttl') { window.dispatchEvent(new CustomEvent('dm-msg-ttl', { detail: ev })); return; }
         if (ev.kind === 'message_opened') { window.dispatchEvent(new CustomEvent('dm-msg-opened', { detail: ev })); return; }
         if (ev.kind === 'message_shot') { toast('📸 Capture d\'écran', 'de ton message à vue unique'); return; }
@@ -290,7 +299,7 @@ export default function App() {
         if (ev.kind === 'presence') { // "en ligne" / "vu il y a…": patched in place
           setState(st => {
             if (!st) return st;
-            const up = p => (p && p.id === ev.by ? { ...p, online: !!ev.online, seenAt: ev.seenAt || p.seenAt } : p);
+            const up = p => (p && p.id === ev.by ? ('driving' in ev && !('online' in ev) ? { ...p, driving: ev.driving } : { ...p, online: !!ev.online, seenAt: ev.seenAt || p.seenAt }) : p);
             const c = st.circle;
             return { ...st, partner: up(st.partner),
               circle: c ? { ...c, friends: (c.friends || []).map(up), people: Object.fromEntries(Object.entries(c.people || {}).map(([k, p]) => [k, up(p)])) } : c };
@@ -508,7 +517,9 @@ export default function App() {
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && <SosAlert state={state} />}
+      {state && !state.me.birthYear && <YearGate me={state.me} reload={reload} onLogout={logout} />}
       {state && <FeteLayer />}
+      {state && <CallLayer who={id => (state.partner?.id === id ? state.partner : (state.circle?.friends || []).find(f => f.id === id) || (state.circle?.people || []).find(p => p.id === id))} />}
       {state && <LockScreen onForgot={logout} />}
       {thinkEv && <ThinkReceived key={thinkEv.at} ev={thinkEv} onClose={() => setThinkEv(null)} onBack={() => { const e = thinkEv; setThinkEv(null); sendThink({ id: e.by }).then(() => toast(`💓 Renvoyé à ${e.name}`), err => toast(err.message, '', 'bad')); }} />}
       {state && offline ? (

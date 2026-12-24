@@ -1,12 +1,17 @@
-// Loove in English: the app is written in French; on a phone that isn't in French (or when chosen in Réglages),
-// every text shown is put into English as it appears (a watcher on the page), and the server answers in English too.
-// What people write themselves (messages, mission titles, notes) is never touched.
-// the English dictionary is loaded only for people who use English (French phones never download it)
-let toEnglish = () => null;
+// Loove in English, Spanish, Greek or Arabic: the app is written in French; on a phone in another language (or when
+// chosen in Réglages), every text shown is translated as it appears (a watcher on the page), and the server answers
+// in that language too. What people write themselves (messages, mission titles, notes) is never touched.
+// Each dictionary is loaded only by the people who use it (French phones download none).
+import { LANGS, RTL, langOfPhone } from '../../shared/langs.js';
+
+let toEnglish = () => null; // the translator of the language in use
+const LOAD = { en: () => import('../../shared/lang-en.js'), es: () => import('../../shared/lang-es.js'), el: () => import('../../shared/lang-el.js'), ar: () => import('../../shared/lang-ar.js') };
+const VOICE = { en: 'en-US', es: 'es-ES', el: 'el-GR', ar: 'ar-SA' };
+export { LANGS };
 
 const KEY = 'loove_lang';
 export const langChoice = () => { try { return localStorage.getItem(KEY) || 'auto'; } catch { return 'auto'; } };
-export const appLang = () => { const c = langChoice(); return c === 'fr' || c === 'en' ? c : /^fr\b/i.test(navigator.language || 'fr') ? 'fr' : 'en'; };
+export const appLang = () => { const c = langChoice(); return LANGS[c] ? c : langOfPhone(navigator.language || 'fr'); };
 export function setLang(l) { try { localStorage.setItem(KEY, l); } catch { /* private mode */ } location.reload(); }
 
 const SKIP = '.b-text, .msg .b-body, .note-open p, .once-view p, textarea, input, [contenteditable], [data-noi18n], .chat-who b, .cf-res span, script, style, svg';
@@ -67,14 +72,15 @@ function walk(root) {
 export function startI18n() {
   const lang = appLang();
   document.documentElement.lang = lang;
-  if (lang !== 'en') return;
+  if (RTL.has(lang)) document.documentElement.dir = 'rtl';
+  if (lang === 'fr' || !LOAD[lang]) return;
   // hidden for the blink it takes to load the words, so French never shows
   document.documentElement.classList.add('i18n-wait');
   const shown = () => document.documentElement.classList.remove('i18n-wait');
   setTimeout(shown, 2500);
-  import('../../shared/translate.js').then(m => { toEnglish = m.toEnglish; start(); shown(); }).catch(shown);
+  LOAD[lang]().then(m => { toEnglish = m.default; start(VOICE[lang]); shown(); }).catch(shown);
 }
-function start() {
+function start(voice) {
   const go = () => {
     walk(document.body);
     new MutationObserver(list => {
@@ -87,9 +93,9 @@ function start() {
     const t = toEnglish(document.title); if (t) document.title = t;
   };
   if (document.body) go(); else addEventListener('DOMContentLoaded', go);
-  // the voice-over (Radio Loove) and the text-to-speech speak English too
+  // the voice-over (Radio Loove) and the guidance voice speak the language too
   const S = window.SpeechSynthesisUtterance;
-  if (S) window.SpeechSynthesisUtterance = function (text) { const u = new S(toEnglish(text) ?? text); u.lang = 'en-US'; Object.defineProperty(u, 'lang', { get: () => 'en-US', set: () => {} }); return u; };
+  if (S) window.SpeechSynthesisUtterance = function (text) { const u = new S(toEnglish(text) ?? text); u.lang = voice; Object.defineProperty(u, 'lang', { get: () => voice, set: () => {} }); return u; };
   // confirm() / alert() texts
   const c = window.confirm.bind(window), a = window.alert.bind(window);
   window.confirm = m => c(toEnglish(m) ?? m); window.alert = m => a(toEnglish(m) ?? m);

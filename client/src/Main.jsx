@@ -1,15 +1,18 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { later } from './lazy.jsx';
 import MomentCard from './Moment.jsx';
-import Wishes, { pairKey } from './Wishes.jsx';
-import Planner from './Planner.jsx';
+import { pairKey } from './wishKey.js';
+const Wishes = later(() => import('./Wishes.jsx'));
+const Planner = later(() => import('./Planner.jsx'));
 import SeasonCard from './Season.jsx';
 import TerritoryCard from './Territory.jsx';
 import { radio } from './radio.js';
-import { NoteCompose, NoteView } from './Notes.jsx';
-import Midpoint from './Midpoint.jsx';
+const NoteCompose = later(() => import('./Notes.jsx'), 'NoteCompose');
+const NoteView = later(() => import('./Notes.jsx'), 'NoteView');
+const Midpoint = later(() => import('./Midpoint.jsx'));
 import { smartIdeas } from '../../shared/ideas.js';
 import { dayKey } from '../../shared/challenges.js';
-import WeekRecap from './Recap.jsx';
+const WeekRecap = later(() => import('./Recap.jsx'));
 // The map engine is the heaviest part: it loads in parallel so the rest of the app shows at once.
 // Vector map (smooth, GTA colours) when the phone can; otherwise, or if it fails, the simple image map.
 const retry = load => () => load().catch(() => new Promise(r => setTimeout(r, 800)).then(load));
@@ -23,20 +26,20 @@ class MapBoundary extends Component {
   render() { return this.state.failed ? null : this.props.children; }
 }
 import { useDuo, DuoPicker, FriendDuo, NoDuo } from './DuoPick.jsx';
-import LevelUp from './LevelUp.jsx';
+const LevelUp = later(() => import('./LevelUp.jsx'));
 import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
-import CreateMission from './CreateMission.jsx';
+const CreateMission = later(() => import('./CreateMission.jsx'));
 import DuoView from './DuoView.jsx';
-import Shop from './Shop.jsx';
+const Shop = later(() => import('./Shop.jsx'));
 import BriefView from './BriefView.jsx';
 import ProgressView from './ProgressView.jsx';
-import Settings from './Settings.jsx';
+const Settings = later(() => import('./Settings.jsx'));
 import PlaceCard from './PlaceCard.jsx';
 import MoodBanner from './MoodBanner.jsx';
 import { useSwipeTabs } from './swipe.js';
-import MapSearch from './MapSearch.jsx';
-import StreetView from './StreetView.jsx';
+const MapSearch = later(() => import('./MapSearch.jsx'));
+const StreetView = later(() => import('./StreetView.jsx'));
 import { backgroundLocation } from './native.js';
 import LocationFix from './LocationFix.jsx';
 import { TripBar, useTripKeepAlive } from './Trip.jsx';
@@ -49,7 +52,7 @@ import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
 import { MapSky } from './Fete.jsx';
-import Navigate from './Navigate.jsx';
+const Navigate = later(() => import('./Navigate.jsx'));
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine, rankOf } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };

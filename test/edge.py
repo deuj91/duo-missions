@@ -20,8 +20,8 @@ async def main():
     def call(m,u,b=None,t=None):
         r=urllib.request.Request('http://localhost:3998/api'+u,method=m,data=json.dumps(b).encode() if b else None,headers={'content-type':'application/json',**({'authorization':'Bearer '+t} if t else {})})
         return json.loads(urllib.request.urlopen(r).read())
-    a=call('POST','/auth/register',{'email':'a@x.fr','name':'Alex','password':'motdepasse1'})['token']
-    b=call('POST','/auth/register',{'email':'b@x.fr','name':'Bea','password':'motdepasse1'})['token']
+    a=call('POST','/auth/register',{'birthYear':1994,'email':'a@x.fr','name':'Alex','password':'motdepasse1'})['token']
+    b=call('POST','/auth/register',{'birthYear':1994,'email':'b@x.fr','name':'Bea','password':'motdepasse1'})['token']
     code=call('POST','/couple',None,a)['code']; call('POST','/couple/join',{'code':code},b)
     call('POST','/missions',{'title':'Un titre de mission vraiment très long pour tester le retour','description':'x'*280,'category':'surprise','points':2500,'lat':35.17,'lng':33.36,'address':'A'*140},a)
     dev=subprocess.Popen(['node','node_modules/vite/bin/vite.js','client','--port','5199','--strictPort'],cwd=ROOT,env={**os.environ,'API_URL':'http://localhost:3998'},stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT)

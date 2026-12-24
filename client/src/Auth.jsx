@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api, store } from './lib.js';
-import { BirthPick, birthOk } from './BirthPick.jsx';
+import { BirthPick, birthOk, YearPick, ageFrom } from './BirthPick.jsx';
 import { Skyline } from './Intro.jsx';
 import { isNative, appleSignIn } from './native.js';
 
 export default function Auth({ onToken }) {
   const [mode, setMode] = useState('register');
-  const [f, setF] = useState({ name: '', birthDate: '', email: '', password: '' });
+  const [f, setF] = useState({ name: '', birthDate: '', birthYear: '', email: '', password: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = k => e => setF({ ...f, [k]: e.target.value });
@@ -45,6 +45,8 @@ export default function Auth({ onToken }) {
   async function submit(e) {
     e.preventDefault();
     if (mode === 'register' && !birthOk(f.birthDate)) { setErr('Choisis le jour et le mois de ton anniversaire'); return; }
+    if (mode === 'register' && !f.birthYear) { setErr('Choisis ton année de naissance'); return; }
+    if (mode === 'register' && ageFrom(f.birthYear, f.birthDate) < 13) { setErr('Loove est réservé aux personnes de 13 ans et plus'); return; }
     setErr(''); setBusy(true);
     if (mode === 'forgot') {
       try { await api('POST', '/auth/forgot', { email: f.email }); setSent(true); } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
@@ -81,9 +83,12 @@ export default function Auth({ onToken }) {
         {mode === 'register' && (<>
           <label className="f" htmlFor="name">Prénom</label>
           <input className="in" id="name" autoComplete="given-name" maxLength={24} required value={f.name} onChange={set('name')} />
-          <label className="f" htmlFor="birth">Ton anniversaire</label>
-          <BirthPick id="birth" required value={f.birthDate} onChange={v => setF(x => ({ ...x, birthDate: v }))} describedBy="birth-help" />
-          <small className="muted" id="birth-help">Le jour et le mois seulement : tes proches sont prévenus avant ton anniversaire.</small>
+          <label className="f" htmlFor="birth">Ta date de naissance</label>
+          <div className="birthrow">
+            <BirthPick id="birth" required value={f.birthDate} onChange={v => setF(x => ({ ...x, birthDate: v }))} describedBy="birth-help" />
+            <YearPick id="birth-year" value={f.birthYear} onChange={v => setF(x => ({ ...x, birthYear: v }))} describedBy="birth-help" />
+          </div>
+          <small className="muted" id="birth-help">Tes proches voient seulement le jour et le mois, pour fêter ton anniversaire. L'année reste privée : elle sert à vérifier que tu as 13 ans ou plus.</small>
         </>)}
         <label className="f" htmlFor="email">Email</label>
         <input className="in" id="email" type="email" autoComplete="email" inputMode="email" required value={f.email} onChange={set('email')} />

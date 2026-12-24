@@ -473,6 +473,53 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- V44: loyalty tier, kept up to date (shown on everyone's photo, sets the limits)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT 'bronze';
+-- V43: stories (24 h): a photo or a video with a caption, seen by one's people, who can like it or answer it
+CREATE TABLE IF NOT EXISTS story_media (
+  id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS stories (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  media_id TEXT REFERENCES story_media(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL,
+  caption TEXT NOT NULL DEFAULT '',
+  secs REAL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS stories_user ON stories(user_id, created_at);
+CREATE TABLE IF NOT EXISTS story_views (
+  story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  liked BOOLEAN NOT NULL DEFAULT false,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (story_id, user_id)
+);
+-- V42: year of birth, private (never shown to anyone): only to check the minimum age
+ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_year INTEGER;
+-- V41: « au volant »: last moment the person was seen moving at car speed (display only, nothing is restricted)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS driving_at TIMESTAMPTZ;
+-- V40: replying to a message (a copy of a few words of it), stickers, GIFs, messages sent later
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_from TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_snip TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS gif TEXT;
+CREATE TABLE IF NOT EXISTS scheduled_messages (
+  id TEXT PRIMARY KEY,
+  conv TEXT NOT NULL,
+  from_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  send_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS scheduled_due ON scheduled_messages(send_at);
 -- V39: disappearing messages, chosen per conversation (24 h, 7 days, 30 days), like Snapchat
 CREATE TABLE IF NOT EXISTS conv_ttl (
   conv TEXT PRIMARY KEY,

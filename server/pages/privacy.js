@@ -9,7 +9,9 @@ main{max-width:720px;margin:0 auto;padding:40px 22px 80px}
 h1{font-size:34px;letter-spacing:-.02em;margin:0 0 4px;background:linear-gradient(180deg,#fff,#ff8ab8);-webkit-background-clip:text;background-clip:text;color:transparent}
 h2{font-size:20px;margin:34px 0 8px;color:#fff}p,li{color:#c9cde8}a{color:#ff8ab8}.muted{color:#8f95c0;font-size:14px}
 ul{padding-left:20px}li{margin:4px 0}
-</style></head><body><main>
+.back{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 12px) 18px 12px;background:rgba(9,12,34,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(255,255,255,.08)}
+.back a{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:99px;background:linear-gradient(135deg,#ff3d8b,#c040e0);color:#fff;text-decoration:none;font-weight:700;font-size:15px}
+</style></head><body><nav class="back"><a href="/">‹ Retour à Loove</a></nav><main>
 <h1>Loove</h1><p class="muted">Confidentialité et aide · mise à jour le 21 décembre 2026</p>
 <h2>Ce que Loove enregistre</h2>
 <ul>
@@ -26,6 +28,7 @@ ul{padding-left:20px}li{margin:4px 0}
 <p>Dans l’app : Réglages › Compte › Supprimer mon compte. Tes messages, photos, souvenirs, missions, points et ta position sont effacés pour de bon.</p>
 <h2>Aide et contact</h2>
 <p>Une question, un souci ou une demande sur tes données : écris-nous à ${mail}.</p>
-<p class="muted">Loove est réservé aux personnes de 16 ans et plus.</p>
+<p class="muted">Loove est réservé aux personnes de 13 ans et plus. L’année de naissance demandée à l’inscription sert uniquement à le vérifier : elle n’est montrée à personne.</p>
+<p><a href="/">‹ Retour à Loove</a></p>
 </main></body></html>`;
 }

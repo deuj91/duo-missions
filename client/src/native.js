@@ -41,7 +41,7 @@ export async function backgroundLocation(on) {
     Device.getBatteryInfo().catch(() => null).then(i => fetch('/api/location', {
       method: 'PUT', keepalive: true,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ lat: loc.latitude, lng: loc.longitude, acc: Math.round(loc.accuracy || 50), ...(Number.isFinite(loc.bearing) ? { heading: loc.bearing } : {}),
+      body: JSON.stringify({ lat: loc.latitude, lng: loc.longitude, acc: Math.round(loc.accuracy || 50), ...(Number.isFinite(loc.bearing) ? { heading: loc.bearing } : {}), ...(Number.isFinite(loc.speed) && loc.speed >= 0 ? { speed: loc.speed } : {}),
         ...(Number.isFinite(i?.batteryLevel) && i.batteryLevel >= 0 ? { bat: Math.round(i.batteryLevel * 100), charging: !!i.isCharging } : {}) }),
     })).catch(() => {});
   });

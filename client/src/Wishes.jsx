@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from './lib.js';
 import { useSwipeRef } from './gestures.js';
 
-export const pairKey = (me, duo, couplePartner, coupleId) => (duo.id === couplePartner?.id && coupleId ? coupleId : `f:${[me.id, duo.id].sort().join(':')}`);
+export { pairKey } from './wishKey.js';
 
 /** « À faire ensemble »: the duo's list of places to try and dreams; pinned on the map, ticked when done, one tap → a mission. */
 export default function Wishes({ me, duo, pair, wishes, myPos, picked, focus, names, onPickMap, onMission, onClose, onChanged, toast }) {

@@ -484,6 +484,7 @@ export function seasons(missions, ids, now = Date.now(), n = 6) {
 /* presence: "En ligne" / "Vu il y a 3 min" */
 export function seenLabel(p, now = Date.now()) {
   if (!p) return '';
+  if (p.driving || p.location?.driving) return '🚗 Au volant';
   if (p.online) return 'En ligne';
   if (!p.seenAt) return '';
   const s = Math.max(0, (now - new Date(p.seenAt).getTime()) / 1000);

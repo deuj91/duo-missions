@@ -3,6 +3,8 @@ import { useSwipeClose } from './gestures.js';
 import { api, seenLabel, compressImage, loadImage, outbox, flushOutbox } from './lib.js';
 import { WallPicker, useWallStyle, wallFor } from './Wall.jsx';
 import { useDictation, MicButton, Avatar, Lightbox } from './ui.jsx';
+import { STICKERS, stickerOf } from '../../shared/stickers.js';
+import { TIERS, tierIndex } from '../../shared/loyalty.js';
 import { ReportForm } from './Report.jsx';
 
 const REACTS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
@@ -44,6 +46,55 @@ function hl(text, q) {
 }
 const fmtSecs = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
+// a Loove sticker: big animated emoji + its line
+function Sticker({ id }) {
+  const st = stickerOf(id);
+  if (!st) return null;
+  return <span className={`sticker a-${st.a}`} data-testid="sticker"><i aria-hidden="true">{st.e}</i><b>{st.t}</b></span>;
+}
+// the quote on top of an answer: tap it to go to the message it answers
+function Quote({ r, name, onGo }) {
+  return (
+    <button type="button" className={`b-quote${/^(📸|🎬) Story/.test(r.snip || '') ? ' from-story' : ''}`} onClick={e => { e.stopPropagation(); if (!/^(📸|🎬) Story/.test(r.snip || '')) onGo?.(r); }} data-testid="quote">
+      <b>{name}</b><span>{r.snip || '…'}</span>
+    </button>
+  );
+}
+// stickers, and GIFs when the server has a GIPHY key
+function StickerPanel({ onSticker, onGif, onClose, tier = 'bronze' }) {
+  const [tab, setTab] = useState('st');
+  const [gifs, setGifs] = useState(null);
+  const [q, setQ] = useState('');
+  const [on, setOn] = useState(false);
+  useEffect(() => { api('GET', '/gifs').then(d => { setOn(!!d.on); setGifs(d.gifs); }).catch(() => setOn(false)); }, []);
+  useEffect(() => {
+    if (tab !== 'gif' || !on) return undefined;
+    const t = setTimeout(() => api('GET', `/gifs?q=${encodeURIComponent(q)}`).then(d => setGifs(d.gifs)).catch(() => setGifs([])), 350);
+    return () => clearTimeout(t);
+  }, [q, tab, on]);
+  return (
+    <div className="stk-panel" role="dialog" aria-label="Stickers et GIF" data-testid="stickers">
+      <div className="stk-tabs">
+        <button type="button" className={tab === 'st' ? 'on' : ''} onClick={() => setTab('st')}>Stickers</button>
+        {on && <button type="button" className={tab === 'gif' ? 'on' : ''} onClick={() => setTab('gif')}>GIF</button>}
+        <button type="button" className="stk-x" onClick={onClose} aria-label="Fermer les stickers">✕</button>
+      </div>
+      {tab === 'st' ? (
+        <div className="stk-grid">{STICKERS.map(st => {
+          const locked = st.tier && tierIndex(tier) < tierIndex(st.tier);
+          return <button key={st.id} type="button" className={locked ? 'locked' : ''} disabled={locked} onClick={() => onSticker(st.id)} aria-label={locked ? `Sticker ${st.t}, débloqué au palier ${TIERS[tierIndex(st.tier)].name}` : `Sticker ${st.t}`}><Sticker id={st.id} />{locked && <span className="stk-lock">🔒 {TIERS[tierIndex(st.tier)].name}</span>}</button>;
+        })}</div>
+      ) : (
+        <>
+          <input className="in sm" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Chercher un GIF" aria-label="Chercher un GIF" />
+          <div className="gif-grid">{(gifs || []).map(g => <button key={g.id} type="button" onClick={() => onGif(g)}><img src={g.url} alt="GIF" loading="lazy" width={g.w} height={g.h} /></button>)}</div>
+          <p className="gif-by">GIF par GIPHY</p>
+        </>
+      )}
+    </div>
+  );
+}
+const toLocal = d => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); };
 const QUICK = ['❤️', '😘', 'J\'arrive !', 'Ok 👍', 'Tu fais quoi ?'];
 const hhmm = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 function dayLabel(iso, now = new Date()) {
@@ -82,6 +133,12 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const wallStyle = useWallStyle(preview || wallFor(walls, conv?.id));
   const [tray, setTray] = useState(false);
   const [ttl, setTtl] = useState(0); // disappearing messages, in hours (0 = kept)
+  const [replyTo, setReplyTo] = useState(null); // { id, from, snip }
+  const [stk, setStk] = useState(false); // stickers / GIF panel
+  const [sched, setSched] = useState([]); // my messages sent later, in this conversation
+  const [schedEdit, setSchedEdit] = useState(null); // { at } while choosing the time
+  const [schedOpen, setSchedOpen] = useState(false);
+  const swipeMsg = useRef(null);
   const [ttlOpen, setTtlOpen] = useState(false);
   const [once, setOnce] = useState(false); // the next message / photo is seen only once
   const [pollEdit, setPollEdit] = useState(null); // { q, options }
@@ -102,7 +159,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     stick.current = true;
     setMsgs(null); setErr(''); setText('');
     setFind(null); setMark(null); setJumped(false);
-    setTtl(0); setTtlOpen(false);
+    setTtl(0); setTtlOpen(false); setReplyTo(null); setStk(false); setSchedEdit(null); setSchedOpen(false); setSched([]);
+    api('GET', `/messages/scheduled?conv=${encodeURIComponent(conv.id)}`).then(d => live && setSched(d.scheduled)).catch(() => {});
     api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); setTtl(d.ttl || 0); flushOutbox(); } })
       .catch(e => { if (!live) return; const q = queued(conv.id); if (e.status === 0 && q.length) setMsgs(q); else if (e.status === 0) setMsgs([]); setErr(e.status === 0 ? 'Hors connexion : tes messages partiront dès que le réseau revient' : e.message); });
     markRead();
@@ -167,7 +225,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     const b = (body ?? text).trim();
     if (!b) return;
     const cid = outbox.newId();
-    const tmp = { id: `tmp-${cid}`, cid, from: me.id, body: b, at: new Date().toISOString(), pending: true };
+    const tmp = { id: `tmp-${cid}`, cid, from: me.id, body: b, at: new Date().toISOString(), pending: true, ...(replyTo ? { reply: replyTo } : {}) };
     stick.current = true;
     if (jumped) backToLatest();
     setMsgs(l => [...(l || []), tmp]);
@@ -175,7 +233,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     setErr('');
     if (navigator.onLine === false && !once) { outbox.add({ cid, conv: conv.id, body: b, at: tmp.at }); setMsgs(l => l.map(x => (x.id === tmp.id ? { ...x, pending: false, queued: true } : x))); input.current?.focus(); return; }
     try {
-      const m = await api('POST', '/messages', { conv: conv.id, body: b, cid, ...(once ? { once: true } : {}) });
+      const rt = replyTo; setReplyTo(null);
+      const m = await api('POST', '/messages', { conv: conv.id, body: b, cid, ...(once ? { once: true } : {}), ...(rt ? { replyTo: rt.id } : {}) });
       if (once) { setOnce(false); setMsgs(l => l.map(x => (x.id === m.id ? { ...m, once: true } : x))); }
       setMsgs(l => (l.some(x => x.id === m.id) ? l.filter(x => x.id !== tmp.id) : l.map(x => (x.id === tmp.id ? m : x))));
     } catch (e) {
@@ -255,6 +314,45 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     const d = await api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).catch(() => null);
     if (d) { setMsgs(l => [...d.messages, ...(l || []).filter(x => x.pending || x.queued)]); setMore(d.more); }
   }
+  async function sendExtra(extra) {
+    setStk(false); setErr('');
+    const rt = replyTo; setReplyTo(null);
+    stick.current = true; if (jumped) backToLatest();
+    try { const m = await api('POST', '/messages', { conv: conv.id, ...extra, ...(rt ? { replyTo: rt.id } : {}) }); setMsgs(l => (l?.some(x => x.id === m.id) ? l : [...(l || []), m])); navigator.vibrate?.(10); }
+    catch (e) { setErr(e.message); }
+  }
+  const replyOf = m => ({ id: m.id, from: m.from, snip: m.once ? '👀 Vue unique' : m.poll ? `🗳️ ${m.body}` : m.media?.kind === 'photo' && !m.body ? '📷 Photo' : m.media?.kind === 'voice' ? '🎤 Message vocal' : (m.body || '').slice(0, 90) });
+  const startReply = m => { setActFor(null); setReplyTo(replyOf(m)); navigator.vibrate?.(12); input.current?.focus(); };
+  async function schedule() {
+    const b = text.trim(), at = Date.parse(schedEdit?.at);
+    if (!b) { setErr('Écris d\'abord le message à programmer'); return; }
+    try {
+      const s = await api('POST', '/messages/scheduled', { conv: conv.id, body: b, at: new Date(at).toISOString() });
+      setSched(l => [...l, s].sort((x, y) => Date.parse(x.at) - Date.parse(y.at)));
+      setText(''); setSchedEdit(null); toast('🕓 Message programmé', `Il partira ${dayLabel(s.at).toLowerCase()} à ${hhmm(s.at)}`);
+    } catch (e) { setErr(e.message); }
+  }
+  async function unschedule(id) {
+    try { await api('DELETE', `/messages/scheduled/${id}`); setSched(l => l.filter(x => x.id !== id)); } catch (e) { setErr(e.message); }
+  }
+  // swipe a message to the right to answer it (the edge of the screen stays for closing the chat)
+  const msgTouch = m => ({
+    onTouchStart: e => { const t = e.touches[0]; if (t.clientX < 30 || m.pending || m.queued) return; swipeMsg.current = { id: m.id, x: t.clientX, y: t.clientY, dx: 0, el: e.currentTarget }; },
+    onTouchMove: e => {
+      const s = swipeMsg.current; if (!s || s.id !== m.id) return;
+      const t = e.touches[0], dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
+      if (dy > 18 && s.dx < 8) { swipeMsg.current = null; s.el.style.transform = ''; return; }
+      s.dx = Math.max(0, Math.min(80, dx));
+      s.el.style.transform = `translateX(${s.dx}px)`; s.el.classList.toggle('reply-ready', s.dx > 55);
+    },
+    onTouchEnd: () => {
+      const s = swipeMsg.current; swipeMsg.current = null; if (!s || s.id !== m.id) return;
+      s.el.style.transition = 'transform .2s ease'; s.el.style.transform = ''; s.el.classList.remove('reply-ready');
+      setTimeout(() => { s.el.style.transition = ''; }, 220);
+      if (s.dx > 55) startReply(m);
+    },
+  });
+  const nameOf = id => (id === me.id ? 'Toi' : conv.names?.[id] || partner.name);
   async function jumpTo(m) {
     setFind(null);
     const d = await api('GET', `/messages/around?conv=${encodeURIComponent(conv.id)}&id=${encodeURIComponent(m.id)}`).catch(e => { setErr(e.message); return null; });
@@ -286,6 +384,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         <button className="chat-back" onClick={onClose} aria-label="Retour aux discussions">‹</button>
         {group ? <span className="gface" aria-hidden="true">{conv.emoji || '👥'}</span> : <Avatar user={partner} size={34} rel={conv.kind === 'couple' ? 'couple' : 'friend'} />}
         <div className="chat-who"><b>{conv.title}</b>{status && <small className={!group && partner.online ? 'on' : ''}>{status}</small>}</div>
+        {!group && <button className="chat-callbtn" onClick={() => window.dispatchEvent(new CustomEvent('dm-call-start', { detail: { conv: conv.id, video: false, otherId: partner.id } }))} aria-label={`Appeler ${conv.title}`} data-testid="call-audio">📞</button>}
+        {!group && <button className="chat-callbtn" onClick={() => window.dispatchEvent(new CustomEvent('dm-call-start', { detail: { conv: conv.id, video: true, otherId: partner.id } }))} aria-label={`Appel vidéo avec ${conv.title}`} data-testid="call-video">🎥</button>}
         <button className="chat-findbtn" onClick={() => setFind(f => (f ? null : { q: '', res: null }))} aria-pressed={!!find} aria-label="Rechercher dans la discussion">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m20 20-4.6-4.6" /></svg>
         </button>
@@ -337,13 +437,16 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                 {sep && <p className="chat-day">{sep}</p>}
                 {who && <p className="chat-from">{who}</p>}
                 <div className={`chat-row ${mine ? 'me' : 'them'}`}>
-                  <div className={`msg${m.pending || m.queued ? ' pending' : ''}${m.failed ? ' failed' : ''}${m.media ? ` has-${m.media.kind}` : ''}`} data-testid={mine ? 'msg-me' : 'msg-them'}
+                  <div className={`msg${m.pending || m.queued ? ' pending' : ''}${m.failed ? ' failed' : ''}${m.media ? ` has-${m.media.kind}` : ''}${m.sticker ? ' has-sticker' : ''}${m.gif ? ' has-gif' : ''}`} data-testid={mine ? 'msg-me' : 'msg-them'} {...msgTouch(m)}
                     onClick={e => { if (pressed.current) { pressed.current = false; e.preventDefault(); e.stopPropagation(); return; } if (!m.pending && !m.queued && !m.failed && !e.target.closest('button, audio')) setActFor(a => (a === m.id ? null : m.id)); }}
                     onClickCapture={e => { if (pressed.current) { pressed.current = false; e.preventDefault(); e.stopPropagation(); } }}
                     onPointerDown={() => { if (m.pending || m.queued || m.failed) return; clearTimeout(lp.current); lp.current = setTimeout(() => { pressed.current = true; setActFor(m.id); navigator.vibrate?.(15); }, 450); }}
                     onPointerUp={() => clearTimeout(lp.current)} onPointerLeave={() => clearTimeout(lp.current)} onPointerCancel={() => clearTimeout(lp.current)}
                     onContextMenu={e => { if (m.media) e.preventDefault(); }}>
+                    {m.reply && <Quote r={m.reply} name={nameOf(m.reply.from)} onGo={jumpTo} />}
                     {m.once ? <OnceBubble m={m} mine={mine} onOpen={openOnce} />
+                      : m.sticker ? <Sticker id={m.sticker} />
+                      : m.gif ? <img className="b-gif" src={m.gif.url} alt="GIF" width={m.gif.w} height={m.gif.h} loading="lazy" />
                       : m.poll ? <Poll m={m} me={me} names={id => (id === me.id ? 'Toi' : conv.names?.[id] || partner.name)} onVote={vote} />
                         : (<>
                           {m.media?.kind === 'photo' && <MediaPhoto media={m.media} onOpen={setView} />}
@@ -363,6 +466,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                 {actFor === m.id && (
                   <div className={`react-bar ${mine ? 'me' : 'them'}`} role="toolbar" aria-label="Réagir">
                     {REACTS.map(e => <button key={e} aria-pressed={m.reactions?.[me.id] === e} onClick={() => react(m, e)} aria-label={`Réagir ${e}`}>{e}</button>)}
+                    <button className="rb-reply" onClick={() => startReply(m)} aria-label="Répondre à ce message">↩︎</button>
                     {!mine && <button className="rb-report" onClick={() => { setActFor(null); setReport({ p: { id: m.from, name: conv.names?.[m.from] || partner.name }, messageId: m.id }); }}>Signaler</button>}
                   </div>
                 )}
@@ -392,6 +496,31 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
           <button type="button" onClick={() => { setTray(false); setPollEdit({ q: '', options: ['', ''] }); }}><span>📊</span>Sondage</button>
           <button type="button" className={once ? 'on' : ''} aria-pressed={once} onClick={() => { setOnce(v => !v); setTray(false); }}><span>👀</span>{once ? 'Vue unique : activée' : 'Vue unique'}</button>
           <button type="button" onClick={() => { setTray(false); photoIn.current?.click(); }}><span>📷</span>Photo</button>
+          <button type="button" onClick={() => { setTray(false); setStk(true); }}><span>🎨</span>Stickers</button>
+          <button type="button" onClick={() => { setTray(false); const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); setSchedEdit({ at: toLocal(d) }); }}><span>🕓</span>Programmer</button>
+        </div>
+      )}
+      {stk && <StickerPanel tier={me.tier} onClose={() => setStk(false)} onSticker={id => sendExtra({ sticker: id })} onGif={g => sendExtra({ gif: { url: g.url, still: g.still, w: g.w, h: g.h } })} />}
+      {sched.length > 0 && (
+        <div className="sched-strip">
+          <button type="button" onClick={() => setSchedOpen(v => !v)} aria-expanded={schedOpen} data-testid="sched-strip">🕓 {sched.length} message{sched.length > 1 ? 's' : ''} programmé{sched.length > 1 ? 's' : ''}</button>
+          {schedOpen && <ul>{sched.map(s => (
+            <li key={s.id}><span><b>{dayLabel(s.at)} · {hhmm(s.at)}</b>{s.body}</span><button type="button" className="more" onClick={() => unschedule(s.id)} aria-label={`Annuler le message programmé : ${s.body}`}>Annuler</button></li>
+          ))}</ul>}
+        </div>
+      )}
+      {schedEdit && (
+        <div className="sched-edit" role="group" aria-label="Programmer le message">
+          <label htmlFor="sched-at">🕓 Envoyer le</label>
+          <input id="sched-at" className="in sm" type="datetime-local" value={schedEdit.at} min={toLocal(new Date(Date.now() + 60_000))} onChange={e => setSchedEdit({ at: e.target.value })} />
+          <button type="button" className="btn sm" onClick={schedule} disabled={!text.trim() || !schedEdit.at} data-testid="sched-go">Programmer</button>
+          <button type="button" className="chat-replyx" onClick={() => setSchedEdit(null)} aria-label="Ne pas programmer">✕</button>
+        </div>
+      )}
+      {replyTo && (
+        <div className="reply-bar" data-testid="reply-bar">
+          <span><b>Réponse à {replyTo.from === me.id ? 'toi' : nameOf(replyTo.from)}</b>{replyTo.snip}</span>
+          <button type="button" className="chat-replyx" onClick={() => setReplyTo(null)} aria-label="Ne pas répondre à ce message">✕</button>
         </div>
       )}
       <form className="chat-in" onSubmit={e => { e.preventDefault(); send(); }}>

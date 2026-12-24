@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { later } from './lazy.jsx';
 import { useSwipeClose } from './gestures.js';
-import QR from './QR.jsx';
+const QR = later(() => import('./QR.jsx'));
 import { Safe } from './ErrorBoundary.jsx';
 import { api, store, seenLabel, fanfare } from './lib.js';
 import { Avatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
-import Chat from './Chat.jsx';
-import Album from './Album.jsx';
-import { Danger } from './Settings.jsx';
+const Chat = later(() => import('./Chat.jsx'));
+const Album = later(() => import('./Album.jsx'));
+const Danger = later(() => import('./Settings.jsx'), 'Danger');
 import { ReportForm } from './Report.jsx';
 import { TripForm, ArrivedForm, TripBar, useTripSender } from './Trip.jsx';
-import ShopList from './ShopList.jsx';
+const ShopList = later(() => import('./ShopList.jsx'));
 import { SosButton, SosBars, SosSettings } from './Sos.jsx';
 import { ZonesPane, zoneLine } from './Zones.jsx';
 import { batteryLabel } from './battery.js';
-import Polls from './Polls.jsx';
+import StoriesBar from './Stories.jsx';
+const Polls = later(() => import('./Polls.jsx'));
 
 /* ---------- who is around me: partner, friends, people met in circles ---------- */
 export function useCircle(state) {
@@ -69,6 +71,7 @@ export function ChatHub({ state, reload, toast }) {
         <div className="chat-who" style={{ paddingLeft: 12 }}><b>Discussions</b><small>{list.length ? `${list.length} conversation${list.length > 1 ? 's' : ''}` : 'Invite tes proches pour discuter'}</small></div>
         <button className="xbtn" onClick={() => setOpen(false)} aria-label="Fermer les discussions">×</button>
       </header>
+      <StoriesBar me={state.me} toast={toast} />
       <ul className="convs">
         {list.map(v => (
           <li key={v.id}>

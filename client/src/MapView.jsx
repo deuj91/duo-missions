@@ -149,7 +149,7 @@ export default function MapView({
     if (!loc) { mate.clear(); return; }
     const face = photo ? `<img src="${esc(photo)}" alt="">` : `<b>${esc(initial(pt.name))}</b>`;
     const stale = Date.now() - Date.parse(loc.at) > STALE;
-    mate.set(loc, `<div class="mate${stale ? ' stale' : ''}" style="--c:${COLORS[pt.slot]}"><div class="mate-face">${face}</div><span class="mate-tag">${esc(pt.name)} · ${stale ? 'app fermée · ' : ''}${esc(ago(loc.at))}${pt.battery ? ` · ${esc(batteryLabel(pt.battery))}` : ''}</span></div>`,
+    mate.set(loc, `<div class="mate${stale ? ' stale' : ''}" style="--c:${COLORS[pt.slot]}"><div class="mate-face">${face}</div>${loc.driving && !stale ? '<span class="mate-drive">🚗</span>' : ''}<span class="mate-tag">${esc(pt.name)} · ${loc.driving && !stale ? 'au volant · ' : ''}${stale ? 'app fermée · ' : ''}${esc(ago(loc.at))}${pt.battery ? ` · ${esc(batteryLabel(pt.battery))}` : ''}</span></div>`,
       { className: 'mate-wrap', anchor: 'top', offset: [0, -24], onClick: () => cb.current.onPartner?.(), label: `${pt.name}, ${ago(loc.at)}` });
   };
   const drawDraft = () => {

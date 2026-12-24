@@ -40,7 +40,7 @@ async def main():
                 p = await ctx.new_page()
                 await p.goto(f"{URL}/demo?key=k"); await expect(p.locator(".tabs")).to_be_visible()
                 tok = await p.evaluate("localStorage.dm_token"); st = api("GET", "/api/state", None, tok)
-                otok = api("POST", "/api/auth/register", {"email": f"o{theme}@t.fr", "password": "motdepasse1", "name": "Oujdi"})["token"]
+                otok = api("POST", "/api/auth/register", {"birthYear": 1994, "email": f"o{theme}@t.fr", "password": "motdepasse1", "name": "Oujdi"})["token"]
                 api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, tok)["code"]}, otok)
                 g = api("POST", "/api/circles", {"name": "Potes", "members": [st["partner"]["id"], api("GET", "/api/state", None, otok)["me"]["id"]]}, tok)
                 api("POST", "/api/polls", {"circleId": g["id"] if "id" in g else g["circle"]["id"], "question": "Quel soir ?", "options": ["Vendredi", "Samedi"]}, tok)

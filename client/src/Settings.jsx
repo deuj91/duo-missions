@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LockSetting } from './Lock.jsx';
-import { langChoice, setLang } from './i18n.js';
+import { langChoice, setLang, LANGS } from './i18n.js';
 import { wxOn, setWxOn } from './Fete.jsx';
 import { feteOn, feteOf, setFeteOn, FETES } from './theme.js';
 import { radio, radioOn, setRadio } from './radio.js';
@@ -157,9 +157,8 @@ function LangSetting() {
     <div className="setting">
       <span><b>🌍 Langue</b><small>Automatique suit la langue de ton téléphone.</small></span>
       <select className="in sm" value={cur} onChange={e => setLang(e.target.value)} aria-label="Langue" data-noi18n>
-        <option value="auto">{document.documentElement.lang === 'en' ? 'Automatic' : 'Automatique'}</option>
-        <option value="fr">Français</option>
-        <option value="en">English</option>
+        <option value="auto">🌍 Auto</option>
+        {Object.entries(LANGS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
       </select>
     </div>
   );

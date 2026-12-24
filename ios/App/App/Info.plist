@@ -57,11 +57,11 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Pour déverrouiller Loove avec ton visage.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Pour enregistrer des messages vocaux et dicter tes missions.</string>
+	<string>Pour les appels avec tes proches, les messages vocaux et dicter tes missions.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Pour transformer ta voix en texte quand tu dictes une mission.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Pour envoyer des photos à tes proches et prouver une mission réussie.</string>
+	<string>Pour les appels vidéo, envoyer des photos à tes proches et prouver une mission réussie.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pour choisir une photo de profil ou l'envoyer dans une discussion.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

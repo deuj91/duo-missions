@@ -54,9 +54,9 @@ async def main():
                 p.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errors.append(f"{who}: {m.text}"))
                 await p.add_init_script("""window.__toasts = []; new MutationObserver(() => document.querySelectorAll('.toast').forEach(t => window.__toasts.includes(t.innerText) || window.__toasts.push(t.innerText))).observe(document, {subtree: true, childList: true, characterData: true})""")
                 return ctx, p
-            s, r = api("POST", "/api/auth/register", {"email": "sam@amis.fr", "name": "Sam", "password": "motdepasse1"}); stok = r["token"]
-            s, r = api("POST", "/api/auth/register", {"email": "tom@amis.fr", "name": "Tom", "password": "motdepasse1"}); ttok = r["token"]
-            s, r = api("POST", "/api/auth/register", {"email": "solo@amis.fr", "name": "Solo", "password": "motdepasse1"}); otok = r["token"]
+            s, r = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "sam@amis.fr", "name": "Sam", "password": "motdepasse1"}); stok = r["token"]
+            s, r = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "tom@amis.fr", "name": "Tom", "password": "motdepasse1"}); ttok = r["token"]
+            s, r = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "solo@amis.fr", "name": "Solo", "password": "motdepasse1"}); otok = r["token"]
             assert api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, stok)[1]["code"]}, ttok)[0] in (200, 201)
             async def open_as(tok, name):
                 c, p = await phone(name)

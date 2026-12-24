@@ -59,7 +59,7 @@ async def main():
             await expect(moi.locator(".tabs")).to_be_visible(); await expect(lea.locator(".tabs")).to_be_visible()
             mtok = await moi.evaluate("localStorage.dm_token"); ltok = await lea.evaluate("localStorage.dm_token")
             me_id = api("GET", "/api/state", None, mtok)[1]["me"]["id"]; lea_id = api("GET", "/api/state", None, ltok)[1]["me"]["id"]
-            otok = api("POST", "/api/auth/register", {"email": "oujdi@test.fr", "password": "motdepasse1", "name": "Oujdi"})[1]["token"]
+            otok = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "oujdi@test.fr", "password": "motdepasse1", "name": "Oujdi"})[1]["token"]
             assert api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, mtok)[1]["code"]}, otok)[0] == 201
             oid = api("GET", "/api/state", None, otok)[1]["me"]["id"]
             st, g = api("POST", "/api/circles", {"name": "Potes", "emoji": "🍻", "members": [lea_id, oid]}, mtok); assert st == 201, g

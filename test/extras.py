@@ -52,7 +52,7 @@ async def main():
                 return ctx, p
 
             step("Mot de passe oublié : e-mail, lien, nouveau mot de passe, connecté")
-            st, b = api("POST", "/api/auth/register", {"email": "nina@test.fr", "password": "motdepasse1", "name": "Nina"})
+            st, b = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "nina@test.fr", "password": "motdepasse1", "name": "Nina"})
             assert st == 201, b
             cn, nina = await phone("nina")
             await nina.goto(URL)

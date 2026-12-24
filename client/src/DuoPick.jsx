@@ -4,6 +4,8 @@ import { MOODS } from '../../shared/moods.js';
 import { signOf } from './zodiac.js';
 import { Compat } from './Compat.jsx';
 import { ThinkButton } from './Think.jsx';
+import StoriesBar from './Stories.jsx';
+import LoyaltyCard from './Loyalty.jsx';
 import { Avatar, useAvatar } from './ui.jsx';
 
 /* « Mon duo du moment » : the person shown next to me at the top, chosen in one tap (my couple or a friend).
@@ -85,6 +87,8 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
   ];
   return (
     <div className="view duo friend-duo" tabIndex={-1}>
+      <StoriesBar me={me} />
+      <LoyaltyCard />
       <section className="stage hero" aria-label={`Votre duo : ${me.name} et ${duo.name}`}>
         <div className="portraits fighters">
           <div className="fighter left mine"><Face user={me} color="#4fb3ff" /><div className="f-info"><div className="pname">{me.name}</div></div></div>
