@@ -276,7 +276,7 @@ label.f, legend.f { display: block; font-size: 13px; font-weight: 600; color: va
 .result small { color: var(--mute); font-size: 12px; }
 
 /* ---------- feedback ---------- */
-.toasts { position: fixed; left: 12px; right: 88px; bottom: calc(72px + var(--safe-b)); z-index: 1220; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.toasts { position: fixed; left: 12px; right: 88px; bottom: calc(72px + var(--safe-b)); z-index: 7000; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
 .toast { background: var(--panel); border: 1px solid var(--pink); border-left: 4px solid var(--pink); border-radius: 10px; padding: 10px 14px; max-width: 100%; width: max-content; font-weight: 700; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); animation: tin .25s ease; }
 .toast.bad { border-color: var(--bad); }
 .toast.tap { pointer-events: auto; text-align: left; color: var(--ink); font-weight: 700; font-size: 16px; cursor: pointer; }

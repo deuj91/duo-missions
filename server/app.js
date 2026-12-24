@@ -283,6 +283,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.use('/api/images', express.json({ limit: '2mb' }));
   app.use(['/api/messages', '/api/memories'], express.json({ limit: '2200kb' })); // a photo or a voice message
   app.use('/api/moments', express.json({ limit: '4500kb' })); // « Montre-moi »: two photos
+  app.use('/api/stories', express.json({ limit: '13mb' })); // a story photo or video (must come before the 20 kb default)
   app.use('/api', express.json({ limit: '20kb' }));
   app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
@@ -1880,7 +1881,6 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       seen: mine || v.some(x => x.user_id === me), liked: v.some(x => x.user_id === me && x.liked),
       ...(mine ? { views: v.length, likes: v.filter(x => x.liked).length } : {}) };
   };
-  app.use('/api/stories', express.json({ limit: '13mb' }));
   app.post('/api/stories', auth, storyLimit, async (req, res) => {
     const b = req.body || {};
     const m = /^data:([a-z]+\/[a-z0-9.+-]+)(;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));

@@ -122,6 +122,20 @@ async def main():
             await pa.get_by_role("textbox", name=re.compile("^Message à")).fill("Merci ❤️")
             await pa.locator(".chat-send").click()
             await expect(pa.locator(".msg", has_text="Merci ❤️").locator(".b-quote")).to_contain_text("Magnifique")
+            # 1:1 chat: no quick replies, no poll / view-once in the tray; view-once lives in the ⏳ menu
+            assert await pa.locator(".chat-quick").count() == 0
+            await pa.get_by_role("button", name=re.compile("Plus d'options")).click()
+            tray = pa.locator(".chat-tray")
+            await expect(tray.get_by_role("button", name="Photo")).to_be_visible()
+            assert await tray.get_by_role("button", name=re.compile("Sondage|Vue unique")).count() == 0
+            await pa.get_by_role("button", name=re.compile("Plus d'options")).click()
+            await pa.get_by_test_id("ttl-btn").click()
+            await pa.get_by_test_id("once-toggle").click()
+            await expect(pa.get_by_role("textbox", name=re.compile("^Message à"))).to_have_attribute("placeholder", re.compile("Vue unique"))
+            await pa.get_by_test_id("ttl-btn").click()
+            await pa.get_by_test_id("once-toggle").click()
+            await expect(pa.get_by_test_id("ttl-menu")).to_have_count(0)
+            await expect(pa.get_by_role("textbox", name=re.compile("^Message à"))).not_to_have_attribute("placeholder", re.compile("Vue unique"))
             # a sticker
             await pa.get_by_role("button", name=re.compile("Plus d'options")).click()
             await pa.get_by_role("button", name="Stickers").click()

@@ -2165,6 +2165,13 @@ test('stories : publier, voir, aimer, répondre, qui a vu, 24 h', async () => {
     await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
     assert.equal((await c2('POST', '/api/stories', { kind: 'photo', data: 'data:image/jpeg;base64,AAAA' }, a)).status, 400);
     const ph = (await c2('POST', '/api/stories', { kind: 'photo', data: jpg, caption: 'Coucher de soleil 🌅' }, a)).body;
+    // a real phone photo (~1 MB) and a 3 MB video go through (the 20 kb default limit refused them)
+    const bigJpg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from(jpg.split(',')[1], 'base64'), Buffer.alloc(1_000_000, 1)]).toString('base64');
+    const bp = await c2('POST', '/api/stories', { kind: 'photo', data: bigJpg }, a);
+    assert.notEqual(bp.status, 413); assert.ok(bp.status < 300, `photo ${bp.status} ${JSON.stringify(bp.body)}`);
+    const bv = await c2('POST', '/api/stories', { kind: 'video', data: 'data:video/mp4;base64,' + Buffer.concat([mp4, Buffer.alloc(3_000_000, 3)]).toString('base64'), secs: 10 }, a);
+    assert.ok(bv.status < 300, `video ${bv.status}`);
+    await c2('DELETE', `/api/stories/${bp.body.id}`, null, a); await c2('DELETE', `/api/stories/${bv.body.id}`, null, a);
     assert.equal(ph.kind, 'photo'); assert.equal(ph.caption, 'Coucher de soleil 🌅');
     assert.equal((await c2('POST', '/api/stories', { kind: 'video', data: 'data:video/mp4;base64,' + mp4.toString('base64'), secs: 45 }, a)).status, 400);
     const vd = (await c2('POST', '/api/stories', { kind: 'video', data: 'data:video/mp4;base64,' + mp4.toString('base64'), secs: 12 }, a)).body;

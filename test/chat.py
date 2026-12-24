@@ -90,7 +90,9 @@ async def main():
             await expect(dlg.get_by_test_id("msg-me")).not_to_have_class(re.compile("pending"))
             await toast(lea, "Moi 💬", "Tu rentres à quelle heure")
             await expect(lea.get_by_test_id("chat-unread")).to_have_text("1")
-            await dlg.locator(".chat-quick .chip", has_text="J'arrive !").click()
+            assert await dlg.locator(".chat-quick").count() == 0  # quick replies removed
+            await box.fill("J'arrive !")
+            await dlg.get_by_role("button", name="Envoyer", exact=True).click()
             await expect(lea.get_by_test_id("chat-unread")).to_have_text("2", timeout=8000)
             # the alert dot on the centre "Proches" button: its number is shown, readable (it was blank on iPhone)
             dot = lea.get_by_test_id("people-btn").locator(".badge")

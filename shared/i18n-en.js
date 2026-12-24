@@ -1,5 +1,8 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  'Vue unique activée': 'View once on',
+  'Ou bien, pour le prochain message ou la prochaine photo :': 'Or, for the next message or photo:',
+  'Durée': 'Duration',
 "+ Ajouter un choix": "+ Add a choice",
 "+ Ajouter un lieu": "+ Add a place",
 "+ Ajouter une étape": "+ Add a step",

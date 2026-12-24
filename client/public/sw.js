@@ -1,6 +1,6 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v11.0.0';
+const CACHE = 'duo-missions-v11.0.1';
 // the map, kept on the phone so it still shows without internet (kept across app updates, trimmed when it grows)
 const MAP_CACHE = 'loove-map-1';
 const MAP_MAX = 6000;

@@ -95,7 +95,6 @@ function StickerPanel({ onSticker, onGif, onClose, tier = 'bronze' }) {
   );
 }
 const toLocal = d => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); };
-const QUICK = ['❤️', '😘', 'J\'arrive !', 'Ok 👍', 'Tu fais quoi ?'];
 const hhmm = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 function dayLabel(iso, now = new Date()) {
   const d = new Date(iso), a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -395,11 +394,13 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         <button className="chat-wallbtn" onClick={() => setWallOpen(true)} aria-label="Fond d'écran de la discussion">🎨</button>
       </header>
       {ttlOpen && (
-        <div className="chat-ttl" role="radiogroup" aria-label="Durée de vie des messages" data-testid="ttl-menu">
+        <div className="chat-ttl" role="group" aria-label="Durée de vie des messages" data-testid="ttl-menu">
           <p>Les nouveaux messages disparaissent pour tout le monde après :</p>
-          <div>{TTL_CHOICES.map(h => (
+          <div role="radiogroup" aria-label="Durée">{TTL_CHOICES.map(h => (
             <button key={h} role="radio" aria-checked={ttl === h} className={ttl === h ? 'on' : ''} onClick={() => setLife(h)}>{ttlLabel(h)}</button>
           ))}</div>
+          <p>Ou bien, pour le prochain message ou la prochaine photo :</p>
+          <div><button type="button" role="switch" aria-checked={once} className={once ? 'on' : ''} onClick={() => { setOnce(v => !v); setTtlOpen(false); input.current?.focus(); }} data-testid="once-toggle">👀 {once ? 'Vue unique activée' : 'Vue unique'}</button></div>
         </div>
       )}
       {!!ttl && !ttlOpen && <p className="chat-ttlnote" data-testid="ttl-note">⏳ Messages éphémères : ils disparaissent au bout de {ttlLabel(ttl)}</p>}
@@ -486,15 +487,9 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
           <button className="btn sm" onClick={rec.stop}>Envoyer</button>
         </div>
       )}
-      {!text.trim() && !rec.on && (
-        <div className="chat-quick" aria-label="Réponses rapides">
-          {QUICK.map(q => <button key={q} type="button" className="chip" onClick={() => send(q)}>{q}</button>)}
-        </div>
-      )}
       {tray && (
         <div className="chat-tray" role="group" aria-label="Options du message">
-          <button type="button" onClick={() => { setTray(false); setPollEdit({ q: '', options: ['', ''] }); }}><span>📊</span>Sondage</button>
-          <button type="button" className={once ? 'on' : ''} aria-pressed={once} onClick={() => { setOnce(v => !v); setTray(false); }}><span>👀</span>{once ? 'Vue unique : activée' : 'Vue unique'}</button>
+          {group && <button type="button" onClick={() => { setTray(false); setPollEdit({ q: '', options: ['', ''] }); }}><span>📊</span>Sondage</button>}
           <button type="button" onClick={() => { setTray(false); photoIn.current?.click(); }}><span>📷</span>Photo</button>
           <button type="button" onClick={() => { setTray(false); setStk(true); }}><span>🎨</span>Stickers</button>
           <button type="button" onClick={() => { setTray(false); const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); setSchedEdit({ at: toLocal(d) }); }}><span>🕓</span>Programmer</button>
@@ -524,7 +519,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         </div>
       )}
       <form className="chat-in" onSubmit={e => { e.preventDefault(); send(); }}>
-        <button type="button" className={`chat-plus${tray ? ' on' : ''}${once ? ' once' : ''}`} aria-expanded={tray} onClick={() => setTray(v => !v)} aria-label="Plus d'options : sondage, vue unique">{once ? '👀' : '+'}</button>
+        <button type="button" className={`chat-plus${tray ? ' on' : ''}${once ? ' once' : ''}`} aria-expanded={tray} onClick={() => setTray(v => !v)} aria-label="Plus d'options">{once ? '👀' : '+'}</button>
         <textarea ref={input} className="in" rows={1} maxLength={1000} value={text} placeholder={once ? 'Vue unique : disparaît après lecture' : `Message à ${conv.title}`} aria-label={`Message à ${conv.title}`}
           onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 110)}px`; }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); send(); } }} />
