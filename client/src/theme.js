@@ -41,7 +41,7 @@ export function paintFete() {
   if (e) {
     h.dataset.fete = f;
     h.style.setProperty('--grad', `linear-gradient(135deg, ${e.grad[0]} 0%, ${e.grad[1]} 50%, ${e.grad[2]} 100%)`);
-    h.style.setProperty('--map-tint', e.tint);
+    if (e.tint) h.style.setProperty('--map-tint', e.tint); else h.style.removeProperty('--map-tint');
   } else { delete h.dataset.fete; h.style.removeProperty('--grad'); h.style.removeProperty('--map-tint'); }
   return f;
 }

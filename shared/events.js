@@ -37,7 +37,7 @@ const lunar = (y, i) => { const v = LUNAR[y]?.[i]; if (!v) return null; const [m
  * `fx`: snow | confetti | hearts | emoji (then `emoji` lists what falls), `tint`: the colour laid over the map.
  */
 export const EVENTS = {
-  nouvelan: { name: 'Nouvel An', icon: '🥂', fx: 'confetti', grad: ['#ffd36e', '#f0a830', '#a970ff'], tint: '#f0a830' },
+  nouvelan: { name: 'Nouvel An', icon: '🥂', fx: 'confetti', grad: ['#ffd36e', '#f0a830', '#a970ff'], tint: null },
   lunaire: { name: 'Nouvel An lunaire', icon: '🧧', fx: 'emoji', emoji: ['🏮', '🧧', '✨'], grad: ['#ff3b30', '#d7261e', '#ffc94a'], tint: '#e0262b' },
   valentin: { name: 'Saint-Valentin', icon: '💘', fx: 'hearts', grad: ['#ff5c9f', '#ff2d55', '#c0306b'], tint: '#ff2d6f' },
   ramadan: { name: 'Ramadan', icon: '🌙', fx: 'emoji', emoji: ['🌙', '✨', '⭐'], grad: ['#1f8f6a', '#16624f', '#e6c46a'], tint: '#1b6f5a', calm: true },
@@ -58,7 +58,7 @@ export const EVENTS = {
   diwali: { name: 'Diwali', icon: '🪔', fx: 'emoji', emoji: ['🪔', '✨', '🎇'], grad: ['#ffb400', '#ff6a00', '#d62f8b'], tint: '#ff9500' },
   movember: { name: 'Movember', icon: '💙', fx: 'emoji', emoji: ['💙'], grad: ['#43a6ff', '#1f6fe0', '#9ad2ff'], tint: '#2f7fe8', calm: true },
   sida: { name: 'Journée mondiale de lutte contre le sida', icon: '🎗️', fx: 'emoji', emoji: ['🎗️', '❤️'], grad: ['#ff3b3b', '#c8102e', '#ff8a8a'], tint: '#d0142f' },
-  noel: { name: 'Noël', icon: '🎄', fx: 'snow', grad: ['#ff4d6d', '#e0344d', '#ffb347'], tint: '#e0344d' },
+  noel: { name: 'Noël', icon: '🎄', fx: 'snow', grad: ['#ff4d6d', '#e0344d', '#ffb347'], tint: null }, // the map keeps its own colours: only the snow
 };
 
 /**
