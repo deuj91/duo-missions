@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Collection from './Collection.jsx';
 import { useStoryMaker, useStories } from './Stories.jsx';
 import { later } from './lazy.jsx';
 import MomentCard from './Moment.jsx';
@@ -87,6 +88,7 @@ const NAV_ICONS = {
   map: '<path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
   missions: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>',
   duo: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  collection: '<path d="M6 3h12l3 5-9 13L3 8z"/><path d="M3 8h18M9 3 7.5 8 12 21M15 3l1.5 5L12 21"/>',
 };
 const NOBODY = { id: '', name: 'ton duo', slot: 'B' };
 const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false, mystery: false, bet: false, quest: false, steps: [] });
@@ -568,7 +570,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
     await api('POST', '/images', { kind: 'avatar', data });
   }, () => toast('Photo de profil mise à jour', ''));
 
-  const tabs = [['map', 'Carte'], ['missions', 'Missions'], ['duo', 'Nous']];
+  const tabs = [['map', 'Carte'], ['missions', 'Missions'], ['collection', 'Collection'], ['duo', 'Nous']];
+  // pieces of the collection found and not yet looked at: a badge on the tab
+  const [colNew, setColNew] = useState(0);
+  useEffect(() => { const n = e => setColNew(c => Math.max(c, e.detail?.n || 0)); const z = () => setColNew(0); window.addEventListener('dm-collect', n); window.addEventListener('dm-collect-seen', z); return () => { window.removeEventListener('dm-collect', n); window.removeEventListener('dm-collect-seen', z); }; }, []);
   const tabsRef = useRef(null);
   const [layers, setLayers] = useState(false);
   // my duo of the moment (my couple by default, or a friend), chosen from the title
@@ -586,7 +591,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {tabs.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={k === 'duo' ? 'duo-tab nav-duo' : `nav-${k}`} onClick={() => { setPicking(false); setTab(k); }}>
               <svg className="nav-ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: NAV_ICONS[k] }} />
-              <span className="nav-l">{l}</span>{k === 'missions' && todo > 0 && <span className="badge">{todo}</span>}{k === 'duo' && walletTodo > 0 && <span className="badge money" aria-label={`${walletTodo} transfert(s) à traiter`}>€</span>}
+              <span className="nav-l">{l}</span>{k === 'missions' && todo > 0 && <span className="badge">{todo}</span>}{k === 'collection' && colNew > 0 && <span className="badge" aria-label={`${colNew} nouvelle(s) pièce(s)`}>{colNew}</span>}{k === 'duo' && walletTodo > 0 && <span className="badge money" aria-label={`${walletTodo} transfert(s) à traiter`}>€</span>}
             </button>
           ))}
         </nav>
@@ -864,6 +869,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             />
           </DuoView>
         )}
+        {tab === 'collection' && <section className="view collview" aria-label="Collection"><Collection /></section>}
         {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={duo ? startCreate : () => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } }))} />}
       </main>
 

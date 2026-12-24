@@ -520,6 +520,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users(lower(handle)) WHERE han
 CREATE TABLE IF NOT EXISTS streak_best (conv TEXT PRIMARY KEY, best INT NOT NULL DEFAULT 0, a TEXT, b TEXT);
 CREATE TABLE IF NOT EXISTS wheel_spins (user_id TEXT NOT NULL, day DATE NOT NULL, prize TEXT NOT NULL, points INT NOT NULL DEFAULT 0, data TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, day));
 CREATE INDEX IF NOT EXISTS messages_conv_at ON messages(conv, created_at);
+-- V48: the collection: moments marked on opening the app (a night, a holiday, 11:11…), pieces found (and seen)
+CREATE TABLE IF NOT EXISTS collection_marks (user_id TEXT NOT NULL, mark TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, mark));
+CREATE TABLE IF NOT EXISTS collection_found (user_id TEXT NOT NULL, piece TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), seen BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY (user_id, piece));
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

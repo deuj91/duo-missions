@@ -200,6 +200,15 @@ export default function App() {
     window.__looveWho = { couple: !!state.partner, people: [...seen.values()], owned: state.me.owned || [] };
   }, [state]);
   useEffect(() => { const r = () => reload(); window.addEventListener('dm-reload', r); return () => window.removeEventListener('dm-reload', r); }, [reload]);
+  // opening the app marks the moment for the collection (a night, a holiday, 11:11…): at start and when coming back, every 10 min at most
+  const signedIn = !!state?.me?.id;
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    let last = 0;
+    const visit = () => { if (document.hidden || Date.now() - last < 10 * 60e3) return; last = Date.now(); api('POST', '/collection/visit', {}).then(d => { if (d.fresh?.length) window.dispatchEvent(new CustomEvent('dm-collect', { detail: { n: d.fresh.length } })); }).catch(() => {}); };
+    visit(); document.addEventListener('visibilitychange', visit);
+    return () => document.removeEventListener('visibilitychange', visit);
+  }, [signedIn]);
   stateRef.current = state;
   const room = state ? (state.couple?.id || 'solo') : null;
   useEffect(() => {
@@ -271,6 +280,7 @@ export default function App() {
         }
         if (ev.kind === 'message_poll') { window.dispatchEvent(new CustomEvent('dm-msg-poll', { detail: ev })); return; }
         if (ev.kind === 'typing') { window.dispatchEvent(new CustomEvent('dm-typing', { detail: ev })); return; }
+        if (ev.kind === 'collect') { window.dispatchEvent(new CustomEvent('dm-collect', { detail: { n: (ev.ids || []).length } })); return; }
         if (ev.kind === 'pin') { window.dispatchEvent(new CustomEvent('dm-msg-pin', { detail: ev })); return; }
         if (ev.kind === 'live_pos') { window.dispatchEvent(new CustomEvent('dm-live-pos', { detail: ev })); return; }
         if (ev.kind === 'couple_since' || ev.kind === 'together') { reload(); if (ev.kind === 'together') toast(`💞 ${ev.days} jours ensemble !`, 'Une belle date à fêter'); return; }

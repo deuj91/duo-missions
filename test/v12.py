@@ -60,7 +60,7 @@ async def main():
             await pa.locator(".tabs [role=tab]", has_text="Nous").click()
             tg = pa.get_by_test_id("together")
             await expect(tg).to_contain_text("Depuis quand êtes-vous ensemble")
-            since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 120 * 86400))
+            since = (__import__("datetime").date.today() - __import__("datetime").timedelta(days=120)).isoformat()
             await pa.get_by_test_id("together-date").fill(since)
             await pa.get_by_test_id("together-save").click()
             await expect(tg.get_by_test_id("loove-days")).to_contain_text("120")

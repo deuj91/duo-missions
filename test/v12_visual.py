@@ -30,7 +30,7 @@ async def main():
         api("POST", "/api/couple/join", {"code": api("POST", "/api/couple", None, a)[1]["code"]}, b)
         api("POST", "/api/friends", {"code": api("GET", "/api/invite", None, a)[1]["code"]}, f)
         conv = f"couple:{api('GET', '/api/state', None, a)[1]['couple']['id']}"
-        since = time.strftime("%Y-%m-%d", time.localtime(time.time() - 487 * 86400))
+        since = (__import__("datetime").date.today() - __import__("datetime").timedelta(days=487)).isoformat()
         api("PUT", "/api/couple/since", {"date": since}, a)
         m1 = api("POST", "/api/messages", {"conv": conv, "body": "Le code de la porte d'entrée de l'immeuble : 4512 B, deuxième étage à gauche"}, b)[1]
         api("POST", "/api/messages/" + m1["id"] + "/pin", {}, a)
@@ -52,7 +52,7 @@ async def main():
                     await p.wait_for_timeout(400)
                     await p.screenshot(path=f"{OUT}/{tag}-{name}.png")
                     for x in await p.evaluate(CHECK, sel): problems.append(f"[{tag}] {name}: {x}")
-                await p.locator(".tabs [role=tab]").nth(2).click()
+                await p.locator(".tabs .nav-duo").click()
                 await expect(p.get_by_test_id("together")).to_be_visible()
                 await shot("1-nous", "[data-testid=together], .souv-row, .stories-bar")
                 await p.get_by_test_id("together").get_by_role("button").last.click()
@@ -78,7 +78,7 @@ async def main():
                 if await p.locator(".hub").count():
                     await shot("7-liste", ".convs")
                     await p.locator(".hub .xbtn").click()
-                await p.locator(".tabs [role=tab]").nth(2).click()
+                await p.locator(".tabs .nav-duo").click()
                 await p.get_by_test_id("story-mine").first.click()
                 try: await expect(p.get_by_test_id("story-choose")).to_be_visible(timeout=6000)
                 except Exception:

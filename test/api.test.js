@@ -2446,3 +2446,41 @@ test('v13 : séries entre amis, roue du jour, thèmes à débloquer, sticker rar
     assert.ok(n >= 0);
   } finally { srv2.close(); }
 });
+
+test('collection : pièces trouvées en jouant, aux bons moments (marques à l\'ouverture), secrets cachés, nouveautés vues', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const t = (await c2('POST', '/api/auth/register', { email: 'col@v13.fr', name: 'Col', password: 'motdepasse1', birthYear: 1995 })).body.token;
+    const f = (await c2('POST', '/api/auth/register', { email: 'col2@v13.fr', name: 'Col2', password: 'motdepasse1', birthYear: 1995 })).body.token;
+    const me = (await c2('GET', '/api/state', null, t)).body.me;
+    let c = (await c2('GET', '/api/collection', null, t)).body;
+    assert.equal(c.total, 48); assert.equal(c.found, 0);
+    const piece = id => c.series.flatMap(s => s.items).find(p => p.id === id);
+    assert.deepEqual(piece('graine').progress, { cur: 0, goal: 1 });
+    assert.ok(piece('hibou').secret && !piece('hibou').name, 'secret stays hidden');
+    // a friend and a first message: « La Clé » and « La Plume »
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, t)).body.code }, f);
+    const dm = `dm:${[me.id, (await c2('GET', '/api/state', null, f)).body.me.id].sort().join(':')}`;
+    await c2('POST', '/api/messages', { conv: dm, body: 'Salut !' }, t);
+    // opening the app at 2 a.m. (a night mark) and on Christmas day
+    await db.query(`INSERT INTO collection_marks(user_id, mark) VALUES($1,'nuit'),($1,'noel')`, [me.id]);
+    const v = (await c2('POST', '/api/collection/visit', {}, t)).body;
+    for (const id of ['cle', 'plume', 'hibou', 'sapin']) assert.ok(v.fresh.includes(id), id);
+    c = (await c2('GET', '/api/collection', null, t)).body;
+    assert.equal(c.found, v.fresh.length);
+    assert.ok(piece('hibou').have && piece('hibou').name === 'Le Hibou' && piece('hibou').isNew);
+    // 7 days in a row → « Le Fidèle »
+    for (let i = 1; i < 7; i++) await db.query(`INSERT INTO collection_marks(user_id, mark) VALUES($1, $2) ON CONFLICT DO NOTHING`, [me.id, `day:${new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)}`]);
+    await c2('POST', '/api/collection/visit', {}, t);
+    c = (await c2('GET', '/api/collection?fresh=1', null, t)).body;
+    assert.ok(piece('fidele').have);
+    // seen: no more « new »; a piece is found once only
+    await c2('POST', '/api/collection/seen', {}, t);
+    c = (await c2('GET', '/api/collection?fresh=1', null, t)).body;
+    assert.ok(!c.series.flatMap(s => s.items).some(p => p.isNew));
+    assert.equal((await c2('POST', '/api/collection/visit', {}, t)).body.fresh.length, 0);
+  } finally { srv2.close(); }
+});

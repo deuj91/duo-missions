@@ -16,6 +16,7 @@ import { tr, langCode } from '../shared/tr-server.js';
 import { stickerOf, STICKERS } from '../shared/stickers.js';
 import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } from '../shared/unlocks.js';
 import { profilePage, profileMissing } from './pages/profile.js';
+import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
@@ -3101,6 +3102,102 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const badges = UNLOCKS.filter(x2 => owned.has(x2.id)).map(x2 => x2.name);
     res.type('html').send(profilePage({ name: u.name, handle: u.handle, tier, frame: look.frame || null, since: iso(u.created_at),
       stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}` }));
+  });
+
+
+  /* ---------- the collection: pieces found by playing, with friends, in love, on holidays, and secrets ---------- */
+  const moonFull = d => { const age = ((d.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % 29.530588; return Math.abs(age - 14.765) < 1.1; };
+  // opening the app: the moments it marks (in the person's time zone)
+  app.post('/api/collection/visit', auth, async (req, res) => {
+    const l = localNow(req.user.tz), md = `${pad2(l.getMonth() + 1)}-${pad2(l.getDate())}`, h = l.getHours();
+    const marks = [`day:${dayOfTz(req.user.tz)}`];
+    if (h < 4) marks.push('nuit');
+    if (h >= 5 && h < 7) marks.push('aube');
+    if (h === 11 && l.getMinutes() === 11) marks.push('1111');
+    if (md === '12-24' || md === '12-25') marks.push('noel');
+    if (md === '12-31' || md === '01-01') marks.push('nouvelan');
+    if (md === '02-14') marks.push('valentin');
+    if (md === '10-31') marks.push('halloween');
+    if ([6, 7].includes(l.getMonth())) marks.push('ete');
+    if ([0, 1].includes(l.getMonth())) marks.push('hiver');
+    if (req.user.birth_date && req.user.birth_date.slice(5) === md) marks.push('anniv');
+    if (h >= 18 && moonFull(new Date())) marks.push('pleinelune');
+    for (const m of marks) await db.query('INSERT INTO collection_marks(user_id, mark) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user.id, m]);
+    const found = await collectionOf(req.user, true);
+    res.json({ fresh: found.fresh });
+  });
+  async function collectionStats(user) {
+    const uid = user.id;
+    const q1 = async (sql, args = [uid]) => Number((await db.query(sql, args).catch(() => [{ n: 0 }]))[0]?.n || 0);
+    const [done, gave, msgs, voices, stories, friends, spins, pins, quests, notes, cats, trips, circles, dates, thinks, moments, rarewin, pub] = await Promise.all([
+      q1(`SELECT count(*) AS n FROM missions WHERE to_user=$1 AND status='validated'`),
+      q1(`SELECT count(*) AS n FROM missions WHERE from_user=$1 AND to_user<>$1`),
+      q1(`SELECT count(*) AS n FROM messages WHERE from_user=$1`),
+      q1(`SELECT count(*) AS n FROM messages WHERE from_user=$1 AND media_kind='voice'`),
+      q1(`SELECT count(*) AS n FROM stories WHERE user_id=$1`),
+      q1(`SELECT count(*) AS n FROM friendships WHERE user_a=$1 OR user_b=$1`),
+      q1(`SELECT count(*) AS n FROM wheel_spins WHERE user_id=$1`),
+      q1(`SELECT count(*) AS n FROM messages WHERE pinned_by=$1`),
+      q1(`SELECT count(*) AS n FROM missions WHERE to_user=$1 AND status='validated' AND steps IS NOT NULL`),
+      q1(`SELECT count(*) AS n FROM geo_notes WHERE to_user=$1 AND opened_at IS NOT NULL`),
+      q1(`SELECT count(DISTINCT category) AS n FROM missions WHERE to_user=$1 AND status='validated'`),
+      q1(`SELECT count(*) AS n FROM trips WHERE user_id=$1 AND status='arrived'`),
+      q1(`SELECT count(*) AS n FROM circle_members WHERE user_id=$1`),
+      q1(`SELECT count(*) AS n FROM dates WHERE (from_user=$1 OR to_user=$1) AND status='accepted'`),
+      q1(`SELECT count(*) AS n FROM thinks WHERE from_user=$1`),
+      q1(`SELECT count(*) AS n FROM moment_shots WHERE user_id=$1`),
+      q1(`SELECT count(*) AS n FROM wheel_spins WHERE user_id=$1 AND prize IN ('sticker','theme')`),
+      q1(`SELECT count(*) AS n FROM users WHERE id=$1 AND public_profile`),
+    ]);
+    const streak = await q1(`SELECT COALESCE(max(best),0) AS n FROM streak_best WHERE a=$1 OR b=$1`);
+    const [c] = user.couple_id ? await db.query(`SELECT to_char(together_since, 'YYYY-MM-DD') AS s FROM couples WHERE id=$1`, [user.couple_id]) : [];
+    const together = c?.s ? Math.floor((Date.now() - Date.parse(c.s)) / 864e5) : -1;
+    const marks = new Set((await db.query('SELECT mark FROM collection_marks WHERE user_id=$1', [uid])).map(r => r.mark));
+    // days in a row the app was opened, up to today
+    let visits = 0, d = dayOfTz(user.tz);
+    while (marks.has(`day:${d}`) && visits < 400) { visits++; d = prevDay(d); }
+    const owned = await ownedOf(uid);
+    const themes = UNLOCKS.filter(u => owned.has(u.id)).length;
+    return { done, gave, msgs, voices, stories, friends, spins, pins, quests, notes, cats, trips, circles, dates, thinks, moments, rarewin, public: pub, streak, together, since: c?.s ? 1 : 0, visits, themes, marks };
+  }
+  const colCache = new Map();
+  async function collectionOf(user, fresh = false) {
+    const hit = colCache.get(user.id);
+    if (!fresh && hit && Date.now() - hit.at < 60_000) return hit.data;
+    const st = await collectionStats(user);
+    const have = new Map((await db.query('SELECT piece, at, seen FROM collection_found WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
+    const fresh2 = [];
+    const val = ([k]) => (k.startsWith('mark:') ? (st.marks.has(k.slice(5)) ? 1 : 0) : k === 'since' ? st.since : Number(st[k]) || 0);
+    for (const p of ALL_PIECES) {
+      if (have.has(p.id)) continue;
+      const [k, n] = p.rule;
+      const ok = k === 'since' ? st.since > 0 : val(p.rule) >= n;
+      if (!ok) continue;
+      const [r] = await db.query('INSERT INTO collection_found(user_id, piece) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING at', [user.id, p.id]);
+      if (r) { have.set(p.id, { piece: p.id, at: r.at, seen: false }); fresh2.push(p.id); }
+    }
+    if (fresh2.length) {
+      const best = fresh2.map(id => ALL_PIECES.find(p => p.id === id)).sort((a, b) => Object.keys(RARITY).indexOf(b.r) - Object.keys(RARITY).indexOf(a.r))[0];
+      notifyUsers([user.id], { kind: 'collect', by: null, ids: fresh2 }, { title: `${best.e} Nouvelle pièce : ${best.name}`, body: fresh2.length > 1 ? `Et ${fresh2.length - 1} autre${fresh2.length > 2 ? 's' : ''} dans ta collection !` : `${RARITY[best.r].name} · ta collection grandit` });
+    }
+    const total = ALL_PIECES.length;
+    const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, items: sr.items.map(p => {
+      const h = have.get(p.id);
+      const [k, n] = p.rule;
+      const cur = Math.min(val(p.rule), n);
+      if (!h && p.secret) return { id: p.id, r: p.r, secret: true, have: false };
+      return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...(h || k.startsWith('mark:') || k === 'since' ? {} : { progress: { cur, goal: n } }) };
+    }) }));
+    const data = { series, found: have.size, total, fresh: fresh2 };
+    colCache.set(user.id, { at: Date.now(), data });
+    if (colCache.size > 3000) colCache.clear();
+    return data;
+  }
+  app.get('/api/collection', auth, async (req, res) => res.json(await collectionOf(req.user, req.query.fresh === '1')));
+  app.post('/api/collection/seen', auth, async (req, res) => {
+    await db.query('UPDATE collection_found SET seen=true WHERE user_id=$1 AND NOT seen', [req.user.id]);
+    colCache.delete(req.user.id);
+    res.json({ ok: true });
   });
 
   /* ---------- seasons: one per month, 10 tiers, the cosmetics won stay forever ---------- */

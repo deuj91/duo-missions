@@ -127,6 +127,27 @@ async def main():
             ms = api("GET", "/api/state", None, b)[1]["missions"]
             assert any(m.get("title", "").startswith("Activité") for m in ms), [m.get("title") for m in ms]
 
+            print("• Collection : nouvel onglet, les pièces gagnées se dévoilent une par une, puis la grille et le détail")
+            await expect(p.locator(".tabs .nav-collection .badge")).to_be_visible(timeout=10000)
+            await p.locator(".tabs .nav-collection").click()
+            rv = p.get_by_test_id("reveal")
+            await expect(rv).to_be_visible(timeout=10000)
+            await expect(rv).to_contain_text("Nouvelle pièce")
+            for _ in range(12):
+                if not await rv.count(): break
+                await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(250)
+            await expect(rv).to_have_count(0)
+            col = p.get_by_test_id("collection")
+            await expect(col.locator(".pc.have").first).to_be_visible()
+            assert await col.locator(".pc").count() == 48
+            await expect(p.locator(".tabs .nav-collection .badge")).to_have_count(0)
+            await col.locator(".pc.have").first.click()
+            await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Trouvée le")
+            await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
+            await col.locator(".pc.secret").first.click()
+            await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Pièce secrète")
+            await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
+
             assert not errs, errs
             ok = True
             await br.close()

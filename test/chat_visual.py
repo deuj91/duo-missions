@@ -125,7 +125,7 @@ async def main():
                 await shot("10-story-nouvelle", ".sty-compose-bar")
                 await p.get_by_test_id("story-send").click()
                 await expect(p.get_by_test_id("story-compose")).to_have_count(0, timeout=10000)
-                await p.locator(".tabs [role=tab]").nth(2).click()
+                await p.locator(".tabs .nav-duo").click()
                 await p.get_by_test_id("story-mine").first.click()
                 await expect(p.get_by_test_id("story-place")).to_be_visible(timeout=10000)
                 await p.wait_for_timeout(600)
