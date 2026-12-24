@@ -538,7 +538,18 @@ export default function Main({ state: raw, reload, logout, fb }) {
 
   const startCreate = () => { setSelected(null); setDraft(d => ({ ...(d || emptyDraft()), to: d?.to || duo?.id || null })); setTab('map'); setSheet('create'); };
   const closeSheet = useCallback(() => setSheet(null), []);
-  const pickOnMap = () => { setPicking(true); setSheet(null); setTab('map'); };
+  // the « Nouvelle mission » form keeps its place while a spot is chosen on the map, and comes back right there
+  const createScroll = useRef(null);
+  const createSheet = () => document.querySelector('.sheet[aria-label="Nouvelle mission"]');
+  const keepCreateScroll = () => { createScroll.current = createSheet()?.scrollTop ?? null; };
+  useEffect(() => {
+    if (sheet !== 'create' || createScroll.current == null) return undefined;
+    const y = createScroll.current; createScroll.current = null;
+    const put = () => { const el = createSheet(); if (el) el.scrollTop = y; };
+    put(); const r = requestAnimationFrame(put); const t = setTimeout(put, 120); // after the sheet's own reset and its opening
+    return () => { cancelAnimationFrame(r); clearTimeout(t); };
+  }, [sheet]);
+  const pickOnMap = () => { keepCreateScroll(); setPicking(true); setSheet(null); setTab('map'); };
   const placeDraft = async (pos, address) => {
     setDraft(d => ({ ...(d || emptyDraft()), pos, address: address ?? ADDR_WAIT }));
     if (address == null) {
@@ -887,7 +898,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       <Sheet open={sheet === 'create'} onClose={closeSheet} title="Nouvelle mission">
         {draft && (
           <CreateMission
-            draft={draft} setDraft={setDraft} partner={who(draft.to) || duo || partner} people={duoPeople} geo={geo} busy={busy} ideas={ideasFor(who(draft.to) || duo || partner)} onPickStep={i => { setStepPick(i); setSheet(null); setTab('map'); }}
+            draft={draft} setDraft={setDraft} partner={who(draft.to) || duo || partner} people={duoPeople} geo={geo} busy={busy} ideas={ideasFor(who(draft.to) || duo || partner)} onPickStep={i => { keepCreateScroll(); setStepPick(i); setSheet(null); setTab('map'); }}
             onPickMap={pickOnMap} onPlace={placeDraft}
             onSubmit={() => act(
               () => api('POST', '/missions', {
