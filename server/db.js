@@ -523,6 +523,8 @@ CREATE INDEX IF NOT EXISTS messages_conv_at ON messages(conv, created_at);
 -- V48: the collection: moments marked on opening the app (a night, a holiday, 11:11…), pieces found (and seen)
 CREATE TABLE IF NOT EXISTS collection_marks (user_id TEXT NOT NULL, mark TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, mark));
 CREATE TABLE IF NOT EXISTS collection_found (user_id TEXT NOT NULL, piece TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), seen BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY (user_id, piece));
+-- V49: our playlist (a couple, or two friends): a Spotify / Apple Music / Deezer / YouTube link played inside Loove
+CREATE TABLE IF NOT EXISTS pair_playlists (pair_id TEXT PRIMARY KEY, url TEXT NOT NULL, by_user TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

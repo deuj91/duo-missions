@@ -2484,3 +2484,34 @@ test('collection : pièces trouvées en jouant, aux bons moments (marques à l\'
     assert.equal((await c2('POST', '/api/collection/visit', {}, t)).body.fresh.length, 0);
   } finally { srv2.close(); }
 });
+
+test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlist du duo', async () => {
+  const { musicOf } = await import('../shared/music.js');
+  assert.equal(musicOf('écoute ça https://open.spotify.com/intl-fr/track/4uLU6hMCjMI75M1A2tKUQC?si=abc').embed, 'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=loove');
+  assert.equal(musicOf('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M').h, 352);
+  assert.equal(musicOf('https://music.apple.com/fr/album/blinding-lights/1499378108?i=1499378615').embed, 'https://embed.music.apple.com/fr/album/blinding-lights/1499378108?i=1499378615');
+  assert.equal(musicOf('https://www.deezer.com/fr/track/3135556').embed, 'https://widget.deezer.com/widget/dark/track/3135556');
+  assert.equal(musicOf('https://youtu.be/dQw4w9WgXcQ').embed, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  assert.equal(musicOf('https://www.youtube.com/watch?list=x&v=dQw4w9WgXcQ').service, 'youtube');
+  assert.equal(musicOf('https://exemple.com/track/123'), null);
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})), csp: r.headers.get('content-security-policy') }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'mu1@v13.fr', name: 'Mu', password: 'motdepasse1' })).body.token;
+    const b = (await c2('POST', '/api/auth/register', { email: 'mu2@v13.fr', name: 'Mo', password: 'motdepasse1' })).body.token;
+    const z = (await c2('POST', '/api/auth/register', { email: 'mu3@v13.fr', name: 'Zz', password: 'motdepasse1' })).body.token;
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+    const ib = (await c2('GET', '/api/state', null, b)).body.me.id, ia = (await c2('GET', '/api/state', null, a)).body.me.id;
+    assert.equal((await c2('GET', `/api/playlist?with=${ib}`, null, a)).body.playlist, null);
+    assert.equal((await c2('PUT', '/api/playlist', { with: ib, url: 'https://exemple.com' }, a)).status, 400);
+    assert.equal((await c2('PUT', '/api/playlist', { with: ib, url: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=1' }, a)).status, 200);
+    const seen = (await c2('GET', `/api/playlist?with=${ia}`, null, b)).body.playlist;
+    assert.equal(seen.music.service, 'spotify'); assert.equal(seen.by, ia);
+    assert.equal((await c2('GET', `/api/playlist?with=${ia}`, null, z)).status, 404); // not my friend
+    await c2('PUT', '/api/playlist', { with: ia, url: '' }, b);
+    assert.equal((await c2('GET', `/api/playlist?with=${ib}`, null, a)).body.playlist, null);
+    const r = await fetch(`${B}/api/health`); assert.ok((r.headers.get('content-security-policy') || '').includes('https://open.spotify.com'));
+  } finally { srv2.close(); }
+});

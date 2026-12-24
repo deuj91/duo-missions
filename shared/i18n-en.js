@@ -1,5 +1,13 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "🎵 Notre playlist": "🎵 Our playlist",
+  "Colle le lien d'une playlist ou d'un morceau (Spotify, Apple Music, Deezer ou YouTube) : vous l'écouterez tous les deux ici.": "Paste a playlist or song link (Spotify, Apple Music, Deezer or YouTube): you'll both listen to it here.",
+  "Lien de la playlist": "Playlist link",
+  "Ce lien n'est pas reconnu : copie-le depuis « Partager » dans l'app de musique.": "This link isn't recognised: copy it from « Share » in the music app.",
+  "Retirer la playlist": "Remove the playlist",
+  "🎵 Playlist enregistrée": "🎵 Playlist saved",
+  "Écouter ici, sans quitter Loove": "Listen here, without leaving Loove",
+  "Colle un lien Spotify, Apple Music, Deezer ou YouTube": "Paste a Spotify, Apple Music, Deezer or YouTube link",
   "Collection": "Collection",
   "Ma collection": "My collection",
   "Joue, sors, parle à tes proches, ouvre Loove aux bons moments… et trouve-les toutes.": "Play, go out, talk to your people, open Loove at the right moments… and find them all.",
@@ -1390,6 +1398,12 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["Morceau {}", "Track {}"],
+  ["Playlist {}", "Playlist {}"],
+  ["Album {}", "Album {}"],
+  ["Vidéo {}", "Video {}"],
+  ["{} peut l'écouter aussi", "{} can listen too"],
+
   ["Trouvée le {}", "Found on {}"],
   ["{} pièce sur {}", "{} piece of {}"],
   ["{} pièces sur {}", "{} pieces of {}"],

@@ -17,6 +17,7 @@ import { stickerOf, STICKERS } from '../shared/stickers.js';
 import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } from '../shared/unlocks.js';
 import { profilePage, profileMissing } from './pages/profile.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
+import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
@@ -268,7 +269,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org https://server.arcgisonline.com https://*.giphy.com", // the simple fallback map, satellite
       "media-src 'self' blob:",
       "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org https://server.arcgisonline.com",
-      "frame-src https://www.google.com", // Street View (Google's own viewer)
+      `frame-src https://www.google.com ${MUSIC_HOSTS.join(' ')}`, // Street View (Google's own viewer), music players (Spotify, Apple Music, Deezer, YouTube)
       "manifest-src 'self'",
       "worker-src 'self' blob:",
       "child-src 'self' blob:",
@@ -3419,6 +3420,22 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return (await db.query('SELECT * FROM wishes WHERE pair_id = ANY($1) ORDER BY done_at IS NOT NULL, created_at DESC LIMIT 200', [pairs])).map(mapWish);
   }
   const othersOf = (user, pair) => (pair.startsWith('f:') ? pair.slice(2).split(':').filter(id => id !== user.id) : null);
+  // « Notre playlist »: one music link per duo (a couple or two friends), played inside Loove
+  app.get('/api/playlist', auth, async (req, res) => {
+    const { pair } = await pairWith(req.user, String(req.query.with || ''));
+    const [r] = await db.query('SELECT * FROM pair_playlists WHERE pair_id=$1', [pair]);
+    res.json({ playlist: r ? { url: r.url, by: r.by_user, at: iso(r.at), music: musicOf(r.url) } : null });
+  });
+  app.put('/api/playlist', auth, async (req, res) => {
+    const { o, pair } = await pairWith(req.user, String(req.body?.with || ''));
+    const url = String(req.body?.url || '').trim();
+    if (!url) { await db.query('DELETE FROM pair_playlists WHERE pair_id=$1', [pair]); return res.json({ playlist: null }); }
+    const m = musicOf(url);
+    if (!m) fail(400, 'Colle un lien Spotify, Apple Music, Deezer ou YouTube');
+    await db.query(`INSERT INTO pair_playlists(pair_id, url, by_user) VALUES($1,$2,$3) ON CONFLICT (pair_id) DO UPDATE SET url=EXCLUDED.url, by_user=EXCLUDED.by_user, at=now()`, [pair, m.url, req.user.id]);
+    notifyUsers([o.id], { kind: 'playlist', by: req.user.id }, { title: `🎵 ${req.user.name} a changé votre playlist`, body: `Écoutez-la ensemble dans Loove (${m.name})` });
+    res.json({ playlist: { url: m.url, by: req.user.id, at: new Date().toISOString(), music: m } });
+  });
   app.post('/api/wishes', auth, async (req, res) => {
     const b = req.body || {};
     const { o, pair } = await pairWith(req.user, String(b.with || ''));

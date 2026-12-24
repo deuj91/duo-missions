@@ -280,6 +280,7 @@ export default function App() {
         }
         if (ev.kind === 'message_poll') { window.dispatchEvent(new CustomEvent('dm-msg-poll', { detail: ev })); return; }
         if (ev.kind === 'typing') { window.dispatchEvent(new CustomEvent('dm-typing', { detail: ev })); return; }
+        if (ev.kind === 'playlist') { window.dispatchEvent(new CustomEvent('dm-playlist', { detail: ev })); return; }
         if (ev.kind === 'collect') { window.dispatchEvent(new CustomEvent('dm-collect', { detail: { n: (ev.ids || []).length } })); return; }
         if (ev.kind === 'pin') { window.dispatchEvent(new CustomEvent('dm-msg-pin', { detail: ev })); return; }
         if (ev.kind === 'live_pos') { window.dispatchEvent(new CustomEvent('dm-live-pos', { detail: ev })); return; }

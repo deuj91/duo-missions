@@ -11,6 +11,7 @@ import StoriesBar from './Stories.jsx';
 import LoyaltyCard from './Loyalty.jsx';
 import { TogetherCard, SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
+import { PlaylistCard } from './Music.jsx';
 import { ThemesRow, ProfileRow } from './Themes.jsx';
 import { dayKey } from '../../shared/challenges.js';
 
@@ -175,6 +176,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
       <StoriesBar me={me} toast={toast} />
       <TogetherCard couple={state.couple} partner={state.partner} reload={() => window.dispatchEvent(new Event('dm-reload'))} toast={toast} />
       <LoyaltyCard />
+      <PlaylistCard duo={partner} toast={toast} />
       <WheelRow />
       <SouvenirsRow />
       <ThemesRow hasCouple={true} />

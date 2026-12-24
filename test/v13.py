@@ -127,6 +127,25 @@ async def main():
             ms = api("GET", "/api/state", None, b)[1]["missions"]
             assert any(m.get("title", "").startswith("Activité") for m in ms), [m.get("title") for m in ms]
 
+            print("• Musique : un lien Spotify devient un lecteur dans la discussion ; la playlist du duo dans « Nous »")
+            await c.route("https://open.spotify.com/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<html><body>lecteur</body></html>"))
+            await p.get_by_role("button", name=re.compile("^Messages")).first.click(); await p.wait_for_timeout(500)
+            if not await p.get_by_test_id("chat").count(): await p.locator(".hub [data-testid=conv]").first.click()
+            chat = p.get_by_test_id("chat")
+            await chat.locator(".chat-in textarea").fill("Notre chanson 💕 https://open.spotify.com/intl-fr/track/4uLU6hMCjMI75M1A2tKUQC?si=x")
+            await chat.get_by_role("button", name="Envoyer", exact=True).click()
+            mu = chat.get_by_test_id("music").last
+            await expect(mu).to_contain_text("Morceau Spotify", timeout=8000)
+            await mu.get_by_test_id("music-play").click()
+            await expect(mu.locator("iframe")).to_have_attribute("src", re.compile(r"^https://open\.spotify\.com/embed/track/4uLU6hMCjMI75M1A2tKUQC"))
+            await chat.locator(".chat-back").click(); await p.wait_for_timeout(300)
+            if await p.locator(".hub").count(): await p.locator(".hub .xbtn").click()
+            await p.locator(".tabs .nav-duo").click()
+            pl = p.get_by_test_id("playlist")
+            await pl.get_by_test_id("playlist-url").fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+            await pl.get_by_test_id("playlist-save").click()
+            await expect(pl.get_by_test_id("music")).to_contain_text("Playlist Spotify", timeout=8000)
+
             print("• Collection : nouvel onglet, les pièces gagnées se dévoilent une par une, puis la grille et le détail")
             await expect(p.locator(".tabs .nav-collection .badge")).to_be_visible(timeout=10000)
             await p.locator(".tabs .nav-collection").click()

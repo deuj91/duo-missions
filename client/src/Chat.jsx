@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MusicPlayer } from './Music.jsx';
+import { musicOf } from '../../shared/music.js';
 import { LiveCard, LivePicker, PinnedBar, TypingDots, useTypers, useTypingSignal, herePos, rememberLive, forgetLive, LooveDays, StreakBadge } from './ChatExtras.jsx';
 import { useSwipeClose } from './gestures.js';
 import { api, seenLabel, compressImage, loadImage, outbox, flushOutbox } from './lib.js';
@@ -557,6 +559,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                           {m.media?.kind === 'voice' && <Voice media={m.media} mine={mine} transcript={m.transcript} />}
                           {m.live ? <LiveCard m={m} mine={mine} name={nameOf(m.from)} onStop={() => stopLive(m)} onMap={() => { onClose(); window.dispatchEvent(new CustomEvent('dm-open', { detail: { kind: 'story_place', place: { lat: m.live.lat, lng: m.live.lng, name: mine ? 'Ma position' : `Position de ${nameOf(m.from)}` } } })); }} />
                             : m.body && <span className="b-text">{m.body}</span>}
+                          {!m.live && m.body && !m.once && musicOf(m.body) && <MusicPlayer music={musicOf(m.body)} />}
                         </>)}
                     {burst?.id === m.id && <span key={burst.k} className="heart-burst" aria-hidden="true" onAnimationEnd={() => setBurst(null)}>❤️</span>}
                     {m.pinned && <span className="b-pin" aria-label="Épinglé">📌</span>}

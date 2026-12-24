@@ -8,6 +8,7 @@ import StoriesBar from './Stories.jsx';
 import LoyaltyCard from './Loyalty.jsx';
 import { SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
+import { PlaylistCard } from './Music.jsx';
 import { ThemesRow, ProfileRow } from './Themes.jsx';
 import { Avatar, useAvatar } from './ui.jsx';
 
@@ -92,6 +93,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
     <div className="view duo friend-duo" tabIndex={-1}>
       <StoriesBar me={me} />
       <LoyaltyCard />
+      <PlaylistCard duo={duo} />
       <WheelRow />
       <SouvenirsRow />
       <ThemesRow hasCouple={false} />
