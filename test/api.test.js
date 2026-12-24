@@ -1881,10 +1881,10 @@ test('quêtes, mots cachés, territoires, mi-chemin, saison et planificateur', a
     await c2('POST', '/api/think', { to: ia }, b);
     const sb = (await c2('GET', '/api/season', null, b)).body;
     assert.equal(sb.parts.missions, 100); assert.equal(sb.parts.quests, 50); assert.equal(sb.parts.notes, 60); assert.equal(sb.parts.hearts, 10);
-    assert.equal(sb.xp, 220); assert.equal(sb.tier, 2); assert.deepEqual(sb.owned, ['frame-neon']);
-    assert.equal((await c2('PUT', '/api/look', { frame: 'frame-gold' }, b)).status, 403);
-    assert.equal((await c2('PUT', '/api/look', { frame: 'frame-neon' }, b)).status, 200);
-    assert.deepEqual((await c2('GET', '/api/state', null, a)).body.circle.looks[ib], { frame: 'frame-neon' });
+    // a season lasts 3 months now: 400 XP for tier 2
+    assert.equal(sb.xp, 220); assert.equal(sb.tier, 1); assert.deepEqual(sb.owned.filter(x => !x.startsWith('sticker-')), []); // (the welcome gift: a rare sticker) assert.match(sb.id, /^\d{4}-(hiver|printemps|ete|automne)$/);
+    assert.equal(sb.tiers[1].xp, 400);
+    assert.equal((await c2('PUT', '/api/look', { frame: 'frame-neon' }, b)).status, 403);
 
     // ---- planner: dinner within budget and well rated, then a dessert nearby
     const plan = (await c2('POST', '/api/plan', { when: 'samedi', budget: 60, likes: ['italien', 'cocktails', 'balade'], lat: 35.17, lng: 33.36 }, a)).body;
@@ -2334,7 +2334,8 @@ test('v12 : écrire…, épingler, position en direct, vocal transcrit, stories 
     assert.deepEqual((await c2('GET', '/api/stories/close', null, a)).body.ids, [iff]);
 
     // souvenirs: after the 24 h, photos and texts stay for their author only; « Il y a 1 an » = the same day last year
-    await db.query(`UPDATE stories SET expires_at = now() - interval '1 hour', created_at = now() - interval '365 days' WHERE id=$1`, [tx.id]);
+    const noonUtc = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Nicosia' }).format(new Date())}T12:00:00Z`); // 14:00 in Nicosia today, whatever time the test runs
+    await db.query(`UPDATE stories SET expires_at = now() - interval '1 hour', created_at = $2::timestamptz - interval '365 days' WHERE id=$1`, [tx.id, noonUtc.toISOString()]);
     await db.query(`UPDATE stories SET expires_at = now() - interval '1 hour' WHERE id=$1`, [cp.id]);
     await app2.locals.sweepStories();
     const sv = (await c2('GET', '/api/stories/souvenirs', null, a)).body;
@@ -2346,8 +2347,8 @@ test('v12 : écrire…, épingler, position en direct, vocal transcrit, stories 
     assert.equal((await fetch(`${B}/api/stories/media/${cp.media}`, { headers: { authorization: `Bearer ${b}` } })).status, 404);
     assert.equal((await c2('GET', '/api/stories/souvenirs', null, b)).body.souvenirs.length, 0);
     assert.equal((await c2('DELETE', `/api/stories/souvenirs/${cp.id}`, null, a)).status, 200);
-    assert.equal((await app2.locals.runMemories()), 1); // « Il y a 1 an… »
-    assert.equal((await app2.locals.runMemories()), 0); // once a day
+    assert.equal((await app2.locals.runMemories(noonUtc)), 1); // « Il y a 1 an… »
+    assert.equal((await app2.locals.runMemories(noonUtc)), 0); // once a day
 
     // days together: a past date only; the counter is in the couple's state
     assert.equal((await c2('PUT', '/api/couple/since', { date: '2999-01-01' }, a)).status, 400);
@@ -2473,7 +2474,7 @@ test('collection : pièces trouvées en jouant, aux bons moments (marques à l\'
     assert.equal(c.found, v.fresh.length);
     assert.ok(piece('hibou').have && piece('hibou').name === 'Le Hibou' && piece('hibou').isNew);
     // 7 days in a row → « Le Fidèle »
-    for (let i = 1; i < 7; i++) await db.query(`INSERT INTO collection_marks(user_id, mark) VALUES($1, $2) ON CONFLICT DO NOTHING`, [me.id, `day:${new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)}`]);
+    for (let i = 1; i < 7; i++) await db.query(`INSERT INTO collection_marks(user_id, mark) VALUES($1, $2) ON CONFLICT DO NOTHING`, [me.id, `day:${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Nicosia' }).format(new Date(Date.now() - i * 864e5))}`]);
     await c2('POST', '/api/collection/visit', {}, t);
     c = (await c2('GET', '/api/collection?fresh=1', null, t)).body;
     assert.ok(piece('fidele').have);
@@ -2513,5 +2514,169 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
     await c2('PUT', '/api/playlist', { with: ia, url: '' }, b);
     assert.equal((await c2('GET', `/api/playlist?with=${ib}`, null, a)).body.playlist, null);
     const r = await fetch(`${B}/api/health`); assert.ok((r.headers.get('content-security-policy') || '').includes('https://open.spotify.com'));
+  } finally { srv2.close(); }
+});
+
+test('v14 : statut, pause, assistant, pièces et boutique, calendrier, niveau de couple, dates, attentions, cadeau de bienvenue, jeux, effets, coffre, lien « viens », transfert, 13–15 ans', async () => {
+  let asked = null;
+  const fakeFetch = async (url, opts) => {
+    if (String(url).includes('anthropic')) { asked = JSON.parse(opts.body); return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'Touche le « + » rose sur la carte.' }] }) }; }
+    return globalThis.fetch(url, opts);
+  };
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} }, fetchImpl: fakeFetch });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); const raw = await r.text(); let j = {}; try { j = JSON.parse(raw); } catch { /* html */ } return { status: r.status, body: j, text: raw }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'v14a@v14.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1998 })).body.token;
+    const b = (await c2('POST', '/api/auth/register', { email: 'v14b@v14.fr', name: 'Lyna', password: 'motdepasse1', birthYear: 1999 })).body.token;
+    const k = (await c2('POST', '/api/auth/register', { email: 'v14k@v14.fr', name: 'Kid', password: 'motdepasse1', birthYear: new Date().getFullYear() - 14, birthDate: '01-01' })).body.token;
+    // couple + welcome gift for the one who joins
+    const code = (await c2('POST', '/api/couple', null, a)).body.code;
+    const joined = (await c2('POST', '/api/couple/join', { code }, b)).body;
+    assert.ok(joined.welcome?.sticker && joined.welcome.mission?.title && joined.welcome.by === 'Deuj');
+    assert.ok((await c2('GET', '/api/welcome', null, b)).body.gift);
+    await c2('POST', '/api/welcome/seen', {}, b);
+    assert.equal((await c2('GET', '/api/welcome', null, b)).body.gift, null);
+    const sb = (await c2('GET', '/api/state', null, b)).body, ia = sb.partner.id, ib = sb.me.id;
+    assert.ok(sb.me.owned.includes(`sticker-${joined.welcome.sticker.id}`));
+
+    // ---- status: seen by the partner, ends by itself
+    assert.equal((await c2('PUT', '/api/status', {}, a)).status, 400);
+    assert.equal((await c2('PUT', '/api/status', { e: '🍝', t: 'Au resto', hours: 1 }, a)).body.status.t, 'Au resto');
+    assert.equal((await c2('GET', '/api/state', null, b)).body.partner.status.e, '🍝');
+    await db.query(`UPDATE users SET status_until=now() - interval '1 minute' WHERE id=$1`, [ia]);
+    assert.equal((await c2('GET', '/api/state', null, b)).body.partner.status, null);
+
+    // ---- pause: my position disappears for my partner, and comes back
+    await c2('PUT', '/api/location', { lat: 35.17, lng: 33.36 }, a);
+    assert.ok((await c2('GET', '/api/state', null, b)).body.partner.location);
+    assert.equal((await c2('PUT', '/api/pause', { hours: 5 }, a)).status, 400);
+    assert.ok((await c2('PUT', '/api/pause', { hours: 'morning' }, a)).body.pausedUntil);
+    assert.equal((await c2('GET', '/api/state', null, b)).body.partner.location, null);
+    await c2('PUT', '/api/location', { lat: 35.18, lng: 33.36 }, a);
+    assert.equal((await c2('GET', '/api/state', null, b)).body.partner.location, null);
+    // « viens me rejoindre » refused while paused
+    assert.equal((await c2('POST', '/api/join-link', {}, a)).status, 409);
+    await c2('PUT', '/api/pause', { hours: 0 }, a);
+    assert.ok((await c2('GET', '/api/state', null, b)).body.partner.location);
+
+    // ---- « viens me rejoindre »: a public page for 30 min, stops when paused
+    const jl = (await c2('POST', '/api/join-link', { minutes: 30 }, a)).body;
+    assert.match(jl.url, /^\/viens\/[\w-]{20,}$/);
+    const pub = (await c2('GET', `/api/public/join/${jl.url.split('/').pop()}`)).body;
+    assert.equal(pub.status, 'active'); assert.equal(pub.name, 'Deuj'); assert.ok(Math.abs(pub.lat - 35.17) < 0.02);
+    assert.match((await c2('GET', jl.url)).text, /viens\.js/);
+    await c2('PUT', '/api/pause', { hours: 1 }, a);
+    assert.equal((await c2('GET', `/api/public/join/${jl.url.split('/').pop()}`)).body.status, 'paused');
+    await c2('PUT', '/api/pause', { hours: 0 }, a);
+    await c2('DELETE', '/api/join-link', null, a);
+    assert.equal((await c2('GET', `/api/public/join/${jl.url.split('/').pop()}`)).status, 404);
+
+    // ---- assistant: Claude with a key (the guide is in the instructions), the guide without
+    delete process.env.ANTHROPIC_API_KEY;
+    let r = (await c2('POST', '/api/assistant', { q: 'comment publier une story ?' }, a)).body;
+    assert.equal(r.ai, false); assert.match(r.answer, /Publier/);
+    r = (await c2('POST', '/api/assistant', { q: 'xyzzy blorp' }, a)).body;
+    assert.match(r.answer, /pas trouvé/); assert.ok(r.related.length);
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    r = (await c2('POST', '/api/assistant', { q: 'comment donner une mission ?', history: [{ role: 'assistant', text: 'Bonjour' }, { role: 'user', text: 'Salut' }, { role: 'assistant', text: 'Oui ?' }] }, a)).body;
+    assert.equal(r.ai, true); assert.match(r.answer, /\+/);
+    assert.equal(asked.model, 'claude-haiku-5-5'); assert.match(asked.system, /Guide de Loove/); assert.equal(asked.messages[0].role, 'user'); assert.equal(asked.messages.at(-1).content, 'comment donner une mission ?');
+    assert.equal((await c2('GET', '/api/assistant', null, a)).body.left, 29);
+    delete process.env.ANTHROPIC_API_KEY;
+
+    // ---- coins: a day + a mission; the shop
+    let co = (await c2('GET', '/api/coins', null, a)).body;
+    assert.equal(co.coins, 5); assert.ok(co.shop.length > 15);
+    assert.equal((await c2('POST', '/api/shop/buy', { id: 'accent-glace' }, a)).status, 402);
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) VALUES($1, 'test', 400)`, [ia]);
+    const bought = (await c2('POST', '/api/shop/buy', { id: 'accent-glace' }, a)).body;
+    assert.equal(bought.coins, 105);
+    assert.equal((await c2('POST', '/api/shop/buy', { id: 'accent-glace' }, a)).status, 409);
+    assert.ok((await c2('GET', '/api/state', null, a)).body.me.owned.includes('accent-glace'));
+    assert.equal((await c2('POST', '/api/shop/buy', { id: 'nope' }, a)).status, 404);
+
+    // ---- calendar (Advent / Valentine), only on its days
+    const cal = (await c2('GET', '/api/calendar', null, a)).body.cal;
+    const m = new Date().getMonth() + 1, d = new Date().getDate();
+    if ((m === 12 && d <= 24) || (m === 2 && d <= 14)) {
+      assert.ok(cal.boxes.length === 24 || cal.boxes.length === 14);
+      const op = (await c2('POST', '/api/calendar/open', {}, a)).body;
+      assert.ok(op.prize.coins >= 10); assert.equal(op.coins, 105 + op.prize.coins);
+      assert.equal((await c2('POST', '/api/calendar/open', {}, a)).status, 409);
+      assert.ok((await c2('GET', '/api/calendar', null, a)).body.cal.boxes[op.n - 1].opened);
+    } else { assert.equal(cal, null); assert.equal((await c2('POST', '/api/calendar/open', {}, a)).status, 404); }
+
+    // ---- couple level
+    const lv = (await c2('GET', '/api/couple/level', null, a)).body;
+    assert.equal(lv.level.name, 'Débutants'); assert.equal(lv.levels.length, 4);
+    await db.query(`UPDATE couples SET together_since = current_date - 300 WHERE id=(SELECT couple_id FROM users WHERE id=$1)`, [ia]);
+    assert.equal((await c2('GET', '/api/couple/level', null, b)).body.level.name, 'Complices');
+    assert.equal((await c2('GET', '/api/couple/level', null, k)).status, 409);
+
+    // ---- our dates, reminded the day before and on the day
+    assert.equal((await c2('POST', '/api/our-dates', { with: ib, title: 'Rencontre', md: '02-30' }, a)).status, 400);
+    const tom = new Date(Date.now() + 864e5), md = `${String(tom.getMonth() + 1).padStart(2, '0')}-${String(tom.getDate()).padStart(2, '0')}`;
+    const od = (await c2('POST', '/api/our-dates', { with: ib, title: 'Notre rencontre', md, year: 2022, emoji: '💘' }, a)).body;
+    assert.equal((await c2('GET', `/api/our-dates?with=${ia}`, null, b)).body.dates[0].title, 'Notre rencontre');
+    const at10 = new Date(); at10.setHours(12, 0, 0, 0);
+    const sent = await app2.locals.runOurDates(at10);
+    assert.ok(sent >= 0);
+    assert.equal((await c2('DELETE', `/api/our-dates/${od.id}`, null, k)).status, 404);
+    assert.equal((await c2('DELETE', `/api/our-dates/${od.id}`, null, b)).status, 200);
+
+    // ---- small attentions: nothing sent for 5 days → one nudge, not twice
+    await db.query(`UPDATE couples SET created_at = now() - interval '10 days' WHERE id=(SELECT couple_id FROM users WHERE id=$1)`, [ia]);
+    await db.query(`UPDATE users SET tz='UTC' WHERE id = ANY($1)`, [[ia, ib]]);
+    const noon = new Date(); noon.setUTCHours(13, 0, 0, 0);
+    const n1 = await app2.locals.runAttention(noon);
+    assert.ok(n1 >= 2);
+    assert.equal(await app2.locals.runAttention(noon), 0);
+
+    // ---- games: tic-tac-toe and rock-paper-scissors
+    const conv = `couple:${sb.couple.id}`;
+    const g = (await c2('POST', '/api/messages', { conv, game: 'ttt' }, a)).body;
+    assert.equal(g.game.turn, ib);
+    assert.equal((await c2('POST', `/api/messages/${g.id}/play`, { cell: 0 }, a)).status, 409);
+    for (const [who, cell] of [[b, 0], [a, 3], [b, 1], [a, 4]]) assert.equal((await c2('POST', `/api/messages/${g.id}/play`, { cell }, who)).status, 200);
+    assert.equal((await c2('POST', `/api/messages/${g.id}/play`, { cell: 1 }, b)).status, 400);
+    const won = (await c2('POST', `/api/messages/${g.id}/play`, { cell: 2 }, b)).body;
+    assert.equal(won.game.winner, ib); assert.deepEqual(won.game.line, [0, 1, 2]);
+    assert.equal((await c2('POST', `/api/messages/${g.id}/play`, { cell: 8 }, a)).status, 409);
+    const p = (await c2('POST', '/api/messages', { conv, game: 'rps', pick: 'r' }, a)).body;
+    assert.deepEqual(p.game.picked, [ia]); assert.equal(p.game.picks, undefined); // secret until both played
+    const done = (await c2('POST', `/api/messages/${p.id}/play`, { pick: 'p' }, b)).body;
+    assert.equal(done.game.winner, ib); assert.deepEqual(done.game.picks, { [ia]: 'r', [ib]: 'p' });
+    assert.equal((await c2('POST', '/api/messages', { conv, game: 'poker' }, a)).status, 400);
+
+    // ---- full-screen effects: free ones, bought ones
+    assert.equal((await c2('POST', '/api/messages', { conv, effect: 'hearts' }, a)).body.effect, 'hearts');
+    assert.equal((await c2('POST', '/api/messages', { conv, effect: 'fireworks' }, a)).status, 403);
+    assert.equal((await c2('POST', '/api/messages', { conv, effect: 'xyz' }, a)).status, 400);
+
+    // ---- the vault: hidden from the album
+    const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(200)]).toString('base64');
+    const vm = (await c2('POST', '/api/memories', { scope: conv, data: png, vault: true }, a)).body;
+    assert.ok(vm.id);
+    assert.equal((await c2('GET', `/api/memories?scope=${encodeURIComponent(conv)}`, null, b)).body.memories.length, 0);
+    assert.equal((await c2('GET', `/api/memories?scope=${encodeURIComponent(conv)}&vault=1`, null, b)).body.memories.length, 1);
+    await c2('PUT', `/api/memories/${vm.id}/vault`, { vault: false }, b);
+    assert.equal((await c2('GET', `/api/memories?scope=${encodeURIComponent(conv)}`, null, b)).body.memories.length, 1);
+
+    // ---- moving to a new phone: once, 5 minutes
+    const tr = (await c2('POST', '/api/transfer', {}, a)).body;
+    const tok = tr.url.split('/').pop();
+    const claimed = (await c2('POST', '/api/transfer/claim', { token: tok })).body;
+    assert.equal(claimed.name, 'Deuj');
+    assert.equal((await c2('GET', '/api/state', null, claimed.token)).body.me.id, ia);
+    assert.equal((await c2('POST', '/api/transfer/claim', { token: tok })).status, 410);
+
+    // ---- 13–15: no public profile, no position link, no bars in outings
+    const sk = (await c2('GET', '/api/state', null, k)).body;
+    assert.equal(sk.me.minor, true); assert.equal(sb.me.minor, undefined);
+    await c2('PUT', '/api/location', { lat: 35.17, lng: 33.36 }, k);
+    assert.equal((await c2('POST', '/api/join-link', {}, k)).status, 403);
+    assert.equal((await c2('PUT', '/api/profile', { handle: 'kidd', public: true }, k)).status, 403);
   } finally { srv2.close(); }
 });

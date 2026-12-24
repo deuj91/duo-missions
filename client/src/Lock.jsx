@@ -96,3 +96,46 @@ export function LockSetting({ toast }) {
     </div>
   );
 }
+
+/* The shared vault's gate: Face ID on the iPhone app, else a 4-digit code kept on this phone (salted SHA-256). */
+const VKEY = 'loove_vault';
+const vget = () => { try { return JSON.parse(localStorage.getItem(VKEY) || 'null'); } catch { return null; } };
+export const vaultOpen = () => sessionStorage.getItem('loove_vault_open') === '1';
+export function VaultGate({ onOpen, onCancel }) {
+  const [code, setCode] = useState('');
+  const [first, setFirst] = useState(null); // choosing a new code: the first entry
+  const [bad, setBad] = useState(false);
+  const has = !!vget();
+  const pass = () => { sessionStorage.setItem('loove_vault_open', '1'); onOpen(); };
+  useEffect(() => { if (has) faceIdAvailable().then(ok => ok && faceIdCheck().then(p => p && pass())); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function press(k) {
+    if (k === 'del') { setCode(c => c.slice(0, -1)); return; }
+    const c = (code + k).slice(0, 4);
+    setCode(c); setBad(false);
+    if (c.length < 4) return;
+    if (!has) {
+      if (!first) { setFirst(c); setTimeout(() => setCode(''), 150); return; }
+      if (first !== c) { setBad(true); setFirst(null); setTimeout(() => setCode(''), 450); return; }
+      const salt = crypto.getRandomValues(new Uint32Array(2)).join('-');
+      localStorage.setItem(VKEY, JSON.stringify({ salt, h: await hash(c, salt) }));
+      pass(); return;
+    }
+    const v = vget();
+    if ((await hash(c, v.salt)) === v.h) setTimeout(pass, 120);
+    else { setBad(true); try { navigator.vibrate?.([60, 40, 60]); } catch { /* iPhone */ } setTimeout(() => setCode(''), 450); }
+  }
+  return (
+    <div className="vault-gate" role="dialog" aria-label="Coffre-fort" data-testid="vault-gate">
+      <div className="vg-ic" aria-hidden="true" />
+      <p><b>Coffre-fort</b>{!has ? (first ? 'Encore une fois pour confirmer' : 'Choisis un code à 4 chiffres pour ce téléphone') : 'Entre ton code'}</p>
+      <div className={`lock-dots${bad ? ' bad' : ''}`} aria-live="polite" aria-label={`${code.length} chiffre${code.length > 1 ? 's' : ''} sur 4`}>{[0, 1, 2, 3].map(i => <i key={i} className={i < code.length ? 'on' : ''} />)}</div>
+      <div className="lock-pad sm">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'face', '0', 'del'].map((k, i) => (
+          k === 'face' ? (has ? <button key={k} type="button" onClick={() => faceIdCheck().then(p => p && pass())} aria-label="Face ID">🙂</button> : <span key={i} />)
+            : <button key={k} type="button" onClick={() => press(k)} aria-label={k === 'del' ? 'Effacer' : k}>{k === 'del' ? '⌫' : k}</button>
+        ))}
+      </div>
+      <button type="button" className="btn ghost sm" onClick={onCancel}>Retour à l'album</button>
+    </div>
+  );
+}

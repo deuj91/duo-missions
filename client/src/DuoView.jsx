@@ -13,6 +13,7 @@ import { TogetherCard, SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
 import { PlaylistCard } from './Music.jsx';
 import { ThemesRow, ProfileRow } from './Themes.jsx';
+import { AssistantRow, CalendarRow, LevelCard, OurDatesRow, ShopRow, VaultRow } from './Extras.jsx';
 import { dayKey } from '../../shared/challenges.js';
 
 const HEART = 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z';
@@ -175,12 +176,20 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
     <div className="view duo" tabIndex={-1}>
       <StoriesBar me={me} toast={toast} />
       <TogetherCard couple={state.couple} partner={state.partner} reload={() => window.dispatchEvent(new Event('dm-reload'))} toast={toast} />
+      <LevelCard />
       <LoyaltyCard />
+      <CalendarRow />
       <PlaylistCard duo={partner} toast={toast} />
-      <WheelRow />
-      <SouvenirsRow />
-      <ThemesRow hasCouple={true} />
-      <ProfileRow me={me} />
+      <div className="nous-tiles">
+        <WheelRow />
+        <OurDatesRow duo={partner} />
+        <SouvenirsRow />
+        <VaultRow scope={state.couple?.id ? `couple:${state.couple.id}` : null} me={me} names={{ [me.id]: me.name, [partner.id]: partner.name }} title={partner.name} />
+        <ShopRow />
+        <ThemesRow hasCouple={true} />
+        <ProfileRow me={me} />
+        <AssistantRow />
+      </div>
       <section className="stage hero" aria-label="Votre duo">
         <div className="portraits fighters">
           <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} onThink={thought} mood={state.moods?.[left.id]} birthday={left.id === me.id ? me.birthDate : left.birthday} />

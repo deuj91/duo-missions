@@ -50,7 +50,7 @@ async def main():
                 p = await ctx.new_page()
                 p.on("pageerror", lambda e: errors.append(f"{who}: {e}"))
                 p.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errors.append(f"{who}: {m.text}"))
-                await p.add_init_script("""window.__toasts = []; new MutationObserver(() => document.querySelectorAll('.toast').forEach(t => window.__toasts.includes(t.innerText) || window.__toasts.push(t.innerText))).observe(document, {subtree: true, childList: true, characterData: true})""")
+                await p.add_init_script("""localStorage.setItem('loove_test_nogift', '1'); window.__toasts = []; new MutationObserver(() => document.querySelectorAll('.toast').forEach(t => window.__toasts.includes(t.innerText) || window.__toasts.push(t.innerText))).observe(document, {subtree: true, childList: true, characterData: true})""")
                 return ctx, p
             cm, moi = await phone("moi", {"latitude": 35.176, "longitude": 33.36})
             cl, lea = await phone("léa", {"latitude": 35.169, "longitude": 33.372})

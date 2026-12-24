@@ -525,6 +525,23 @@ CREATE TABLE IF NOT EXISTS collection_marks (user_id TEXT NOT NULL, mark TEXT NO
 CREATE TABLE IF NOT EXISTS collection_found (user_id TEXT NOT NULL, piece TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), seen BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY (user_id, piece));
 -- V49: our playlist (a couple, or two friends): a Spotify / Apple Music / Deezer / YouTube link played inside Loove
 CREATE TABLE IF NOT EXISTS pair_playlists (pair_id TEXT PRIMARY KEY, url TEXT NOT NULL, by_user TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now());
+-- V50: statuses that end by themselves, pause mode (hidden from the map), coins, calendars, our dates, games and effects in the chat,
+-- the vault, the welcome gift, « viens me rejoindre » links, moving to a new phone, the assistant's daily count
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status_emoji TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status_text TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status_until TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS paused_until TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS welcome TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS game TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS effect TEXT;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS vault BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS coin_log (user_id TEXT NOT NULL, key TEXT NOT NULL, amount INT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, key));
+CREATE TABLE IF NOT EXISTS calendar_opens (user_id TEXT NOT NULL, key TEXT NOT NULL, prize TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, key));
+CREATE TABLE IF NOT EXISTS pair_dates (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, title TEXT NOT NULL, md TEXT NOT NULL, year INT, emoji TEXT, by_user TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS pair_dates_pair ON pair_dates(pair_id);
+CREATE TABLE IF NOT EXISTS join_links (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, until TIMESTAMPTZ NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS transfer_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, until TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ);
+CREATE TABLE IF NOT EXISTS assistant_uses (user_id TEXT NOT NULL, day DATE NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day));
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

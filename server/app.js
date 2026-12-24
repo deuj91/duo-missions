@@ -18,6 +18,9 @@ import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } 
 import { profilePage, profileMissing } from './pages/profile.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
+import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf } from '../shared/extras.js';
+import { HELP, findHelp } from '../shared/help.js';
+import { joinPage, joinScript } from './pages/join.js';
 import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
@@ -170,6 +173,9 @@ function stepText(s) {
   if (m.modifier === 'straight' || t === 'new name' || t === 'continue') return `Continue tout droit${on}`;
   return dir ? `Tourne ${dir}${on}` : `Continue${on}`;
 }
+// a game in the chat: rock-paper-scissors choices stay secret until both have played
+const gameOut = g => (g.t === 'rps' ? { t: g.t, players: g.players, winner: g.winner || null, picked: Object.keys(g.picks || {}), ...(g.winner ? { picks: g.picks } : {}) }
+  : { t: g.t, players: g.players, board: g.board, turn: g.turn, winner: g.winner || null, line: g.line || null });
 // a message seen only once: its content never goes in lists or live events; it is given once, to the one who opens it
 const mapMsg = (m, reacts = [], votes = []) => ({ id: m.id, conv: m.conv || (m.couple_id ? `couple:${m.couple_id}` : null), from: m.from_user,
   body: m.once ? '' : m.body, at: iso(m.created_at), readAt: iso(m.read_at), ...(m.expires_at ? { expiresAt: iso(m.expires_at) } : {}),
@@ -181,6 +187,8 @@ const mapMsg = (m, reacts = [], votes = []) => ({ id: m.id, conv: m.conv || (m.c
   ...(m.live_until ? { live: { until: iso(m.live_until), lat: m.live_lat, lng: m.live_lng, at: iso(m.live_at) } } : {}),
   ...(m.pinned_at ? { pinned: { at: iso(m.pinned_at), by: m.pinned_by } } : {}),
   ...(m.gif && !m.once ? { gif: JSON.parse(m.gif) } : {}),
+  ...(m.game ? { game: gameOut(JSON.parse(m.game)) } : {}),
+  ...(m.effect ? { effect: m.effect } : {}),
   ...(m.poll ? { poll: { ...JSON.parse(m.poll), votes: Object.fromEntries(votes.filter(v => v.message_id === m.id).map(v => [v.user_id, v.choice])) } } : {}),
   reactions: Object.fromEntries(reacts.filter(r => r.message_id === m.id).map(r => [r.user_id, r.emoji])) });
 // "now" as a wall clock in a time zone, as a Date whose local fields are those of that zone (for day keys)
@@ -550,7 +558,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function stateFor(user) {
     const me = { admin: isAdmin(user) || undefined, id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
-      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null, birthYear: user.birth_year || null, minAge: MIN_AGE, tier: (await loyaltyOf(user.id)).tier, owned: [...(await ownedOf(user.id))],
+      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null, birthYear: user.birth_year || null, minAge: MIN_AGE, tier: (await loyaltyOf(user.id)).tier, owned: [...(await ownedOf(user.id))], ...(minorOf(user) ? { minor: true } : {}),
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     // every mission I gave or received, with my couple or my friends
     const myMissions = async () => {
@@ -575,7 +583,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cid = user.couple_id;
     const [[couple], members, mine, rewards, purchases, txs] = await Promise.all([
       db.query("SELECT id, code, goal_title, goal_target, accent, to_char(together_since, 'YYYY-MM-DD') AS together_since FROM couples WHERE id=$1", [cid]),
-      db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date, paused_until, status_emoji, status_text, status_until FROM users WHERE couple_id=$1', [cid]),
       myMissions(),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
@@ -591,9 +599,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
     const pub = m => (m ? {
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, tier: m.tier || 'bronze', sharing: !!m.share_loc,
-      location: m.share_loc && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
-      battery: batteryOf(m),
-      ...(m.share_loc && isDriving(m) ? { driving: true } : {}),
+      location: m.share_loc && !pausedNow(m) && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
+      battery: batteryOf(m), status: statusOf(m),
+      ...(m.share_loc && !pausedNow(m) && isDriving(m) ? { driving: true } : {}),
       pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
       online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
       birthday: m.birth_date ? m.birth_date.slice(5) : null, // day and month only: the year (age) stays private
@@ -1229,7 +1237,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at`,
       [lat, lng, acc, heading, req.user.id, drive]);
     if (isDriving(row) !== isDriving(prev)) notifyUsers((await friendIdsOf(req.user.id)), { kind: 'presence', by: req.user.id, driving: isDriving(row) });
-    if (req.user.couple_id) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: mapLoc(row) });
+    if (req.user.couple_id && !(await db.query('SELECT 1 FROM users WHERE id=$1 AND paused_until > now()', [req.user.id])).length) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: mapLoc(row) });
     res.json({ stored: true });
     // after the answer: has this person been at the same spot (a bar, a resto…) for 5 minutes?
     app.locals.dwellJob = trackDwell(req.user, lat, lng, acc).catch(e => logger.warn?.(`lieux: ${e.message}`));
@@ -1312,7 +1320,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       return c.id;
     });
     notify(cid, { kind: 'partner_joined', by: req.user.id }, { title: `${req.user.name} a rejoint votre duo`, body: 'Donnez-vous votre première mission !' });
-    res.json({ ok: true });
+    const [p] = await db.query('SELECT name FROM users WHERE couple_id=$1 AND id<>$2', [cid, req.user.id]);
+    const welcome = await giveWelcome(req.user, p?.name || '');
+    res.json({ ok: true, ...(welcome ? { welcome } : {}) });
   });
 
   app.post('/api/couple/leave', auth, needCouple, async (req, res) => {
@@ -1790,7 +1800,22 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Position invalide');
       live = { until: new Date(Date.now() + mins * 60e3).toISOString(), lat, lng };
     }
-    const body = live ? '📍 Position en direct' : poll ? poll.q : st ? `${st.e} ${st.t}` : gif ? optText(b.body, 'Message', 1000) || 'GIF' : media ? optText(b.body, 'Message', 1000) : text(b.body, 'Message', 1, 1000);
+    // a mini-game or a full-screen effect
+    let game = null, effect = null;
+    if (b.game) {
+      if (c.ids.length !== 2) fail(400, 'Les jeux se jouent à deux');
+      const other = c.ids.find(i => i !== user.id);
+      if (b.game === 'ttt') game = { t: 'ttt', players: [user.id, other], board: Array(9).fill(null), turn: other };
+      else if (b.game === 'rps') game = { t: 'rps', players: [user.id, other], picks: ['r', 'p', 's'].includes(b.pick) ? { [user.id]: b.pick } : {} };
+      else fail(400, 'Jeu inconnu');
+    }
+    if (b.effect) {
+      const fx = effectOf(String(b.effect));
+      if (!fx) fail(400, 'Effet inconnu');
+      if (fx.price && !(await ownedOf(user.id)).has(`burst-${fx.id}`)) fail(403, 'Effet à débloquer dans la boutique');
+      effect = fx;
+    }
+    const body = game ? (game.t === 'ttt' ? '🎮 Morpion : à toi de jouer !' : '✊ Pierre-feuille-ciseaux') : effect ? `${effect.e} ${effect.t}` : live ? '📍 Position en direct' : poll ? poll.q : st ? `${st.e} ${st.t}` : gif ? optText(b.body, 'Message', 1000) || 'GIF' : media ? optText(b.body, 'Message', 1000) : text(b.body, 'Message', 1, 1000);
     const transcript = media?.kind === 'voice' ? optText(b.transcript, 'Texte du vocal', 2000) || null : null;
     // the message it answers: a few of its words are kept with the answer (still there if the first one disappears)
     let rep = null;
@@ -1805,6 +1830,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $11::int > 0 THEN now() + make_interval(hours => $11::int) END,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $18::timestamptz IS NOT NULL THEN now() END) RETURNING *`,
       [cid || crypto.randomUUID(), c.coupleId || null, c.conv, user.id, body, media?.id || null, media?.kind || null, media?.secs || null, poll ? JSON.stringify(poll) : null, once, ttl?.hours || 0,
         rep?.id || null, rep?.from || null, rep?.snip || null, st?.id || null, gif ? JSON.stringify(gif) : null, transcript, live?.until || null, live?.lat ?? null, live?.lng ?? null]);
+    if (game || effect) Object.assign(m, (await db.query('UPDATE messages SET game=$2, effect=$3 WHERE id=$1 RETURNING game, effect', [m.id, game ? JSON.stringify(game) : null, effect?.id || null]))[0]);
     const msg = mapMsg(m);
     const said = once ? (media?.kind === 'photo' ? '👀 Photo à vue unique' : '👀 Message à vue unique') : poll ? `🗳️ Sondage : ${poll.q}` : gif ? 'GIF' : body || (media?.kind === 'voice' ? '🎤 Message vocal' : '📷 Photo');
     const short = said.length > 140 ? `${said.slice(0, 137)}…` : said;
@@ -2171,7 +2197,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const q = String(req.query.q || '').trim().slice(0, 60);
     const base = process.env.GIPHY_URL || 'https://api.giphy.com';
     const lang = String(req.get('x-loove-lang') || 'fr').slice(0, 2);
-    const url = q ? `${base}/v1/gifs/search?api_key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&limit=24&rating=pg-13&lang=${lang}` : `${base}/v1/gifs/trending?api_key=${encodeURIComponent(key)}&limit=24&rating=pg-13`;
+    const url = q ? `${base}/v1/gifs/search?api_key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&limit=24&rating=${minorOf(req.user) ? 'g' : 'pg-13'}&lang=${lang}` : `${base}/v1/gifs/trending?api_key=${encodeURIComponent(key)}&limit=24&rating=${minorOf(req.user) ? 'g' : 'pg-13'}`;
     try {
       const d = await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json();
       res.json({ on: true, gifs: (d.data || []).map(g => ({ id: g.id, url: g.images?.fixed_width?.url, still: g.images?.fixed_width_still?.url, w: Number(g.images?.fixed_width?.width) || 200, h: Number(g.images?.fixed_width?.height) || 200 })).filter(g => GIF_HOST.test(g.url || '')) });
@@ -2264,13 +2290,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   // memories: a photo for a mission done, an activity, or just a moment; for the couple or a circle
   app.get('/api/memories', auth, async (req, res) => {
     const c = await convOf(req.user, req.query.scope);
-    const rows = await db.query('SELECT * FROM memories WHERE scope=$1 ORDER BY created_at DESC LIMIT 200', [c.conv]);
+    const rows = await db.query('SELECT * FROM memories WHERE scope=$1 AND vault=$2 ORDER BY created_at DESC LIMIT 200', [c.conv, req.query.vault === '1']);
     const titles = new Map();
     const mids = rows.map(r => r.mission_id).filter(Boolean), aids = rows.map(r => r.activity_id).filter(Boolean);
     if (mids.length) for (const r of await db.query('SELECT id, title FROM missions WHERE id = ANY($1)', [mids])) titles.set(r.id, r.title);
     if (aids.length) for (const r of await db.query('SELECT id, title FROM activities WHERE id = ANY($1)', [aids])) titles.set(r.id, r.title);
     res.json({ memories: rows.map(r => ({ id: r.id, by: r.by_user, imageId: r.image_id, caption: r.caption, at: iso(r.created_at),
-      about: titles.get(r.mission_id) || titles.get(r.activity_id) || null, missionId: r.mission_id || null, activityId: r.activity_id || null })) });
+      about: titles.get(r.mission_id) || titles.get(r.activity_id) || null, missionId: r.mission_id || null, activityId: r.activity_id || null, vault: !!r.vault })) });
   });
   app.post('/api/memories', auth, imgLimit, async (req, res) => {
     const c = await convOf(req.user, req.body?.scope);
@@ -2286,10 +2312,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (!a || !(await activityPeople(a)).includes(req.user.id)) fail(404, 'Activité introuvable'); activityId = a.id;
     }
     const media = await storeMedia(req.user, { kind: 'photo', data: req.body?.data }, c.conv);
-    const [r] = await db.query('INSERT INTO memories(id,scope,by_user,image_id,caption,mission_id,activity_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
-      [crypto.randomUUID(), c.conv, req.user.id, media.id, caption, missionId, activityId]);
+    const vault = req.body?.vault === true;
+    const [r] = await db.query('INSERT INTO memories(id,scope,by_user,image_id,caption,mission_id,activity_id,vault) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',
+      [crypto.randomUUID(), c.conv, req.user.id, media.id, caption, missionId, activityId, vault]);
     const ev = { kind: 'memory', id: r.id, by: req.user.id, conv: c.conv };
-    const alert = { title: `${req.user.name} a ajouté un souvenir 📸`, body: caption || (c.kind === 'circle' ? c.name : 'Dans votre album') };
+    const alert = vault ? { title: `${req.user.name} a ajouté une photo au coffre 🔐`, body: 'Elle n\'apparaît que dans votre coffre' } : { title: `${req.user.name} a ajouté un souvenir 📸`, body: caption || (c.kind === 'circle' ? c.name : 'Dans votre album') };
     if (c.kind === 'couple') notify(c.coupleId, ev, alert); else notifyUsers(c.ids, ev, alert);
     res.status(201).json({ id: r.id, imageId: media.id });
   });
@@ -2328,12 +2355,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (u.id === req.user.id) fail(400, 'C\'est ton propre lien 😄');
     if (req.user.couple_id && u.couple_id === req.user.couple_id) fail(409, `${u.name} est déjà ton couple 💞`);
     if (await isBlocked(req.user.id, u.id)) fail(403, 'Impossible d\'ajouter cette personne');
+    if (minorOf(req.user) && (await db.query('SELECT count(*)::int AS n FROM friendships WHERE user_a=$1 OR user_b=$1', [req.user.id]))[0].n >= 100) fail(409, 'Avant 16 ans, Loove limite le cercle à 100 amis');
     const [a, b] = [req.user.id, u.id].sort();
     const added = await db.query('INSERT INTO friendships(user_a,user_b) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [a, b]);
     if (added.length) {
       notifyUsers([u.id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a rejoint ton cercle 🎉`, body: 'Vous êtes amis sur Loove : écris-lui !' });
     }
-    res.status(added.length ? 201 : 200).json({ id: u.id, name: u.name, already: !added.length });
+    const welcome = added.length ? await giveWelcome(req.user, u.name) : null;
+    res.status(added.length ? 201 : 200).json({ id: u.id, name: u.name, already: !added.length, ...(welcome ? { welcome } : {}) });
   });
   app.delete('/api/friends/:id', auth, async (req, res) => {
     const [a, b] = [req.user.id, String(req.params.id)].sort();
@@ -2671,14 +2700,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   // everything about the people around someone: partner, friends, circles, and every conversation with its unread count
   async function circleFor(user, partner) {
-    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, f.created_at AS since FROM friendships f
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, u.paused_until, u.status_emoji, u.status_text, u.status_until, f.created_at AS since FROM friendships f
       JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE (f.user_a=$1 OR f.user_b=$1) ORDER BY u.name`, [user.id]);
     const circles = await db.query(`SELECT c.id, c.name, c.emoji, c.created_at, cm.joined_at, cm.last_read_at FROM circles c JOIN circle_members cm ON cm.circle_id=c.id AND cm.user_id=$1 ORDER BY c.created_at`, [user.id]);
-    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
+    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, u.status_emoji, u.status_text, u.status_until FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
     const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [user.id])).map(r => [r.target, r.name]));
     for (const u of [...friends, ...members]) if (nicks.has(u.id) && !u.realName) { u.realName = u.name; u.name = nicks.get(u.id); }
     const person = (u, relation) => ({ id: u.id, name: u.name, ...(u.realName ? { realName: u.realName } : {}), avatarId: u.avatar_id || null, tier: u.tier || 'bronze', relation, online: isOnline(u.id),
-      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(u.share_loc && isDriving(u) ? { driving: true } : {}) });
+      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(statusOf(u) ? { status: statusOf(u) } : {}), ...(u.share_loc && !pausedNow(u) && isDriving(u) ? { driving: true } : {}) });
     const friendIds = new Set(friends.map(f => f.id));
     const rel = id => (partner && id === partner.id ? 'couple' : friendIds.has(id) ? 'friend' : 'circle');
     const convs = [];
@@ -3201,8 +3230,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ ok: true });
   });
 
-  /* ---------- seasons: one per month, 10 tiers, the cosmetics won stay forever ---------- */
-  const SEASON_TIERS = [0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400];
+  /* ---------- the season pass: one per season (3 months), 10 tiers, the cosmetics won stay forever ---------- */
+  const SEASON_TIERS = [0, 400, 1100, 2000, 3200, 4600, 6300, 8300, 10600, 13200];
   const REWARDS = {
     2: { id: 'frame-neon', kind: 'frame', name: 'Cadre néon rose' },
     3: { id: 'fx-hearts', kind: 'effect', name: 'Victoire : pluie de cœurs' },
@@ -3215,11 +3244,15 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     10: { id: 'frame-diamond', kind: 'frame', name: 'Cadre diamant' },
   };
   const ALL_REWARDS = Object.values(REWARDS);
+  const SEASON_KEYS = ['hiver', 'printemps', 'ete', 'automne'], SEASON_NAMES = ['Saison d\'hiver', 'Saison du printemps', 'Saison d\'été', 'Saison d\'automne'];
   const MONTHS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
   async function seasonOf(user) {
-    const now = localNow(user.tz), y = now.getFullYear(), mo = now.getMonth();
-    const start = new Date(Date.UTC(y, mo, 1) - 14 * 3600_000).toISOString(); // a little margin for time zones
-    const end = new Date(Date.UTC(mo === 11 ? y + 1 : y, (mo + 1) % 12, 1)).toISOString();
+    // seasons of 3 months: winter (Dec–Feb), spring (Mar–May), summer (Jun–Aug), autumn (Sep–Nov)
+    const now = localNow(user.tz), mo = now.getMonth(), q = Math.floor(((mo + 1) % 12) / 3);
+    const y = mo === 11 ? now.getFullYear() : q === 0 ? now.getFullYear() - 1 : now.getFullYear(); // the year the season began
+    const m0 = q === 0 ? 11 : q * 3 - 1;
+    const start = new Date(Date.UTC(y, m0, 1) - 14 * 3600_000).toISOString(); // a little margin for time zones
+    const end = new Date(Date.UTC(y, m0 + 3, 1)).toISOString();
     const [x] = await db.query(`SELECT
         (SELECT COUNT(*) FROM missions WHERE to_user=$1 AND status='validated' AND validated_at >= $2) AS did,
         (SELECT COALESCE(SUM(GREATEST(json_array_length(steps::json) - 1, 0)),0) FROM missions WHERE to_user=$1 AND status='validated' AND steps IS NOT NULL AND validated_at >= $2) AS steps,
@@ -3237,7 +3270,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     let changed = false;
     for (let t = 2; t <= tier; t++) if (REWARDS[t] && !owned.has(REWARDS[t].id)) { owned.add(REWARDS[t].id); changed = true; }
     if (changed) await db.query('UPDATE users SET owned=$2 WHERE id=$1', [user.id, JSON.stringify([...owned])]);
-    return { id: `${y}-${String(mo + 1).padStart(2, '0')}`, name: `Saison ${MONTHS[mo]}`, endsAt: end, xp, tier, parts,
+    return { id: `${y}-${SEASON_KEYS[q]}`, name: SEASON_NAMES[q], months: `${MONTHS[m0 % 12]} – ${MONTHS[(m0 + 2) % 12]}`, endsAt: end, xp, tier, parts,
       next: tier < SEASON_TIERS.length ? SEASON_TIERS[tier] : null, prev: SEASON_TIERS[tier - 1],
       tiers: SEASON_TIERS.map((t, i) => ({ n: i + 1, xp: t, reward: REWARDS[i + 1] || null })),
       owned: [...owned], look: JSON.parse(u.look || '{}'), rewards: ALL_REWARDS };
@@ -3292,7 +3325,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
     const keys = Object.keys(OUT);
     const mood = OUT[b.mood] ? b.mood : keys[crypto.randomInt(keys.length)];
-    const o = OUT[mood], radius = REACH[b.reach] || REACH.proche, level = Math.max(1, Math.min(3, Number(b.budget) || 2));
+    const minor = minorOf(req.user);
+    const o0 = OUT[minor && mood === 'boire' ? 'manger' : mood], o = minor && /bar|pub|vin|cocktail|speakeasy/.test(o0.last.join(' ')) ? { ...o0, last: ['glacier', 'salon de thé', 'café'], lastT: 'Une douceur' } : o0;
+    const radius = REACH[b.reach] || REACH.proche, level = Math.max(1, Math.min(3, Number(b.budget) || 2));
     const shuffle = l => [...l].sort(() => Math.random() - 0.5);
     const score = p => (p.rating || 3.8) * Math.log10(10 + p.votes) - p.dist / (radius * 0.8) - (p.price && p.price > level + (level === 3 ? 1 : 0) ? 9 : 0);
     const best = (l, not = []) => l.filter(p => !not.includes(p.gid)).sort((x, y) => score(y) - score(x))[0] || null;
@@ -3500,14 +3535,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   // « À mi-chemin »: the point halfway between me and a proche who shares a position; for a friend it's rounded
   // to ~1 km, so the middle never gives away where they are exactly
   app.get('/api/midpoint', auth, async (req, res) => {
-    const [o] = await db.query('SELECT id, couple_id, share_loc, loc_lat, loc_lng, loc_at FROM users WHERE id=$1', [String(req.query.with || '')]);
+    const [o] = await db.query('SELECT id, couple_id, share_loc, loc_lat, loc_lng, loc_at, paused_until FROM users WHERE id=$1', [String(req.query.with || '')]);
     if (!o || o.id === req.user.id) fail(404, 'Personne introuvable');
     const couple = req.user.couple_id && o.couple_id === req.user.couple_id;
     if (!couple && !(await areFriends(req.user.id, o.id))) fail(404, 'Personne introuvable');
     const [me] = await db.query('SELECT loc_lat, loc_lng, loc_at FROM users WHERE id=$1', [req.user.id]);
     const lat = Number(req.query.lat ?? me?.loc_lat), lng = Number(req.query.lng ?? me?.loc_lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return res.json({ mid: null, reason: 'me' });
-    const fresh = o.share_loc && o.loc_at && Date.now() - new Date(o.loc_at).getTime() < 6 * 3600_000 && o.loc_lat != null;
+    const fresh = o.share_loc && !pausedNow(o) && o.loc_at && Date.now() - new Date(o.loc_at).getTime() < 6 * 3600_000 && o.loc_lat != null;
     if (!fresh) return res.json({ mid: null, reason: 'them' });
     const r = Math.PI / 180;
     const [la1, lo1, la2, lo2] = [lat * r, lng * r, o.loc_lat * r, o.loc_lng * r];
@@ -4200,6 +4235,379 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   }
   app.locals.runDailyChallenge = runDailyChallenge;
 
+  /* ==================== v14 ==================== */
+  const minorOf = u => !!u?.birth_year && ageOf(u.birth_year, u.birth_date ? String(u.birth_date).slice(5) : '12-31') < 16;
+  const pausedNow = u => !!u?.paused_until && new Date(u.paused_until) > new Date();
+  const statusOf = u => (u?.status_until && new Date(u.status_until) > new Date() && (u.status_text || u.status_emoji)
+    ? { e: u.status_emoji || '', t: u.status_text || '', until: iso(u.status_until) } : null);
+  const token22 = () => crypto.randomBytes(16).toString('base64url');
+  const peopleOf = async user => [...new Set([...(user.couple_id ? (await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id])).map(r => r.id) : []), ...(await relatedIds(user.id))])];
+
+  /* ---------- temporary status (« Au resto 🍝 »), ends by itself ---------- */
+  app.get('/api/status', auth, async (req, res) => {
+    const [u] = await db.query('SELECT status_emoji, status_text, status_until, paused_until FROM users WHERE id=$1', [req.user.id]);
+    res.json({ status: statusOf(u), pausedUntil: pausedNow(u) ? iso(u.paused_until) : null, presets: STATUSES, hours: STATUS_HOURS });
+  });
+  app.put('/api/status', auth, async (req, res) => {
+    const b = req.body || {};
+    const t = optText(b.t, 'Statut', 30) || '';
+    const e = String(b.e || '').slice(0, 8);
+    if (!t && !e) fail(400, 'Choisis un statut');
+    const hours = STATUS_HOURS.includes(Number(b.hours)) ? Number(b.hours) : 3;
+    const [u] = await db.query(`UPDATE users SET status_emoji=$2, status_text=$3, status_until=now() + make_interval(hours => $4::int) WHERE id=$1 RETURNING status_emoji, status_text, status_until`, [req.user.id, e, t, hours]);
+    notifyUsers(await peopleOf(req.user), { kind: 'status', by: req.user.id });
+    res.json({ status: statusOf(u) });
+  });
+  app.delete('/api/status', auth, async (req, res) => {
+    await db.query('UPDATE users SET status_emoji=NULL, status_text=NULL, status_until=NULL WHERE id=$1', [req.user.id]);
+    notifyUsers(await peopleOf(req.user), { kind: 'status', by: req.user.id });
+    res.json({ status: null });
+  });
+
+  /* ---------- pause mode: hidden from the map for a while (nobody is told why) ---------- */
+  app.put('/api/pause', auth, async (req, res) => {
+    const h = req.body?.hours;
+    let until = null;
+    if (h === 'morning') { // until 8:00 tomorrow, the person's time
+      const l = localNow(req.user.tz), t = new Date(l.getFullYear(), l.getMonth(), l.getDate() + 1, 8, 0);
+      until = new Date(Date.now() + (t - l));
+    } else if ([1, 3, 8].includes(Number(h))) until = new Date(Date.now() + Number(h) * 3600_000);
+    else if (Number(h) !== 0) fail(400, 'Durée inconnue');
+    await db.query('UPDATE users SET paused_until=$2 WHERE id=$1', [req.user.id, until]);
+    if (req.user.couple_id) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: null, paused: !!until });
+    notifyUsers(await relatedIds(req.user.id), { kind: 'status', by: req.user.id });
+    res.json({ pausedUntil: until ? until.toISOString() : null });
+  });
+
+  /* ---------- the Loove assistant: Claude when a key is set on the server, else the built-in guide ---------- */
+  const ASSIST_DAY = Number(process.env.ASSISTANT_DAILY) || 30;
+  const assistLimit = limiter({ windowMs: 60_000, max: 12 });
+  const LANGS = { fr: 'français', en: 'English', es: 'español', el: 'ελληνικά', ar: 'العربية' };
+  const helpText = HELP.map(h => `- ${h.q} ${h.a}`).join('\n');
+  app.get('/api/assistant', auth, async (req, res) => {
+    const [u] = await db.query('SELECT n FROM assistant_uses WHERE user_id=$1 AND day=$2', [req.user.id, dayOfTz(req.user.tz)]);
+    res.json({ ai: !!process.env.ANTHROPIC_API_KEY, left: Math.max(0, ASSIST_DAY - (u?.n || 0)), popular: HELP.slice(0, 6).map(h => h.q) });
+  });
+  app.post('/api/assistant', auth, assistLimit, async (req, res) => {
+    const q = text(req.body?.q, 'Ta question', 2, 500);
+    const local = findHelp(q, 3);
+    const related = local.map(h => h.q);
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (key) {
+      const day = dayOfTz(req.user.tz);
+      const [used] = await db.query(`INSERT INTO assistant_uses(user_id, day, n) VALUES($1,$2,1) ON CONFLICT (user_id, day) DO UPDATE SET n=assistant_uses.n+1 RETURNING n`, [req.user.id, day]);
+      if (used.n <= ASSIST_DAY) {
+        const hist = (Array.isArray(req.body?.history) ? req.body.history : []).slice(-6)
+          .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
+          .map(m => ({ role: m.role, content: m.text.slice(0, 1200) }));
+        while (hist.length && hist[0].role !== 'user') hist.shift();
+        const lang = LANGS[req.user.lang] || LANGS.fr;
+        const system = `Tu es l'assistant de Loove, une application pour les couples et les amis : missions à se donner sur une carte, discussions, stories, collection, roue du jour, thèmes, sorties. Tu parles à ${req.user.name}${req.user.couple_id ? ', qui est en couple dans l\'app' : ''}.
+Règles :
+- Réponds en ${lang}, avec chaleur et clarté, en 5 phrases au plus, sans titre ni tableau.
+- Pour tout ce qui concerne Loove, appuie-toi UNIQUEMENT sur le guide ci-dessous. Si la réponse n'y est pas, dis honnêtement que tu ne sais pas et propose d'écrire au support (Réglages › Aide). N'invente jamais de bouton ni de fonction.
+- Tu peux aussi aider sur la vie à deux et entre amis : idées de rendez-vous, de missions, de messages, de surprises. Reste bienveillant, jamais de contenu sexuel, dangereux ou blessant.
+- En cas de danger ou de détresse, conseille d'appeler le 112 (ou le 3114 en France pour la détresse) et le bouton SOS de Loove.
+Guide de Loove :
+${helpText}`;
+        try {
+          const r = await fetchImpl(process.env.ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages', {
+            method: 'POST', signal: AbortSignal.timeout(20000),
+            headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+            body: JSON.stringify({ model: process.env.ASSISTANT_MODEL || 'claude-haiku-5-5', max_tokens: 600, system, messages: [...hist, { role: 'user', content: q }] }),
+          });
+          const d = await r.json();
+          const answer = r.ok ? (d.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n').trim() : '';
+          if (answer) return res.json({ answer, ai: true, related, left: Math.max(0, ASSIST_DAY - used.n) });
+          logger.warn?.(`assistant: ${r.status} ${d?.error?.message || ''}`);
+        } catch (e) { logger.warn?.(`assistant: ${e.message}`); }
+      } else if (!local.length) return res.json({ answer: `Tu as posé tes ${ASSIST_DAY} questions du jour : je suis de retour demain ! En attendant, le guide ci-dessous répond aux questions les plus courantes.`, ai: false, related: HELP.slice(0, 4).map(h => h.q), left: 0 });
+    }
+    if (local.length && local[0].score >= 2) return res.json({ answer: local[0].a, title: local[0].q, ai: false, related: related.slice(1) });
+    res.json({ answer: 'Je n\'ai pas trouvé la réponse dans le guide. Essaie avec d\'autres mots, ou écris au support depuis Réglages › Aide : on te répond vite.', ai: false, related: related.length ? related : HELP.slice(0, 4).map(h => h.q) });
+  });
+
+  /* ---------- Loove coins: won by playing, spent in the shop ---------- */
+  async function coinsOf(user) {
+    const id = user.id;
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'm:' || id, 15 FROM missions WHERE to_user=$1 AND status='validated' ON CONFLICT DO NOTHING`, [id]);
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'c:' || piece, 20 FROM collection_found WHERE user_id=$1 ON CONFLICT DO NOTHING`, [id]);
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'w:' || to_char(day, 'YYYY-MM-DD'), 5 FROM wheel_spins WHERE user_id=$1 ON CONFLICT DO NOTHING`, [id]);
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,5) ON CONFLICT DO NOTHING`, [id, `d:${dayOfTz(user.tz)}`]);
+    const [s] = await db.query('SELECT COALESCE(SUM(amount),0) AS n FROM coin_log WHERE user_id=$1', [id]);
+    return Number(s.n);
+  }
+  app.get('/api/coins', auth, async (req, res) => {
+    const coins = await coinsOf(req.user), owned = await ownedOf(req.user.id);
+    res.json({ coins, rules: COIN_RULES, shop: SHOP.map(x => ({ ...x, have: owned.has(x.id) })) });
+  });
+  app.post('/api/shop/buy', auth, async (req, res) => {
+    const item = shopItem(String(req.body?.id || ''));
+    if (!item) fail(404, 'Article introuvable');
+    await coinsOf(req.user);
+    const left = await db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      const [u] = await q('SELECT owned FROM users WHERE id=$1', [req.user.id]);
+      const owned = new Set(JSON.parse(u.owned || '[]'));
+      if (owned.has(item.id)) fail(409, 'Tu l\'as déjà');
+      const [s] = await q('SELECT COALESCE(SUM(amount),0) AS n FROM coin_log WHERE user_id=$1', [req.user.id]);
+      if (Number(s.n) < item.price) fail(402, `Il te manque ${item.price - Number(s.n)} pièces`);
+      await q('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3)', [req.user.id, `buy:${item.id}`, -item.price]);
+      owned.add(item.id);
+      await q('UPDATE users SET owned=$2 WHERE id=$1', [req.user.id, JSON.stringify([...owned])]);
+      return Number(s.n) - item.price;
+    });
+    res.json({ ok: true, coins: left, item });
+  });
+
+  /* ---------- the calendars: Advent (1–24 Dec) and Valentine (1–14 Feb), one box a day ---------- */
+  app.get('/api/calendar', auth, async (req, res) => {
+    const cal = calendarOf(localNow(req.user.tz));
+    if (!cal) return res.json({ cal: null });
+    const rows = await db.query('SELECT key, prize FROM calendar_opens WHERE user_id=$1 AND key LIKE $2', [req.user.id, `${cal.kind}-${cal.year}-%`]);
+    const got = new Map(rows.map(r => [Number(r.key.split('-').pop()), JSON.parse(r.prize)]));
+    res.json({ cal: { ...cal, boxes: Array.from({ length: cal.days }, (_, i) => ({ n: i + 1, opened: got.has(i + 1), prize: got.get(i + 1) || null, missed: i + 1 < cal.today && !got.has(i + 1) })) } });
+  });
+  app.post('/api/calendar/open', auth, async (req, res) => {
+    const cal = calendarOf(localNow(req.user.tz));
+    if (!cal) fail(404, 'Pas de calendrier en ce moment');
+    const n = cal.today, key = `${cal.kind}-${cal.year}-${n}`, last = n === cal.days;
+    const [had] = await db.query('SELECT 1 FROM calendar_opens WHERE user_id=$1 AND key=$2', [req.user.id, key]);
+    if (had) fail(409, 'Case déjà ouverte : reviens demain !');
+    const owned = await ownedOf(req.user.id);
+    const prize = { coins: last ? 100 : n % 6 === 0 ? 50 : [10, 15, 20, 25][crypto.randomInt(4)] };
+    if (last || n % 6 === 0 || crypto.randomInt(5) === 0) {
+      const st = STICKERS.filter(x => x.rare && !owned.has(`sticker-${x.id}`));
+      if (st.length) { const s = st[crypto.randomInt(st.length)]; prize.sticker = { id: s.id, e: s.e, t: s.t }; }
+    }
+    if (last) {
+      const th = UNLOCKS.filter(u => u.need.wheel && !owned.has(u.id));
+      if (th.length) { const u = th[crypto.randomInt(th.length)]; prize.unlock = { id: u.id, name: u.name }; }
+    }
+    const [ins] = await db.query('INSERT INTO calendar_opens(user_id, key, prize) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING key', [req.user.id, key, JSON.stringify(prize)]);
+    if (!ins) fail(409, 'Case déjà ouverte : reviens demain !');
+    await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [req.user.id, `cal:${key}`, prize.coins]);
+    const add = [...(prize.sticker ? [`sticker-${prize.sticker.id}`] : []), ...(prize.unlock ? [prize.unlock.id] : [])];
+    if (add.length) await addOwned(req.user.id, add);
+    res.json({ n, prize, coins: await coinsOf(req.user) });
+  });
+
+  /* ---------- couple levels: Débutants → Complices → Inséparables → Légendaires ---------- */
+  app.get('/api/couple/level', auth, needCouple, async (req, res) => {
+    const cid = req.user.couple_id;
+    const [x] = await db.query(`SELECT
+        (SELECT count(*) FROM missions WHERE couple_id=$1 AND status='validated') AS missions,
+        (SELECT count(*) FROM memories WHERE scope=$2) AS photos,
+        (SELECT count(*) FROM dates WHERE couple_id=$1 AND status='accepted' AND at < now()) AS dates,
+        (SELECT GREATEST(0, (current_date - COALESCE(together_since, created_at::date)))::int FROM couples WHERE id=$1) AS days`, [cid, `couple:${cid}`]);
+    const parts = { missions: Number(x.missions) * 20, photos: Number(x.photos) * 10, dates: Number(x.dates) * 25, days: Math.min(Number(x.days) || 0, 3650) };
+    const xp = Object.values(parts).reduce((a, b) => a + b, 0);
+    res.json({ level: levelOf(xp), parts, levels: LEVELS });
+  });
+
+  /* ---------- our important dates (a couple, or two friends): reminded the day before and on the day, every year ---------- */
+  const mapPD = d => ({ id: d.id, title: d.title, md: d.md, year: d.year || null, emoji: d.emoji || '', by: d.by_user });
+  app.get('/api/our-dates', auth, async (req, res) => {
+    const { pair } = await pairWith(req.user, String(req.query.with || ''));
+    res.json({ dates: (await db.query('SELECT * FROM pair_dates WHERE pair_id=$1 ORDER BY md', [pair])).map(mapPD) });
+  });
+  app.post('/api/our-dates', auth, async (req, res) => {
+    const b = req.body || {};
+    const { o, pair } = await pairWith(req.user, String(b.with || ''));
+    const title = text(b.title, 'Le nom de la date', 2, 40);
+    const md = String(b.md || '');
+    const [mo, da] = md.split('-').map(Number);
+    if (!/^\d{2}-\d{2}$/.test(md) || mo < 1 || mo > 12 || da < 1 || da > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]) fail(400, 'Date invalide');
+    const year = b.year == null || b.year === '' ? null : Number(b.year);
+    if (year != null && (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear())) fail(400, 'Année invalide');
+    const [{ n }] = await db.query('SELECT count(*)::int AS n FROM pair_dates WHERE pair_id=$1', [pair]);
+    if (n >= 50) fail(409, '50 dates au maximum');
+    const [d] = await db.query('INSERT INTO pair_dates(id, pair_id, title, md, year, emoji, by_user) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+      [crypto.randomUUID(), pair, title, md, year, String(b.emoji || '').slice(0, 8), req.user.id]);
+    notifyUsers([o.id], { kind: 'our_dates', by: req.user.id }, { title: `📅 ${req.user.name} a noté une date`, body: `${d.emoji ? `${d.emoji} ` : ''}${title}` });
+    res.status(201).json(mapPD(d));
+  });
+  app.delete('/api/our-dates/:id', auth, async (req, res) => {
+    const [d] = await db.query('SELECT * FROM pair_dates WHERE id=$1', [String(req.params.id)]);
+    if (!d) fail(404, 'Date introuvable');
+    const others = othersOf(req.user, d.pair_id);
+    if (others ? !d.pair_id.split(':').includes(req.user.id) : d.pair_id !== req.user.couple_id) fail(404, 'Date introuvable');
+    await db.query('DELETE FROM pair_dates WHERE id=$1', [d.id]);
+    res.json({ ok: true });
+  });
+  async function runOurDates(now = new Date()) {
+    let sent = 0;
+    for (const d of await db.query('SELECT * FROM pair_dates')) {
+      const ids = d.pair_id.startsWith('f:') ? d.pair_id.slice(2).split(':') : (await db.query('SELECT id FROM users WHERE couple_id=$1', [d.pair_id])).map(r => r.id);
+      const users = ids.length ? await db.query('SELECT id, tz FROM users WHERE id = ANY($1)', [ids]) : [];
+      for (const u of users) {
+        const l = localNow(u.tz, now);
+        if (l.getHours() < 9) continue;
+        const [mo, da] = d.md.split('-').map(Number);
+        let t = new Date(l.getFullYear(), mo - 1, da);
+        if (t.getMonth() !== mo - 1) t = new Date(l.getFullYear(), 1, 28); // 29 February on other years
+        const days = Math.round((t - new Date(l.getFullYear(), l.getMonth(), l.getDate())) / 864e5);
+        const stage = days === 1 ? 'j1' : days === 0 ? 'j0' : null;
+        if (!stage) continue;
+        const [first] = await db.query(`INSERT INTO settings(key,value) VALUES($1,'1') ON CONFLICT (key) DO NOTHING RETURNING key`, [`od:${d.id}:${u.id}:${l.getFullYear()}:${stage}`]);
+        if (!first) continue;
+        const yrs = d.year ? l.getFullYear() - d.year : null;
+        notifyUsers([u.id], { kind: 'our_dates', by: 'loove' }, {
+          title: `${d.emoji || '📅'} ${d.title} ${stage === 'j1' ? 'demain' : 'aujourd\'hui'}`,
+          body: yrs > 0 ? `${yrs} an${yrs > 1 ? 's' : ''} déjà. Une petite attention ?` : 'Une petite attention pour marquer le coup ?' });
+        sent++;
+      }
+    }
+    return sent;
+  }
+  app.locals.runOurDates = runOurDates;
+
+  /* ---------- « petites attentions »: nothing sent to my partner for 5 days → a gentle nudge (11:00–20:00, once every 5 days) ---------- */
+  async function runAttention(now = new Date()) {
+    let sent = 0;
+    const couples = await db.query(`SELECT c.id FROM couples c WHERE c.created_at < now() - interval '5 days' AND (SELECT count(*) FROM users WHERE couple_id=c.id) = 2`);
+    for (const c of couples) {
+      const members = await db.query('SELECT id, name, tz FROM users WHERE couple_id=$1', [c.id]);
+      for (const u of members) {
+        const other = members.find(m => m.id !== u.id);
+        const l = localNow(u.tz, now);
+        if (l.getHours() < 11 || l.getHours() >= 20) continue;
+        const [x] = await db.query(`SELECT GREATEST(
+            (SELECT max(created_at) FROM messages WHERE conv=$2 AND from_user=$1),
+            (SELECT max(created_at) FROM missions WHERE from_user=$1 AND to_user=$3),
+            (SELECT max(at) FROM thinks WHERE from_user=$1 AND to_user=$3)) AS last`, [u.id, `couple:${c.id}`, other.id]);
+        if (x.last && new Date(x.last) > new Date(now - 5 * 864e5)) continue;
+        const [recent] = await db.query(`SELECT 1 FROM memory_pings WHERE user_id=$1 AND kind='attention' AND day > $2::date - 5`, [u.id, dayOfTz(u.tz, now)]);
+        if (recent) continue;
+        await db.query(`INSERT INTO memory_pings(user_id, day, kind) VALUES($1,$2,'attention') ON CONFLICT DO NOTHING`, [u.id, dayOfTz(u.tz, now)]);
+        notifyUsers([u.id], { kind: 'attention', by: other.id }, { title: `💌 Une petite attention pour ${other.name} ?`, body: 'Un mot doux, une mission ou une pensée : ça fait plaisir.', url: '/?chat=1' });
+        sent++;
+      }
+    }
+    return sent;
+  }
+  app.locals.runAttention = runAttention;
+
+  /* ---------- the welcome gift: a newcomer who joins someone gets a rare sticker and a first mission idea ---------- */
+  async function giveWelcome(user, byName) {
+    const [u] = await db.query('SELECT welcome, created_at FROM users WHERE id=$1', [user.id]);
+    if (!u || u.welcome || Date.now() - new Date(u.created_at) > 3 * 864e5) return null;
+    const owned = await ownedOf(user.id);
+    const left = STICKERS.filter(x => x.rare && !owned.has(`sticker-${x.id}`));
+    const st = left.length ? left[crypto.randomInt(left.length)] : null;
+    const gift = { by: byName, sticker: st ? { id: st.id, e: st.e, t: st.t } : null, mission: WHEEL_MISSIONS[crypto.randomInt(WHEEL_MISSIONS.length)], seen: false };
+    const [ok] = await db.query('UPDATE users SET welcome=$2 WHERE id=$1 AND welcome IS NULL RETURNING id', [user.id, JSON.stringify(gift)]);
+    if (!ok) return null;
+    if (st) await addOwned(user.id, [`sticker-${st.id}`]);
+    return gift;
+  }
+  app.get('/api/welcome', auth, async (req, res) => {
+    const [u] = await db.query('SELECT welcome FROM users WHERE id=$1', [req.user.id]);
+    const g = u?.welcome ? JSON.parse(u.welcome) : null;
+    res.json({ gift: g && !g.seen ? g : null });
+  });
+  app.post('/api/welcome/seen', auth, async (req, res) => {
+    const [u] = await db.query('SELECT welcome FROM users WHERE id=$1', [req.user.id]);
+    if (u?.welcome) await db.query('UPDATE users SET welcome=$2 WHERE id=$1', [req.user.id, JSON.stringify({ ...JSON.parse(u.welcome), seen: true })]);
+    res.json({ ok: true });
+  });
+
+  /* ---------- « Viens me rejoindre »: my position for 30 minutes, for someone without Loove ---------- */
+  app.post('/api/join-link', auth, async (req, res) => {
+    if (minorOf(req.user)) fail(403, 'Le partage de position par lien est réservé aux 16 ans et plus');
+    const [u] = await db.query('SELECT loc_lat, loc_at, paused_until FROM users WHERE id=$1', [req.user.id]);
+    if (pausedNow(u)) fail(409, 'Tu es en mode pause : réactive ta position d\'abord');
+    if (u.loc_lat == null || !u.loc_at || Date.now() - new Date(u.loc_at) > 30 * 60_000) fail(409, 'Active ta position pour partager où tu es');
+    const minutes = [15, 30, 60].includes(Number(req.body?.minutes)) ? Number(req.body.minutes) : 30;
+    const token = token22(), until = new Date(Date.now() + minutes * 60_000);
+    await db.query('DELETE FROM join_links WHERE until < now()');
+    await db.query('INSERT INTO join_links(token, user_id, until) VALUES($1,$2,$3)', [token, req.user.id, until]);
+    res.status(201).json({ url: `/viens/${token}`, until: until.toISOString() });
+  });
+  app.delete('/api/join-link', auth, async (req, res) => {
+    await db.query('DELETE FROM join_links WHERE user_id=$1', [req.user.id]);
+    res.json({ ok: true });
+  });
+  app.get('/api/public/join/:token', publicLimit, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const [l] = await db.query('SELECT j.until, u.name, u.loc_lat, u.loc_lng, u.loc_at, u.paused_until, u.share_loc FROM join_links j JOIN users u ON u.id=j.user_id WHERE j.token=$1', [String(req.params.token).slice(0, 64)]);
+    if (!l || new Date(l.until) < new Date()) return res.status(404).json({ status: 'expired' });
+    if (pausedNow(l) || !l.share_loc) return res.json({ status: 'paused', name: l.name });
+    res.json({ status: 'active', name: l.name, lat: l.loc_lat, lng: l.loc_lng, at: iso(l.loc_at), until: iso(l.until) });
+  });
+  app.get('/viens.js', (req, res) => { res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); res.setHeader('Cache-Control', 'public, max-age=300'); res.end(joinScript()); });
+  app.get('/viens/:token', (req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(joinPage()); });
+
+  /* ---------- moving to a new phone: a QR code valid 5 minutes, used once ---------- */
+  const transferLimit = limiter({ windowMs: 60_000, max: 10 });
+  app.post('/api/transfer', auth, transferLimit, async (req, res) => {
+    await db.query('DELETE FROM transfer_tokens WHERE user_id=$1 OR until < now()', [req.user.id]);
+    const token = crypto.randomBytes(24).toString('base64url'), until = new Date(Date.now() + 5 * 60_000);
+    await db.query('INSERT INTO transfer_tokens(token, user_id, until) VALUES($1,$2,$3)', [crypto.createHash('sha256').update(token).digest('hex'), req.user.id, until]);
+    res.status(201).json({ url: `/t/${token}`, until: until.toISOString() });
+  });
+  app.post('/api/transfer/claim', transferLimit, async (req, res) => {
+    const token = String(req.body?.token || '').slice(0, 80);
+    const h = crypto.createHash('sha256').update(token).digest('hex');
+    const [t] = await db.query('UPDATE transfer_tokens SET used_at=now() WHERE token=$1 AND used_at IS NULL AND until > now() RETURNING user_id', [h]);
+    if (!t) fail(410, 'Ce QR code a expiré ou a déjà servi : affiches-en un nouveau sur ton ancien téléphone');
+    const [u] = await db.query('SELECT id, name, token_v FROM users WHERE id=$1', [t.user_id]);
+    if (!u) fail(410, 'Compte introuvable');
+    notifyUsers([u.id], { kind: 'transfer', by: u.id }, { title: '📱 Connexion sur un nouveau téléphone', body: 'Ton compte Loove vient d\'être ouvert avec ton QR code.' });
+    res.json({ token: sign(u), name: u.name });
+  });
+
+  /* ---------- mini-games in the chat: tic-tac-toe and rock-paper-scissors ---------- */
+  const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  const RPS = { r: 's', p: 'r', s: 'p' }; // what each one beats
+  app.post('/api/messages/:id/play', auth, chatLimit, async (req, res) => {
+    for (let tries = 0; tries < 3; tries++) {
+      const [m] = await db.query('SELECT * FROM messages WHERE id=$1', [String(req.params.id)]);
+      if (!m || !m.game) fail(404, 'Partie introuvable');
+      const c = await convOf(req.user, m.conv);
+      const g = JSON.parse(m.game);
+      if (!g.players.includes(req.user.id)) fail(403, 'Tu ne joues pas à cette partie');
+      if (g.winner) fail(409, 'La partie est finie');
+      const other = g.players.find(p => p !== req.user.id);
+      if (g.t === 'ttt') {
+        if (g.turn !== req.user.id) fail(409, 'Ce n\'est pas ton tour');
+        const cell = Number(req.body?.cell);
+        if (!Number.isInteger(cell) || cell < 0 || cell > 8 || g.board[cell]) fail(400, 'Case invalide');
+        g.board[cell] = req.user.id;
+        const line = LINES.find(l => l.every(i => g.board[i] === req.user.id));
+        if (line) { g.winner = req.user.id; g.line = line; } else if (g.board.every(Boolean)) g.winner = 'draw';
+        g.turn = other;
+      } else {
+        const pick = String(req.body?.pick || '');
+        if (!RPS[pick]) fail(400, 'Choix invalide');
+        if (g.picks[req.user.id]) fail(409, 'Tu as déjà joué');
+        g.picks[req.user.id] = pick;
+        if (g.players.every(p => g.picks[p])) {
+          const [a, b] = g.players, pa = g.picks[a], pb = g.picks[b];
+          g.winner = pa === pb ? 'draw' : RPS[pa] === pb ? a : b;
+        }
+      }
+      const [r] = await db.query('UPDATE messages SET game=$2 WHERE id=$1 AND game=$3 RETURNING *', [m.id, JSON.stringify(g), m.game]);
+      if (!r) continue; // the other one played at the same moment: try again
+      const msg = mapMsg(r);
+      const ev = { kind: 'message_game', by: req.user.id, conv: c.conv, id: m.id, message: msg };
+      const name = g.t === 'ttt' ? 'Morpion' : 'Pierre-feuille-ciseaux';
+      const alert = g.winner ? { title: `🎮 ${name} : ${g.winner === 'draw' ? 'match nul !' : g.winner === req.user.id ? `${req.user.name} a gagné` : 'tu as gagné 🏆'}`, body: 'Une revanche ?' }
+        : g.t === 'ttt' ? { title: `🎮 ${req.user.name} a joué`, body: 'À toi de jouer au morpion !' } : { title: `🎮 ${req.user.name} a choisi`, body: 'À toi : pierre, feuille ou ciseaux ?' };
+      if (c.kind === 'couple') notify(c.coupleId, ev); else notifyUsers(c.ids, ev);
+      notifyUsers([other], { kind: 'game_turn', by: req.user.id, conv: c.conv }, alert);
+      return res.json(msg);
+    }
+    fail(409, 'Réessaie');
+  });
+  app.put('/api/memories/:id/vault', auth, async (req, res) => {
+    const [m] = await db.query('SELECT * FROM memories WHERE id=$1', [String(req.params.id)]);
+    if (!m) fail(404, 'Souvenir introuvable');
+    await convOf(req.user, m.scope);
+    await db.query('UPDATE memories SET vault=$2 WHERE id=$1', [m.id, req.body?.vault === true]);
+    res.json({ ok: true, vault: req.body?.vault === true });
+  });
+
   /* ---------- birthdays: one's partner and people are reminded 7 days before, the day before and on the day (from 9 am, their time) ---------- */
   // days together as a couple, and the round ones that deserve a small party
   const daysTogether = (since, local) => { const [y, m, d] = since.split('-').map(Number); return Math.floor((Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()) - Date.UTC(y, m - 1, d)) / 864e5); };
@@ -4268,6 +4676,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     runBirthdays().catch(e => logger.warn?.(`anniversaires: ${e.message}`));
     runMemories().catch(e => logger.warn?.(`souvenirs: ${e.message}`));
     runStreakAlerts().catch(e => logger.warn?.(`séries: ${e.message}`));
+    runOurDates().catch(e => logger.warn?.(`dates: ${e.message}`));
+    runAttention().catch(e => logger.warn?.(`attentions: ${e.message}`));
   }, 5 * 60_000);
   recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);

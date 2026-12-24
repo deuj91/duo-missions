@@ -199,6 +199,7 @@ function Row({ p, rel, conv, onChat, setPane, myMood, where }) {
         <b>{p.name}{p.realName && <span className="realname"> ({p.realName})</span>}</b>
         <small className={p.online ? 'on' : ''}>{seenLabel(p) || (rel === 'couple' ? 'Ton couple' : 'Ami·e')}{p.battery && <span className={`batt${p.battery.level <= 15 && !p.battery.charging ? ' low' : ''}`}> · {batteryLabel(p.battery)}</span>}</small>
         {where && <small className="pp-zone">{where}</small>}
+        {p.status && new Date(p.status.until) > new Date() && <small className="pp-status">{p.status.e} {p.status.t}</small>}
         {p.mood && <small className="pp-mood">{moodLabel(p.mood)}</small>}
       </span>
       <span className="pp-acts">

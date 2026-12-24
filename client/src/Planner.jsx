@@ -58,7 +58,7 @@ export default function Planner({ duo, myPos, onClose, onQuest, onShare, toast }
       <div className="sheet-h"><h2>✨ Idée de sortie</h2><button className="x" onClick={onClose} aria-label="Fermer">×</button></div>
       {!plan ? (<>
         <p className="f">1. Envie de…</p>
-        <div className="pl-moods" role="radiogroup" aria-label="Envie de">{MOODS.map(([k, e, l]) => <button key={k} role="radio" aria-checked={mood === k} className={mood === k ? 'on' : ''} onClick={() => setMood(k)}><span aria-hidden="true">{e}</span>{l}</button>)}</div>
+        <div className="pl-moods" role="radiogroup" aria-label="Envie de">{MOODS.filter(([k]) => !(k === 'boire' && window.__looveWho?.minor)).map(([k, e, l]) => <button key={k} role="radio" aria-checked={mood === k} className={mood === k ? 'on' : ''} onClick={() => setMood(k)}><span aria-hidden="true">{e}</span>{l}</button>)}</div>
         <p className="f">2. Jusqu'où ?</p>
         <div className="seg wide" role="radiogroup" aria-label="Jusqu'où">{REACH.map(([k, e, l]) => <button key={k} role="radio" aria-checked={reach === k} className={reach === k ? 'on' : ''} onClick={() => setReach(k)}>{e} {l}</button>)}</div>
         <p className="f">3. Budget</p>

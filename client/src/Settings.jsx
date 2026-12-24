@@ -8,6 +8,7 @@ import { BirthPick, birthOk } from './BirthPick.jsx';
 import { ACCENTS, setTheme, themeChoice } from './theme.js';
 import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
+import { StatusSetting, PauseSetting, JoinLinkSetting, TransferSetting } from './Extras.jsx';
 
 export default function Settings({ me, partner, code, busy, onRename, onAvatar, onLogout, onDeleted, onShare, styleChoice, onStyle, toast, onPay, onMe, showPlaces = true, onPlaces, blocked = [], onUnblock, accent, onAccent, extra = null, apps = null, couple = true }) {
   const [name, setName] = useState(me.name);
@@ -57,6 +58,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
             <button className="btn" type="submit" disabled={busy || !name.trim() || name.trim() === me.name}>Enregistrer</button>
           </div>
         </form>
+        <StatusSetting />
         <form onSubmit={e => { e.preventDefault(); if (birthOk(birth)) onMe?.({ birthDate: birth }, ['Anniversaire enregistré 🎂', 'Tes proches seront prévenus avant ton anniversaire']); }}>
           <label className="f" htmlFor="pbirth">Mon anniversaire</label>
           <div className="inline">
@@ -76,6 +78,8 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <span><b>Prévenir {couple ? partner.name : 'mes proches'} quand je m'installe quelque part</b><small>{!me.shareLocation ? 'Demande le partage de ta position' : me.placeAlerts ? 'Après 5 min dans un bar, un resto, un café ou une boutique' : 'Désactivé : personne n\'est prévenu'}</small></span>
           <button className={`btn sm${me.placeAlerts ? ' ghost' : ''}`} disabled={busy} data-testid="place-alerts" onClick={() => onMe?.({ placeAlerts: !me.placeAlerts })}>{me.placeAlerts ? 'Désactiver' : 'Activer'}</button>
         </div>
+        <PauseSetting couple={couple} />
+        <JoinLinkSetting me={me} />
         {extra}
       </section>
 
@@ -116,6 +120,11 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         {couple ? <p className="muted">En couple avec <b>{partner.name}</b> · code <b className="mono">{code}</b></p>
           : <button className="btn ghost" onClick={() => window.dispatchEvent(new Event('dm-pair'))}>Former mon couple</button>}
         <p className="muted">{me.email}</p>
+        <TransferSetting />
+        <div className="setting">
+          <span><b>🤖 Aide et assistant</b><small>Une question sur Loove ? L'assistant te répond tout de suite.</small></span>
+          <button className="btn sm" onClick={() => window.dispatchEvent(new Event('dm-assistant-open'))} data-testid="assistant-open">Demander</button>
+        </div>
         <div className="row tight">
           <button className="btn ghost" onClick={share}>Partager le lien de l'app</button>
           <button className="btn ghost" onClick={onLogout}>Se déconnecter</button>

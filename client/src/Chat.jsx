@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MusicPlayer } from './Music.jsx';
 import { musicOf } from '../../shared/music.js';
+import { GameCard, FunPicker, playEffect } from './Games.jsx';
 import { LiveCard, LivePicker, PinnedBar, TypingDots, useTypers, useTypingSignal, herePos, rememberLive, forgetLive, LooveDays, StreakBadge } from './ChatExtras.jsx';
 import { useSwipeClose } from './gestures.js';
 import { api, seenLabel, compressImage, loadImage, outbox, flushOutbox } from './lib.js';
@@ -171,6 +172,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const [tray, setTray] = useState(false);
   const [pinned, setPinned] = useState([]); // messages pinned at the top
   const [livePick, setLivePick] = useState(false);
+  const [fun, setFun] = useState(null); // 'game' | 'effect' while choosing
   const [burst, setBurst] = useState(null); // the big ❤️ of a double tap: { id, k }
   const lastTap = useRef({}), tapTimer = useRef(0);
   const typing = useTypingSignal(conv?.id);
@@ -202,9 +204,9 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     stick.current = true;
     setMsgs(null); setErr(''); setText('');
     setFind(null); setMark(null); setJumped(false);
-    setTtl(0); setTtlOpen(false); setPinned([]); setLivePick(false); setReplyTo(null); setStk(false); setSchedEdit(null); setSchedOpen(false); setSched([]);
+    setTtl(0); setTtlOpen(false); setPinned([]); setLivePick(false); setFun(null); setReplyTo(null); setStk(false); setSchedEdit(null); setSchedOpen(false); setSched([]);
     api('GET', `/messages/scheduled?conv=${encodeURIComponent(conv.id)}`).then(d => live && setSched(d.scheduled)).catch(() => {});
-    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); setTtl(d.ttl || 0); setPinned(d.pinned || []); flushOutbox(); } })
+    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { const fx = d.messages.filter(x => x.effect && x.from !== me.id && !x.readAt).pop(); if (fx) setTimeout(() => playEffect(fx.effect, fx.id), 350); setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); setTtl(d.ttl || 0); setPinned(d.pinned || []); flushOutbox(); } })
       .catch(e => { if (!live) return; const q = queued(conv.id); if (e.status === 0 && q.length) setMsgs(q); else if (e.status === 0) setMsgs([]); setErr(e.status === 0 ? 'Hors connexion : tes messages partiront dès que le réseau revient' : e.message); });
     markRead();
     const k = e => { if (e.key === 'Escape') onClose(); };
@@ -220,12 +222,15 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       if (m.conv && m.conv !== conv?.id) return;
       setMsgs(l => (l && !l.some(x => x.id === m.id) ? [...l.filter(x => !(x.pending && x.from === m.from && x.body === m.body)), m] : l));
       if (open && m.from !== me.id) markRead();
+      if (open && m.effect && m.from !== me.id) playEffect(m.effect, m.id);
     };
     const re = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id ? { ...x, reactions: e.detail.reactions } : x))); };
     window.addEventListener('dm-msg-react', re);
     const pv = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id && x.poll ? { ...x, poll: { ...x.poll, votes: e.detail.votes } } : x))); };
     const op = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id ? { ...x, openedAt: e.detail.at } : x))); };
     window.addEventListener('dm-msg-poll', pv); window.addEventListener('dm-msg-opened', op);
+    const gm = e => { if (e.detail?.conv === conv?.id && e.detail.message) setMsgs(l => l && l.map(x => (x.id === e.detail.id ? { ...x, game: e.detail.message.game } : x))); };
+    window.addEventListener('dm-msg-game', gm);
     const tl = e => { if (e.detail?.conv === conv?.id) setTtl(e.detail.hours || 0); };
     window.addEventListener('dm-msg-ttl', tl);
     const sent = e => {
@@ -238,7 +243,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     const read = e => (e.detail?.conv && e.detail.conv !== conv?.id ? null : setMsgs(l => l && l.map(x => (x.from === me.id && !x.readAt ? { ...x, readAt: e.detail?.at || new Date().toISOString() } : x))));
     window.addEventListener('dm-msg', add);
     window.addEventListener('dm-msg-read', read);
-    return () => { window.removeEventListener('dm-msg', add); window.removeEventListener('dm-msg-read', read); window.removeEventListener('dm-msg-react', re); window.removeEventListener('dm-outbox-sent', sent); window.removeEventListener('dm-msg-poll', pv); window.removeEventListener('dm-msg-opened', op); window.removeEventListener('dm-msg-ttl', tl); };
+    return () => { window.removeEventListener('dm-msg', add); window.removeEventListener('dm-msg-read', read); window.removeEventListener('dm-msg-react', re); window.removeEventListener('dm-msg-game', gm); window.removeEventListener('dm-outbox-sent', sent); window.removeEventListener('dm-msg-poll', pv); window.removeEventListener('dm-msg-opened', op); window.removeEventListener('dm-msg-ttl', tl); };
   }, [open, me.id, conv?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // iPhone: keep the box above the keyboard (the screen does not shrink by itself in an installed app)
@@ -407,6 +412,10 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     const d = await api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).catch(() => null);
     if (d) { setMsgs(l => [...d.messages, ...(l || []).filter(x => x.pending || x.queued)]); setMore(d.more); }
   }
+  async function playGame(m, x) {
+    try { const r = await api('POST', `/messages/${m.id}/play`, x); setMsgs(l => l && l.map(y => (y.id === m.id ? { ...y, game: r.game } : y))); navigator.vibrate?.(10); }
+    catch (e) { toast(e.message, '', 'bad'); }
+  }
   async function sendExtra(extra) {
     setStk(false); setErr('');
     const rt = replyTo; setReplyTo(null);
@@ -474,7 +483,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   if (!open || !conv) return null;
   const group = conv.kind === 'circle';
   const lastMine = [...(msgs || [])].reverse().find(m => m.from === me.id && !m.pending && !m.queued && !m.failed);
-  const status = group ? `${(conv.with || []).length + 1} membres` : seenLabel(partner);
+  const pst = !group && partner.status && new Date(partner.status.until) > new Date() ? partner.status : null; // « 🍝 Au resto », for a while
+  const status = group ? `${(conv.with || []).length + 1} membres` : pst ? `${pst.e} ${pst.t}` : seenLabel(partner);
   async function setLife(h) {
     const was = ttl;
     setTtl(h); setTtlOpen(false);
@@ -543,7 +553,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                 {sep && <p className="chat-day">{sep}</p>}
                 {who && <p className="chat-from">{who}</p>}
                 <div className={`chat-row ${mine ? 'me' : 'them'}`}>
-                  <div className={`msg${m.pending || m.queued ? ' pending' : ''}${m.failed ? ' failed' : ''}${m.media ? ` has-${m.media.kind}` : ''}${m.sticker ? ' has-sticker' : ''}${m.gif ? ' has-gif' : ''}`} data-testid={mine ? 'msg-me' : 'msg-them'} {...msgTouch(m)}
+                  <div className={`msg${m.pending || m.queued ? ' pending' : ''}${m.failed ? ' failed' : ''}${m.media ? ` has-${m.media.kind}` : ''}${m.sticker ? ' has-sticker' : ''}${m.gif ? ' has-gif' : ''}${m.game ? ' has-game' : ''}`} data-testid={mine ? 'msg-me' : 'msg-them'} {...msgTouch(m)}
                     onClick={e => { if (pressed.current) { pressed.current = false; e.preventDefault(); e.stopPropagation(); return; } if (!m.pending && !m.queued && !m.failed && !e.target.closest('button, audio, a')) tapMsg(m); }}
                     onClickCapture={e => { if (pressed.current) { pressed.current = false; e.preventDefault(); e.stopPropagation(); } }}
                     onPointerDown={() => { if (m.pending || m.queued || m.failed) return; clearTimeout(lp.current); lp.current = setTimeout(() => { pressed.current = true; setActFor(m.id); navigator.vibrate?.(15); }, 450); }}
@@ -553,6 +563,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                     {m.once ? <OnceBubble m={m} mine={mine} onOpen={openOnce} />
                       : m.sticker ? <Sticker id={m.sticker} />
                       : m.gif ? <img className="b-gif" src={m.gif.url} alt="GIF" width={m.gif.w} height={m.gif.h} loading="lazy" />
+                      : m.game ? <GameCard m={m} me={me} nameOf={nameOf} onPlay={playGame} onRematch={g => sendExtra({ game: g })} />
+                      : m.effect ? <button type="button" className="b-fx" onClick={() => playEffect(m.effect)} aria-label={`${m.body} : revoir l'effet`}><span className="b-text">{m.body}</span><small>Toucher pour revoir</small></button>
                       : m.poll ? <Poll m={m} me={me} names={id => (id === me.id ? 'Toi' : conv.names?.[id] || partner.name)} onVote={vote} />
                         : (<>
                           {m.media?.kind === 'photo' && <MediaPhoto media={m.media} onOpen={setView} />}
@@ -605,6 +617,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
           <button type="button" onClick={() => { setTray(false); setStk(true); }}><span>🎨</span>Stickers</button>
           <button type="button" onClick={() => { setTray(false); setLivePick(true); }} data-testid="tray-live"><span>📍</span>Position</button>
           <button type="button" onClick={() => { setTray(false); const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); setSchedEdit({ at: toLocal(d) }); }}><span>🕓</span>Programmer</button>
+          {!group && <button type="button" onClick={() => { setTray(false); setFun('game'); }} data-testid="tray-game"><span>🎮</span>Jeux</button>}
+          <button type="button" onClick={() => { setTray(false); setFun('effect'); }} data-testid="tray-fx"><span>✨</span>Effets</button>
         </div>
       )}
       {stk && <StickerPanel tier={me.tier} onClose={() => setStk(false)} onSticker={id => sendExtra({ sticker: id })} onGif={g => sendExtra({ gif: { url: g.url, still: g.still, w: g.w, h: g.h } })} />}
@@ -617,6 +631,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         </div>
       )}
       {livePick && <LivePicker onPick={shareLive} onClose={() => setLivePick(false)} />}
+      {fun && <FunPicker kind={fun} owned={me.owned || []} onClose={() => setFun(null)} onGame={g => { setFun(null); sendExtra({ game: g }); }} onEffect={id => { setFun(null); playEffect(id); sendExtra({ effect: id }); }} />}
       {schedEdit && (
         <div className="sched-edit" role="group" aria-label="Programmer le message">
           <div className="sched-top">

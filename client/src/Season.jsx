@@ -49,7 +49,7 @@ function SeasonSheet({ s, toast, onClose, onLook }) {
   return (
     <div ref={sw} className="sheet on season-sheet" role="dialog" aria-modal="true" aria-label={s.name} data-testid="season-sheet">
       <div className="sheet-h"><h2>{s.name}</h2><button className="x" onClick={onClose} aria-label="Fermer">×</button></div>
-      <p className="muted small">Chaque mois, une nouvelle saison. Ce que tu gagnes reste à toi pour toujours. {left(s.endsAt)}.</p>
+      <p className="muted small">Une nouvelle saison tous les 3 mois. Ce que tu gagnes reste à toi pour toujours. {left(s.endsAt)}.</p>
       <ol className="tiers">
         {s.tiers.map(t => {
           const got = s.tier >= t.n, r = t.reward;
@@ -66,7 +66,7 @@ function SeasonSheet({ s, toast, onClose, onLook }) {
       </ol>
       <p className="f">Comment gagner de l'XP</p>
       <ul className="xp-how">
-        {parts.map(([k, l, n]) => <li key={k}><span>{l}</span><b>+{n}</b><small>{s.parts[k] || 0} XP ce mois</small></li>)}
+        {parts.map(([k, l, n]) => <li key={k}><span>{l}</span><b>+{n}</b><small>{s.parts[k] || 0} XP cette saison</small></li>)}
       </ul>
       <p className="muted small">{Object.entries(KIND).map(([k, l]) => `${l} : ${s.rewards.find(r => r.id === s.look[k])?.name.replace(/^[^:]+: /, '') || 'aucun'}`).join(' · ')}</p>
     </div>

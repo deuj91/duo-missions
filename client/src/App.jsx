@@ -20,6 +20,8 @@ import { startNative, stopNative, showTripLive } from './native.js';
 import { radio } from './radio.js';
 import { victoryFx } from './victory.js';
 import { useFeedback } from './ui.jsx';
+import { EffectLayer } from './Games.jsx';
+import { WelcomeGift, TransferClaim, AssistantHost } from './Extras.jsx';
 
 const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
 
@@ -36,6 +38,8 @@ const CONN = Math.random().toString(36).slice(2, 12);
 
 export default function App() {
   const [token, setTok] = useState(getToken());
+  // /t/<code>: a QR code shown by the old phone signs this one in
+  const [claim, setClaim] = useState(() => (/^\/t\/[\w-]{20,80}$/.test(location.pathname) ? location.pathname.slice(3) : null));
   // the last state seen on this phone is shown at once; fresh data replaces it as soon as the server answers
   const [state, setState] = useState(() => { const s = getToken() ? store.json('dm_state', null) : null; return s?.me?.id ? s : null; });
   const [fresh, setFresh] = useState(false);
@@ -155,7 +159,7 @@ export default function App() {
           if (!s?.me?.id) throw new Error('Réponse incomplète du serveur, réessaie dans un instant');
           // a live position received while this request was in flight must not be replaced by an older one
           const live = liveLoc.current;
-          if (live && s.partner && live.by === s.partner.id && s.partner.sharing
+          if (live?.location && s.partner && live.by === s.partner.id && s.partner.sharing
             && (!s.partner.location || Date.parse(s.partner.location.at) < Date.parse(live.location.at))) {
             s.partner = { ...s.partner, location: live.location };
           }
@@ -197,7 +201,7 @@ export default function App() {
     if (!state) return;
     const seen = new Map();
     for (const p of [state.partner, ...(state.circle?.friends || []), ...Object.values(state.circle?.people || {})]) if (p && p.id !== state.me.id && !seen.has(p.id)) seen.set(p.id, { id: p.id, name: p.name, avatarId: p.avatarId || null });
-    window.__looveWho = { couple: !!state.partner, people: [...seen.values()], owned: state.me.owned || [] };
+    window.__looveWho = { couple: !!state.partner, people: [...seen.values()], owned: state.me.owned || [], minor: !!state.me.minor };
   }, [state]);
   useEffect(() => { const r = () => reload(); window.addEventListener('dm-reload', r); return () => window.removeEventListener('dm-reload', r); }, [reload]);
   // opening the app marks the moment for the collection (a night, a holiday, 11:11…): at start and when coming back, every 10 min at most
@@ -220,6 +224,12 @@ export default function App() {
       es.addEventListener('sync', e => {
         let ev = {};
         try { ev = JSON.parse(e.data); } catch { /* ignore */ }
+        if (ev.kind === 'location' && !ev.location) { // pause mode: the position is hidden at once
+          liveLoc.current = null;
+          setState(st => (st?.partner && ev.by === st.partner.id ? { ...st, partner: { ...st.partner, location: null } } : st));
+          reload();
+          return;
+        }
         if (ev.kind === 'location') { // live position: patched in place, no full reload
           liveLoc.current = { by: ev.by, location: ev.location };
           setState(st => (st?.partner && ev.by === st.partner.id && ev.location ? { ...st, partner: { ...st.partner, sharing: true, location: ev.location } } : st));
@@ -278,6 +288,9 @@ export default function App() {
           window.dispatchEvent(new Event('dm-moment'));
           if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
         }
+        if (ev.kind === 'message_game') { window.dispatchEvent(new CustomEvent('dm-msg-game', { detail: ev })); return; }
+        if (ev.kind === 'game_turn' || ev.kind === 'attention') return; // the notification is enough
+        if (ev.kind === 'transfer') { toast('📱 Ton compte est ouvert sur un nouveau téléphone', 'Si ce n\'est pas toi, change ton mot de passe'); return; }
         if (ev.kind === 'message_poll') { window.dispatchEvent(new CustomEvent('dm-msg-poll', { detail: ev })); return; }
         if (ev.kind === 'typing') { window.dispatchEvent(new CustomEvent('dm-typing', { detail: ev })); return; }
         if (ev.kind === 'playlist') { window.dispatchEvent(new CustomEvent('dm-playlist', { detail: ev })); return; }
@@ -519,7 +532,8 @@ export default function App() {
   }, [state, toast, banner]);
 
   let screen;
-  if (!token) screen = <Auth onToken={t => { store.set('dm_state', null); setToken(t); setTok(t); }} />;
+  if (claim) screen = <TransferClaim token={claim} onDone={t => { if (t) location.replace('/'); else setClaim(null); }} />;
+  else if (!token) screen = <Auth onToken={t => { store.set('dm_state', null); setToken(t); setTok(t); }} />;
   else if (!state) {
     screen = (
       <main className="gate"><div className="card center">
@@ -549,6 +563,9 @@ export default function App() {
       {state && <StoryHost me={state.me} toast={toast} />}
       {state && <CallLayer who={id => (state.partner?.id === id ? state.partner : (state.circle?.friends || []).find(f => f.id === id) || Object.values(state.circle?.people || {}).find(p => p.id === id))} />}
       {state && <LockScreen onForgot={logout} />}
+      {state && <EffectLayer />}
+      {state && <AssistantHost />}
+      {state && <WelcomeGift me={state.me} k={(state.partner ? 1 : 0) + (state.circle?.friends?.length || 0)} />}
       {thinkEv && <ThinkReceived key={thinkEv.at} ev={thinkEv} onClose={() => setThinkEv(null)} onBack={() => { const e = thinkEv; setThinkEv(null); sendThink({ id: e.by }).then(() => toast(`💓 Renvoyé à ${e.name}`), err => toast(err.message, '', 'bad')); }} />}
       {state && offline ? (
         <div className="waking offline" role="status">
