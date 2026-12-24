@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, compressImage, getToken } from './lib.js';
+import { createPortal } from 'react-dom';
+import { api, compressImage, getToken, reverseGeocode } from './lib.js';
+import { photoGps } from './exifGps.js';
 import { Avatar } from './ui.jsx';
 import { useSwipeRef } from './gestures.js';
 
@@ -39,36 +41,19 @@ const gToast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-t
 export default function StoriesBar({ me, toast = gToast }) {
   const [list, reload] = useStories();
   const [open, setOpen] = useState(null); // index in list
-  const [draft, setDraft] = useState(null); // { kind, url, data, secs }
-  const pick = useRef(null);
+  const maker = useStoryMaker(toast, reload);
   const mine = list?.find(g => g.user.id === me.id);
   const others = (list || []).filter(g => g.user.id !== me.id);
-
-  async function onFile(e) {
-    const f = e.target.files?.[0]; e.target.value = '';
-    if (!f) return;
-    try {
-      if (/^video\//.test(f.type)) {
-        const url = URL.createObjectURL(f), secs = await videoSecs(url);
-        if (secs > 30.5) { URL.revokeObjectURL(url); toast('Vidéo trop longue', 'Une story vidéo dure 30 secondes au plus', 'bad'); return; }
-        if (f.size > 9_400_000) { URL.revokeObjectURL(url); toast('Vidéo trop lourde', 'Filme un peu moins longtemps (30 s max)', 'bad'); return; }
-        setDraft({ kind: 'video', url, file: f, secs: Math.round(secs * 10) / 10 || 10 });
-      } else {
-        const data = await compressImage(f, 1440, 1_500_000);
-        setDraft({ kind: 'photo', url: data, data });
-      }
-    } catch (err) { toast(err.message, '', 'bad'); }
-  }
 
   return (
     <>
       <div className="stories-bar" role="list" aria-label="Stories" data-testid="stories-bar">
         <div role="listitem" className="sty-item">
           <span className="sty-wrap">
-            <button className={`sty-ring me${mine ? ' has' : ''}`} onClick={() => (mine ? setOpen(list.indexOf(mine)) : pick.current?.click())} aria-label={mine ? 'Voir ma story' : 'Ajouter une story'} data-testid="story-mine">
+            <button className={`sty-ring me${mine ? ' has' : ''}`} onClick={() => (mine ? setOpen(list.indexOf(mine)) : maker.open())} aria-label={mine ? 'Voir ma story' : 'Ajouter une story'} data-testid="story-mine">
               <Avatar user={me} size={56} />
             </button>
-            {mine && <button className="sty-plus" onClick={() => pick.current?.click()} aria-label="Ajouter une story">+</button>}
+            {mine && <button className="sty-plus" onClick={maker.open} aria-label="Ajouter une story">+</button>}
             {!mine && <span className="sty-plus" aria-hidden="true">+</span>}
           </span>
           <small>{mine ? 'Ta story' : 'Ajouter'}</small>
@@ -81,23 +66,76 @@ export default function StoriesBar({ me, toast = gToast }) {
             <small>{g.user.name}</small>
           </div>
         ))}
-        <input ref={pick} type="file" accept="image/*,video/*" hidden onChange={onFile} aria-label="Choisir une photo ou une vidéo pour ta story" data-testid="story-file" />
+        {maker.input}
       </div>
-      {draft && <StoryCompose draft={draft} toast={toast} onClose={() => { if (draft.kind === 'video') URL.revokeObjectURL(draft.url); setDraft(null); }} onSent={() => { setDraft(null); reload(); }} />}
-      {open != null && list?.[open] && <StoryViewer list={list} start={open} me={me} toast={toast} onClose={() => { setOpen(null); reload(); }} onDeleted={reload} />}
+      {maker.sheet}
+      {open != null && list?.[open] && createPortal(<StoryViewer list={list} start={open} me={me} toast={toast} onClose={() => { setOpen(null); reload(); }} onDeleted={reload} />, document.body)}
     </>
   );
 }
 
+/** Picking a photo or a video and the « new story » screen, usable anywhere (the stories row, the home screen). */
+export function useStoryMaker(toast, onSent) {
+  const pick = useRef(null);
+  const [draft, setDraft] = useState(null); // { kind, url, data | file, secs, gps }
+  async function onFile(e) {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      if (/^video\//.test(f.type)) {
+        const url = URL.createObjectURL(f), secs = await videoSecs(url);
+        if (secs > 30.5) { URL.revokeObjectURL(url); toast('Vidéo trop longue', 'Une story vidéo dure 30 secondes au plus', 'bad'); return; }
+        if (f.size > 9_400_000) { URL.revokeObjectURL(url); toast('Vidéo trop lourde', 'Filme un peu moins longtemps (30 s max)', 'bad'); return; }
+        setDraft({ kind: 'video', url, file: f, secs: Math.round(secs * 10) / 10 || 10, gps: null });
+      } else {
+        const gps = await photoGps(f); // read before the photo is redrawn (that drops its tags)
+        const data = await compressImage(f, 1440, 1_500_000);
+        setDraft({ kind: 'photo', url: data, data, gps });
+      }
+    } catch (err) { toast(err.message, '', 'bad'); }
+  }
+  const close = () => { if (draft?.kind === 'video') URL.revokeObjectURL(draft.url); setDraft(null); };
+  return {
+    open: () => pick.current?.click(),
+    input: <input ref={pick} type="file" accept="image/*,video/*" hidden onChange={onFile} aria-label="Choisir une photo ou une vidéo pour ta story" data-testid="story-file" />,
+    // on top of everything, wherever it was opened from (the map has its own layers)
+    sheet: draft && createPortal(<StoryCompose draft={draft} toast={toast} onClose={close} onSent={() => { setDraft(null); onSent?.(); window.dispatchEvent(new Event('dm-story')); }} />, document.body),
+  };
+}
+
+// where I am now: the map's last fix if fresh, else ask the phone once (no answer → no place)
+const herePos = () => {
+  const h = window.__looveHere;
+  if (h && Date.now() - h.at < 5 * 60e3) return Promise.resolve({ lat: h.lat, lng: h.lng });
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise(ok => navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => ok(null), { maximumAge: 300000, timeout: 8000 }));
+};
+
 function StoryCompose({ draft, onClose, onSent, toast }) {
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState(false);
+  const [place, setPlace] = useState(null); // { lat, lng, name, from: 'photo' | 'here' }
+  const [withPlace, setWithPlace] = useState(true);
+  const [locating, setLocating] = useState(true);
   const sw = useSwipeRef(onClose);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const p = draft.gps ? { ...draft.gps, from: 'photo' } : await herePos().then(x => x && { ...x, from: 'here' });
+      if (!live) return;
+      if (!p) { setLocating(false); return; }
+      setPlace({ ...p, name: '' });
+      const name = await reverseGeocode(p);
+      if (live) { setPlace(x => x && { ...x, name: name || 'Lieu de la photo' }); setLocating(false); }
+    })();
+    return () => { live = false; };
+  }, [draft]);
   async function send() {
     setBusy(true);
     try {
       const data = draft.kind === 'video' ? await readData(draft.file) : draft.data;
-      await api('POST', '/stories', { kind: draft.kind, data, caption: caption.trim(), secs: draft.secs });
+      const pl = withPlace && place ? { lat: place.lat, lng: place.lng, name: place.name || '' } : undefined;
+      await api('POST', '/stories', { kind: draft.kind, data, caption: caption.trim(), secs: draft.secs, ...(pl ? { place: pl } : {}) });
       toast('📸 Story publiée', 'Tes proches la voient pendant 24 heures');
       onSent();
     } catch (e) { toast(e.message, '', 'bad'); setBusy(false); }
@@ -107,6 +145,14 @@ function StoryCompose({ draft, onClose, onSent, toast }) {
       {draft.kind === 'video' ? <video src={draft.url} autoPlay loop muted playsInline className="sty-media" /> : <img src={draft.url} alt="" className="sty-media" />}
       <button className="sty-x" onClick={onClose} aria-label="Annuler la story">✕</button>
       <div className="sty-compose-bar">
+        {(place || locating) && (
+          <button type="button" className={`sty-place-chip${withPlace && place ? ' on' : ''}`} onClick={() => setWithPlace(v => !v)} disabled={!place} aria-pressed={withPlace && !!place} data-testid="story-place-toggle"
+            aria-label={place ? (withPlace ? `Lieu affiché : ${place.name || 'position'}. Toucher pour le retirer` : 'Lieu retiré. Toucher pour l\'afficher') : 'Recherche du lieu'}>
+            <span aria-hidden="true">📍</span>
+            <span className="t">{!place ? 'Recherche du lieu…' : withPlace ? (place.name || 'Position trouvée') : 'Sans lieu'}</span>
+            {place && <span className="x" aria-hidden="true">{withPlace ? '✕' : '+'}</span>}
+          </button>
+        )}
         <input className="sty-caption-in" maxLength={200} value={caption} onChange={e => setCaption(e.target.value)} placeholder="Ajoute une légende…" aria-label="Légende" />
         <button className="btn" onClick={send} disabled={busy} data-testid="story-send">{busy ? 'Envoi…' : 'Publier ↗'}</button>
       </div>
@@ -199,7 +245,13 @@ function StoryViewer({ list, start, me, onClose, toast, onDeleted }) {
       {/* tap left = back, right = next, hold = pause */}
       <button className="sty-tap l" aria-label="Story précédente" onClick={prev} onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onPointerLeave={() => setPaused(false)} />
       <button className="sty-tap r" aria-label="Story suivante" onClick={next} onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onPointerLeave={() => setPaused(false)} />
-      {s.caption && <p className="sty-caption">{s.caption}</p>}
+      {s.caption && <p className={`sty-caption${s.place ? ' with-place' : ''}`}>{s.caption}</p>}
+      {s.place && (
+        <button className="sty-place" data-testid="story-place" onClick={() => { const p = s.place; onClose(); window.dispatchEvent(new CustomEvent('dm-open', { detail: { kind: 'story_place', place: { ...p, name: p.name || `Story de ${g.user.name}` } } })); }}
+          aria-label={`Voir sur la carte : ${s.place.name || 'lieu de la story'}`}>
+          <span aria-hidden="true">📍</span><span className="t">{s.place.name || 'Voir le lieu'}</span><span className="go" aria-hidden="true">›</span>
+        </button>
+      )}
       {burst > 0 && <span key={burst} className="sty-burst" aria-hidden="true">❤️</span>}
       {mine ? (
         <button className="sty-views" onClick={showViews} data-testid="story-views">👁 {s.views || 0} vue{(s.views || 0) > 1 ? 's' : ''}{s.likes ? ` · ❤️ ${s.likes}` : ''}</button>

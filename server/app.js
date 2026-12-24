@@ -1878,6 +1878,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const mine = s.user_id === me;
     const v = views.filter(x => x.story_id === s.id);
     return { id: s.id, kind: s.kind, caption: s.caption, secs: s.secs || null, at: iso(s.created_at), expiresAt: iso(s.expires_at), media: s.media_id,
+      ...(s.place_lat != null ? { place: { name: s.place_name || '', lat: s.place_lat, lng: s.place_lng } } : {}),
       seen: mine || v.some(x => x.user_id === me), liked: v.some(x => x.user_id === me && x.liked),
       ...(mine ? { views: v.length, likes: v.filter(x => x.liked).length } : {}) };
   };
@@ -1895,10 +1896,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (kind === 'video' && Number(b.secs) > perk.storySecs + 1) fail(400, `Vidéo trop longue (${perk.storySecs} s max)`);
     const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM stories WHERE user_id=$1 AND expires_at > now()`, [req.user.id]);
     if (n >= 30) fail(409, 'Déjà 30 stories en ligne');
+    let pl = null; // where it was taken, if the author kept it
+    if (b.place != null) {
+      const lat = Number(b.place.lat), lng = Number(b.place.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Lieu invalide');
+      pl = { name: optText(b.place.name, 'Nom du lieu', 120) || '', lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 };
+    }
     const mid = crypto.randomUUID();
     await db.query('INSERT INTO story_media(id,owner,mime,data) VALUES($1,$2,$3,$4)', [mid, req.user.id, mime, buf]);
-    const [s] = await db.query('INSERT INTO stories(id,user_id,media_id,kind,caption,secs,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
-      [crypto.randomUUID(), req.user.id, mid, kind, optText(b.caption, 'Légende', 200) || '', secs, new Date(Date.now() + perk.storyHours * 3600e3).toISOString()]);
+    const [s] = await db.query('INSERT INTO stories(id,user_id,media_id,kind,caption,secs,expires_at,place_name,place_lat,place_lng) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
+      [crypto.randomUUID(), req.user.id, mid, kind, optText(b.caption, 'Légende', 200) || '', secs, new Date(Date.now() + perk.storyHours * 3600e3).toISOString(), pl?.name ?? null, pl?.lat ?? null, pl?.lng ?? null]);
     notifyUsers(await storyPeople(req.user), { kind: 'story', by: req.user.id, id: s.id });
     res.status(201).json(mapStory(s, req.user.id));
   });

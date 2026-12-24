@@ -32,7 +32,7 @@ export function useFeedback() {
   const passT = useRef(0);
   const toast = useCallback((title, sub, tone, onTap) => {
     const id = Math.random().toString(36).slice(2);
-    setToasts(t => [...t.slice(-1), { id, title, sub, tone, onTap }]);
+    setToasts(t => [...t.filter(x => x.title !== title).slice(-1), { id, title, sub, tone, onTap }]); // the same message twice shows once
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), onTap ? 6000 : 3600); // actionable ones stay longer
   }, []);
   const banner = useCallback((title, sub) => {

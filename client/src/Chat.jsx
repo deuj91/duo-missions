@@ -53,6 +53,28 @@ function Sticker({ id }) {
   return <span className={`sticker a-${st.a}`} data-testid="sticker"><i aria-hidden="true">{st.e}</i><b>{st.t}</b></span>;
 }
 // the quote on top of an answer: tap it to go to the message it answers
+/** Slides a scroll box so the message sits in the middle: quick ease-in-out, a long way starts closer to stay fast. */
+export function glideTo(el, id) {
+  const t = document.getElementById(`m-${id}`);
+  if (!el || !t) return;
+  const lr = el.getBoundingClientRect(), r = t.getBoundingClientRect();
+  const to = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, el.scrollTop + (r.top - lr.top) - (el.clientHeight - r.height) / 2));
+  if (el._glide) cancelAnimationFrame(el._glide);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.scrollTop = to; return; }
+  const far = el.clientHeight * 3;
+  if (Math.abs(to - el.scrollTop) > far) el.scrollTop = to + Math.sign(el.scrollTop - to) * far;
+  const from = el.scrollTop, d = to - from;
+  if (Math.abs(d) < 2) return;
+  const dur = Math.min(620, 260 + Math.abs(d) * 0.16), t0 = performance.now();
+  el.dataset.gliding = '1';
+  const step = now => {
+    const p = Math.min(1, (now - t0) / dur), e = p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2;
+    el.scrollTop = from + d * e;
+    if (p < 1) el._glide = requestAnimationFrame(step); else { el._glide = null; delete el.dataset.gliding; }
+  };
+  el._glide = requestAnimationFrame(step);
+}
+
 function Quote({ r, name, onGo }) {
   return (
     <button type="button" className={`b-quote${/^(📸|🎬) Story/.test(r.snip || '') ? ' from-story' : ''}`} onClick={e => { e.stopPropagation(); if (!/^(📸|🎬) Story/.test(r.snip || '')) onGo?.(r); }} data-testid="quote">
@@ -94,6 +116,16 @@ function StickerPanel({ onSticker, onGif, onClose, tier = 'bronze' }) {
     </div>
   );
 }
+// quick choices for a programmed message: in an hour, tonight 20:00 (or tomorrow if past), tomorrow 9:00
+const schedPresets = () => {
+  const now = new Date(), h1 = new Date(now.getTime() + 3600e3); h1.setSeconds(0, 0);
+  const night = new Date(now); night.setHours(20, 0, 0, 0);
+  const morn = new Date(now); morn.setDate(morn.getDate() + 1); morn.setHours(9, 0, 0, 0);
+  const l = [{ label: 'Dans 1 h', at: toLocal(h1) }];
+  if (night - now > 30 * 60e3) l.push({ label: 'Ce soir 20 h', at: toLocal(night) });
+  l.push({ label: 'Demain 9 h', at: toLocal(morn) });
+  return l;
+};
 const toLocal = d => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); };
 const hhmm = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 function dayLabel(iso, now = new Date()) {
@@ -328,7 +360,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     try {
       const s = await api('POST', '/messages/scheduled', { conv: conv.id, body: b, at: new Date(at).toISOString() });
       setSched(l => [...l, s].sort((x, y) => Date.parse(x.at) - Date.parse(y.at)));
-      setText(''); setSchedEdit(null); toast('🕓 Message programmé', `Il partira ${dayLabel(s.at).toLowerCase()} à ${hhmm(s.at)}`);
+      setText(''); setSchedEdit(null); // the « messages programmés » strip right above the box says it
     } catch (e) { setErr(e.message); }
   }
   async function unschedule(id) {
@@ -352,13 +384,16 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     },
   });
   const nameOf = id => (id === me.id ? 'Toi' : conv.names?.[id] || partner.name);
+  // go to a message by sliding the conversation up to it (fast), never by teleporting
   async function jumpTo(m) {
     setFind(null);
+    const el = list.current;
+    const flash = () => { setMark(m.id); setTimeout(() => setMark(x => (x === m.id ? null : x)), 2600); };
+    if (el && document.getElementById(`m-${m.id}`)) { stick.current = false; glideTo(el, m.id); flash(); return; }
     const d = await api('GET', `/messages/around?conv=${encodeURIComponent(conv.id)}&id=${encodeURIComponent(m.id)}`).catch(e => { setErr(e.message); return null; });
     if (!d) return;
-    stick.current = false; setJumped(true); setMark(m.id); setMsgs(d.messages); setMore(d.more);
-    requestAnimationFrame(() => document.getElementById(`m-${m.id}`)?.scrollIntoView({ block: 'center' }));
-    setTimeout(() => setMark(x => (x === m.id ? null : x)), 2600);
+    stick.current = false; setJumped(true); setMsgs(d.messages); setMore(d.more); flash();
+    requestAnimationFrame(() => { const l = list.current; if (!l) return; l.scrollTop = l.scrollHeight; glideTo(l, m.id); });
   }
   async function search(q) {
     setFind({ q, res: null, busy: q.trim().length >= 2 });
@@ -498,7 +533,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       {stk && <StickerPanel tier={me.tier} onClose={() => setStk(false)} onSticker={id => sendExtra({ sticker: id })} onGif={g => sendExtra({ gif: { url: g.url, still: g.still, w: g.w, h: g.h } })} />}
       {sched.length > 0 && (
         <div className="sched-strip">
-          <button type="button" onClick={() => setSchedOpen(v => !v)} aria-expanded={schedOpen} data-testid="sched-strip">🕓 {sched.length} message{sched.length > 1 ? 's' : ''} programmé{sched.length > 1 ? 's' : ''}</button>
+          <button type="button" onClick={() => setSchedOpen(v => !v)} aria-expanded={schedOpen} data-testid="sched-strip">🕓 {sched.length > 1 ? `${sched.length} messages programmés` : '1 message programmé'}</button>
           {schedOpen && <ul>{sched.map(s => (
             <li key={s.id}><span><b>{dayLabel(s.at)} · {hhmm(s.at)}</b>{s.body}</span><button type="button" className="more" onClick={() => unschedule(s.id)} aria-label={`Annuler le message programmé : ${s.body}`}>Annuler</button></li>
           ))}</ul>}
@@ -506,10 +541,20 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       )}
       {schedEdit && (
         <div className="sched-edit" role="group" aria-label="Programmer le message">
-          <label htmlFor="sched-at">🕓 Envoyer le</label>
-          <input id="sched-at" className="in sm" type="datetime-local" value={schedEdit.at} min={toLocal(new Date(Date.now() + 60_000))} onChange={e => setSchedEdit({ at: e.target.value })} />
-          <button type="button" className="btn sm" onClick={schedule} disabled={!text.trim() || !schedEdit.at} data-testid="sched-go">Programmer</button>
-          <button type="button" className="chat-replyx" onClick={() => setSchedEdit(null)} aria-label="Ne pas programmer">✕</button>
+          <div className="sched-top">
+            <b>🕓 Programmer l'envoi</b>
+            <button type="button" className="chat-replyx" onClick={() => setSchedEdit(null)} aria-label="Ne pas programmer">✕</button>
+          </div>
+          <div className="sched-quick">{schedPresets().map(o => (
+            <button type="button" key={o.label} className={schedEdit.at === o.at ? 'on' : ''} aria-pressed={schedEdit.at === o.at} onClick={() => setSchedEdit({ at: o.at })}>{o.label}</button>
+          ))}</div>
+          <label className="sched-when">
+            <span>Date et heure</span>
+            <input id="sched-at" type="datetime-local" value={schedEdit.at} min={toLocal(new Date(Date.now() + 60_000))} onChange={e => setSchedEdit({ at: e.target.value })} />
+          </label>
+          <button type="button" className="btn sched-go" onClick={schedule} disabled={!text.trim() || !schedEdit.at} data-testid="sched-go">
+            {!text.trim() ? 'Écris d\'abord ton message' : <><span>Programmer</span>{schedEdit.at && <small>{dayLabel(new Date(schedEdit.at).toISOString())} · {hhmm(new Date(schedEdit.at).toISOString())}</small>}</>}
+          </button>
         </div>
       )}
       {replyTo && (
@@ -519,7 +564,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         </div>
       )}
       <form className="chat-in" onSubmit={e => { e.preventDefault(); send(); }}>
-        <button type="button" className={`chat-plus${tray ? ' on' : ''}${once ? ' once' : ''}`} aria-expanded={tray} onClick={() => setTray(v => !v)} aria-label="Plus d'options">{once ? '👀' : '+'}</button>
+        <button type="button" className={`chat-plus${tray ? ' on' : ''}${once ? ' once' : ''}`} aria-expanded={tray} onClick={() => setTray(v => !v)} aria-label="Plus d'options">{once ? '👀' : <span className="plus-i" aria-hidden="true">+</span>}</button>
         <textarea ref={input} className="in" rows={1} maxLength={1000} value={text} placeholder={once ? 'Vue unique : disparaît après lecture' : `Message à ${conv.title}`} aria-label={`Message à ${conv.title}`}
           onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 110)}px`; }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); send(); } }} />

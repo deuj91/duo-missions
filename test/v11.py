@@ -86,8 +86,17 @@ async def main():
 
             print("• Stories : Deuj publie une photo avec légende, Lyna la voit, l'aime et y répond")
             jpg = os.path.join(ROOT, "test", "fixtures", "lucas.jpg")
-            await pa.get_by_test_id("story-file").first.set_input_files(jpg)
+            # straight from the home screen: the « + Story » button on the map opens the gallery
+            await pa.locator(".tabs [role=tab]", has_text="Carte").click()
+            async with pa.expect_file_chooser() as fc:
+                await pa.get_by_test_id("home-story").click()
+            await (await fc.value).set_files(jpg)
             await expect(pa.get_by_test_id("story-compose")).to_be_visible()
+            # where it was taken: found by itself (the phone's position), can be removed and put back
+            chip = pa.get_by_test_id("story-place-toggle")
+            await expect(chip).to_have_attribute("aria-pressed", "true", timeout=10000)
+            await chip.click(); await expect(chip).to_have_attribute("aria-pressed", "false"); await expect(chip).to_contain_text("Sans lieu")
+            await chip.click(); await expect(chip).to_have_attribute("aria-pressed", "true")
             await pa.get_by_label("Légende").fill("Coucher de soleil 🌅")
             await pa.get_by_test_id("story-send").click()
             await expect(pa.get_by_test_id("story-compose")).to_have_count(0, timeout=10000)
@@ -102,10 +111,15 @@ async def main():
             await expect(pb.get_by_test_id("story-like")).to_have_attribute("aria-pressed", "true")
             await pb.get_by_test_id("story-reply").fill("Magnifique 😍")
             await pb.get_by_role("button", name="Envoyer la réponse").click()
-            await pb.keyboard.press("Escape")
-            await pb.get_by_role("button", name="Fermer la story").click()
+            # the place of the story: touching it opens the map there, with the address card
+            await expect(pb.get_by_test_id("story-place")).to_be_visible()
+            await pb.get_by_test_id("story-place").click()
             await expect(viewer).to_have_count(0)
+            await expect(pb.locator(".tabs [role=tab][aria-selected=true]")).to_contain_text("Carte")
+            await expect(pb.locator(".placecard")).to_be_visible(timeout=10000)
+            await pb.locator(".placecard").get_by_role("button", name=re.compile("Fermer")).first.click()
             # the author sees who viewed and liked
+            await pa.locator(".tabs [role=tab]", has_text="Nous").click()
             await pa.get_by_test_id("story-mine").first.click()
             await expect(pa.get_by_test_id("story-views")).to_contain_text("1 vue", timeout=10000)
             await expect(pa.get_by_test_id("story-views")).to_contain_text("❤️ 1")

@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useStoryMaker } from './Stories.jsx';
 import { later } from './lazy.jsx';
 import MomentCard from './Moment.jsx';
 import { pairKey } from './wishKey.js';
@@ -71,6 +72,7 @@ function useGeo() {
         const moving = Number.isFinite(p.coords.heading) && (p.coords.speed || 0) > 0.6;
         const heading = moving ? p.coords.heading : null;
         if (prev.pos && distanceKm(prev.pos, pos) < 0.005 && Math.abs((prev.acc || 0) - p.coords.accuracy) < 5 && (heading == null) === (prev.heading == null)) return prev;
+        window.__looveHere = { ...pos, at: Date.now() }; // for a story's place, without asking the phone again
         return { pos, acc: p.coords.accuracy, heading, err: '', denied: false };
       }),
       e => setG(x => ({ ...x, denied: e.code === 1, err: e.code === 1 ? 'Localisation refusée : autorise-la dans les réglages pour voir ta position et les distances.' : 'Position introuvable pour le moment.' })),
@@ -97,6 +99,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const couplePartner = state.partner || null;
   const partner = couplePartner || NOBODY;
   const { toast, banner } = fb;
+  const story = useStoryMaker(toast); // « + Story » right on the map
   // everyone I can play with: my couple and my friends (names and colours of missions)
   const peopleById = useMemo(() => {
     const m = {};
@@ -506,6 +509,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
       setSheet(null); setPicking(false); setSelected(null); setFollow(false); setTab('map');
       setPlace({ id: `${place.lng.toFixed(6)},${place.lat.toFixed(6)}`, type, name: place.name, lat: place.lat, lng: place.lng });
       setFocus({ lat: place.lat, lng: place.lng, zoom: 17, k: Date.now() });
+    } else if (kind === 'story_place' && place && Number.isFinite(place.lat)) { // tapped in a story: where it was taken
+      setSheet(null); setPicking(false); setSelected(null); setFollow(false); setTab('map');
+      setPlace({ id: `story:${place.lng.toFixed(5)},${place.lat.toFixed(5)}`, type: 'other', name: place.name, lat: place.lat, lng: place.lng, story: true });
+      setFocus({ lat: place.lat, lng: place.lng, zoom: 17, k: Date.now() });
     } else if (m) openMission(m);
     else if (String(kind || '').startsWith('reward')) { setSheet(null); setTab('duo'); }
   };
@@ -591,7 +598,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
             partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={mapStyle}
             follow={(follow && !sel && !picking) || (!!navTo && follow)} navRoute={navTo ? navRoute : null}
-            picking={picking || svPick || !!pointPick || notePick || wishPick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
+            picking={picking || svPick || !!pointPick || notePick || wishPick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : place?.story ? { lat: place.lat, lng: place.lng } : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
             onSelect={select}
             onUserMove={() => setFollow(false)}
@@ -733,6 +740,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
           )}
           {geo.err && !geo.denied && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
           <div className="mapctl">
+            {!sel && !place && !picking && <button className="ctl story-btn" onClick={story.open} aria-label="Publier une story" data-testid="home-story">
+              <span className="sb-ring" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" /><circle cx="12" cy="12.4" r="3.4" /></svg></span>
+              <b aria-hidden="true">+</b>
+            </button>}
+            {story.input}
             <button className={`ctl layers${layers ? ' on' : ''}`} aria-expanded={layers} aria-controls="layers-pop" aria-label="Calques de la carte"
               onClick={() => setLayers(v => !v)}>
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></svg>
@@ -796,6 +808,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {!duo
             ? <button className="fab add" aria-label="Inviter un proche" onClick={() => { toast('Invite un proche', 'Vous pourrez vous envoyer des missions'); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); }}>+</button>
             : <button className="fab add" aria-label="Nouvelle mission" onClick={startCreate}>+</button>}
+          {story.sheet}
         </section>
 
         {tab === 'duo' && !isCouple && duo && (

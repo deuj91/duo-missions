@@ -1,5 +1,21 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "Publier une story": "Post a story",
+  "Recherche du lieu…": "Finding the place…",
+  "Recherche du lieu": "Finding the place",
+  "Position trouvée": "Location found",
+  "Sans lieu": "No place",
+  "Lieu de la photo": "Photo location",
+  "Voir le lieu": "See the place",
+  "Lieu retiré. Toucher pour l'afficher": "Place removed. Tap to show it",
+  '🕓 1 message programmé': '🕓 1 scheduled message',
+  '1 message programmé': '1 scheduled message',
+  "Écris d'abord ton message": "Write your message first",
+  "🕓 Programmer l'envoi": "🕓 Schedule sending",
+  "Dans 1 h": "In 1 h",
+  "Ce soir 20 h": "Tonight 8 pm",
+  "Demain 9 h": "Tomorrow 9 am",
+  "Date et heure": "Date and time",
   'Vue unique activée': 'View once on',
   'Ou bien, pour le prochain message ou la prochaine photo :': 'Or, for the next message or photo:',
   'Durée': 'Duration',
@@ -1087,6 +1103,11 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["Lieu affiché : {}. Toucher pour le retirer", "Place shown: {}. Tap to remove it"],
+  ["Voir sur la carte : {}", "See on the map: {}"],
+
+  ['🕓 {} messages programmés', '🕓 {} scheduled messages'],
+  ['{} messages programmés', '{} scheduled messages'],
 [
 "(en ce moment : {})",
 "(right now: {})"

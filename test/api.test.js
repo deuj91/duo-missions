@@ -2164,7 +2164,11 @@ test('stories : publier, voir, aimer, répondre, qui a vu, 24 h', async () => {
     const ib = (await c2('GET', '/api/state', null, b)).body.me.id;
     await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
     assert.equal((await c2('POST', '/api/stories', { kind: 'photo', data: 'data:image/jpeg;base64,AAAA' }, a)).status, 400);
-    const ph = (await c2('POST', '/api/stories', { kind: 'photo', data: jpg, caption: 'Coucher de soleil 🌅' }, a)).body;
+    const ph = (await c2('POST', '/api/stories', { kind: 'photo', data: jpg, caption: 'Coucher de soleil 🌅', place: { lat: 35.1725, lng: 33.3617, name: 'Plage de Larnaca' } }, a)).body;
+    assert.deepEqual(ph.place, { name: 'Plage de Larnaca', lat: 35.1725, lng: 33.3617 });
+    assert.equal((await c2('POST', '/api/stories', { kind: 'photo', data: jpg, place: { lat: 'x', lng: 2 } }, a)).status, 400);
+    const seenPlace = (await c2('GET', '/api/stories', null, b)).body.stories.find(g => g.stories.some(x => x.id === ph.id)).stories.find(x => x.id === ph.id);
+    assert.equal(seenPlace.place.name, 'Plage de Larnaca');
     // a real phone photo (~1 MB) and a 3 MB video go through (the 20 kb default limit refused them)
     const bigJpg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from(jpg.split(',')[1], 'base64'), Buffer.alloc(1_000_000, 1)]).toString('base64');
     const bp = await c2('POST', '/api/stories', { kind: 'photo', data: bigJpg }, a);
@@ -2237,4 +2241,13 @@ test('fidélité : points sur 90 jours, paliers, bonus débloqués', async () =>
     await db.query(`UPDATE stories SET created_at = now() - interval '120 days' WHERE user_id=$1`, [ia]);
     assert.equal((await c2('GET', '/api/loyalty?fresh=1', null, a)).body.tier, 'bronze');
   } finally { srv2.close(); }
+});
+
+test('story : le lieu est lu dans la photo (EXIF GPS), rien quand la photo n\'en a pas', async () => {
+  const { photoGps } = await import('../client/src/exifGps.js');
+  const fs = await import('node:fs/promises');
+  const g = await photoGps(new Blob([await fs.readFile(new URL('./fixtures/gps.jpg', import.meta.url))], { type: 'image/jpeg' }));
+  assert.ok(Math.abs(g.lat - 34.6786) < 1e-4 && Math.abs(g.lng - 33.0413) < 1e-4, JSON.stringify(g));
+  assert.equal(await photoGps(new Blob([await fs.readFile(new URL('./fixtures/lucas.jpg', import.meta.url))], { type: 'image/jpeg' })), null);
+  assert.equal(await photoGps(new Blob(['pas une photo'], { type: 'text/plain' })), null);
 });

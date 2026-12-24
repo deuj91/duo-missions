@@ -494,6 +494,10 @@ CREATE TABLE IF NOT EXISTS stories (
   expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stories_user ON stories(user_id, created_at);
+-- V45: where a story was taken (optional): a name and a point, opened on the map by those who watch it
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_name TEXT;
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_lat DOUBLE PRECISION;
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_lng DOUBLE PRECISION;
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
