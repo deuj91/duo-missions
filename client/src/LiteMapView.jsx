@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { storyPinHtml } from './storyPin.js';
 import { batteryLabel } from './battery.js';
 import { fetchPlaces, placeIconUrl, PLACE_TYPES } from './places.js';
 import L from 'leaflet';
@@ -45,7 +46,7 @@ const ago = iso => {
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, tiles, satellite = false, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
-  showPlaces = true, place = null, onPlace, found = null, myPlaces = null, territory = null, navRoute = null,
+  showPlaces = true, place = null, onPlace, found = null, myPlaces = null, territory = null, navRoute = null, storyPins = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -161,6 +162,20 @@ export default function MapView({
         .addTo(mineGroup.current);
     }
   }, [myPlaces]);
+  // my people's stories where they were taken
+  const storyGroup = useRef(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!storyGroup.current) storyGroup.current = L.layerGroup().addTo(m);
+    storyGroup.current.clearLayers();
+    for (const x of storyPins || []) {
+      const icon = L.divIcon({ className: 'story-pin-wrap', html: storyPinHtml(x), iconSize: [46, 56], iconAnchor: [23, 56] });
+      L.marker([x.lat, x.lng], { icon, title: `Story de ${x.name}`, keyboard: true, zIndexOffset: 450 })
+        .on('click', ev => { L.DomEvent.stopPropagation(ev); window.dispatchEvent(new CustomEvent('dm-story-open', { detail: { userId: x.userId, storyId: x.id } })); })
+        .addTo(storyGroup.current);
+    }
+  }, [storyPins]);
   // « Territoires »
   const terrGroup = useRef(null);
   useEffect(() => {

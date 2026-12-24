@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { storyPinHtml } from './storyPin.js';
 // MapLibre 5, "CSP" build: a classic script with its worker as a separate file of the app.
 // (MapLibre 6's ES-module build failed to load on iOS 26 Safari: "Importing a module script failed".)
 import { batteryLabel } from './battery.js';
@@ -83,6 +84,7 @@ export default function MapView({
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
   showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null, homePos = null, territory = null,
   navRoute = null, // in-app guidance: the real road route ([lng, lat] points), the camera drives along
+  storyPins = null, // my people's stories where they were taken: a bubble with their face, a tap opens the story
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -96,7 +98,7 @@ export default function MapView({
   const pending = useRef([]);
   const latest = useRef({});
   const satHidden = useRef(null), satText = useRef(null);
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos, navRoute };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos, navRoute, storyPins };
   const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
@@ -253,7 +255,7 @@ export default function MapView({
         el.current.dataset.ready = '1';
         // map credits (required by the map's licence) stay folded into the small (i) until tapped
         el.current.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine(); drawTerritory();
+        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine(); drawStories(); drawTerritory();
         if (latest.current.satellite) applySat();
         flush();
       });
@@ -330,6 +332,29 @@ export default function MapView({
     }
   }
   useEffect(drawMine, [myPlaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stories = useRef(new Map());
+  function drawStories() {
+    const m = map.current;
+    if (!m || !ready.current) return;
+    const list = latest.current.storyPins || [];
+    const keep = new Set(list.map(x => x.id));
+    for (const [id, mk] of stories.current) if (!keep.has(id)) { mk.remove(); stories.current.delete(id); }
+    for (const x of list) {
+      const html = storyPinHtml(x);
+      let mk = stories.current.get(x.id);
+      if (!mk) {
+        const el = document.createElement('div');
+        el.className = 'story-pin-wrap'; el.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('aria-label', `Story de ${x.name}${x.place ? ` à ${x.place}` : ''}`);
+        el.dataset.testid = 'story-pin';
+        const go = e => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('dm-story-open', { detail: { userId: x.userId, storyId: x.id } })); };
+        el.addEventListener('click', go); el.addEventListener('keydown', e => { if (e.key === 'Enter') go(e); });
+        el.innerHTML = html;
+        mk = new Marker({ element: el, anchor: 'bottom' }).setLngLat([x.lng, x.lat]).addTo(m);
+        stories.current.set(x.id, mk);
+      } else { mk.setLngLat([x.lng, x.lat]); if (mk.getElement().innerHTML !== html) mk.getElement().innerHTML = html; }
+    }
+  }
+  useEffect(drawStories, [storyPins]); // eslint-disable-line react-hooks/exhaustive-deps
   // « Territoires »: the zones won together, coloured from violet (1 mission) to pink-gold (many)
   const terrRef = useRef(territory);
   terrRef.current = territory;

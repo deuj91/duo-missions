@@ -90,6 +90,7 @@ async def main():
             await pa.locator(".tabs [role=tab]", has_text="Carte").click()
             async with pa.expect_file_chooser() as fc:
                 await pa.get_by_test_id("home-story").click()
+                await pa.get_by_test_id("story-pick-media").click()
             await (await fc.value).set_files(jpg)
             await expect(pa.get_by_test_id("story-compose")).to_be_visible()
             # where it was taken: found by itself (the phone's position), can be removed and put back

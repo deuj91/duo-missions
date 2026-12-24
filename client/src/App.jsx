@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LiveSender } from './ChatExtras.jsx';
+import { StoryHost } from './Stories.jsx';
 import { later } from './lazy.jsx';
 import LockScreen, { clearLock } from './Lock.jsx';
 import FeteLayer from './Fete.jsx';
@@ -190,6 +192,14 @@ export default function App() {
 
   /* live sync: Server-Sent Events, reconnecting, plus refresh when the app comes back to front */
   const stateRef = useRef(null);
+  // what other screens need to know about me (stories: am I in a couple, who are my people), and « reload » from anywhere
+  useEffect(() => {
+    if (!state) return;
+    const seen = new Map();
+    for (const p of [state.partner, ...(state.circle?.friends || []), ...Object.values(state.circle?.people || {})]) if (p && p.id !== state.me.id && !seen.has(p.id)) seen.set(p.id, { id: p.id, name: p.name, avatarId: p.avatarId || null });
+    window.__looveWho = { couple: !!state.partner, people: [...seen.values()] };
+  }, [state]);
+  useEffect(() => { const r = () => reload(); window.addEventListener('dm-reload', r); return () => window.removeEventListener('dm-reload', r); }, [reload]);
   stateRef.current = state;
   const room = state ? (state.couple?.id || 'solo') : null;
   useEffect(() => {
@@ -260,6 +270,11 @@ export default function App() {
           if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
         }
         if (ev.kind === 'message_poll') { window.dispatchEvent(new CustomEvent('dm-msg-poll', { detail: ev })); return; }
+        if (ev.kind === 'typing') { window.dispatchEvent(new CustomEvent('dm-typing', { detail: ev })); return; }
+        if (ev.kind === 'pin') { window.dispatchEvent(new CustomEvent('dm-msg-pin', { detail: ev })); return; }
+        if (ev.kind === 'live_pos') { window.dispatchEvent(new CustomEvent('dm-live-pos', { detail: ev })); return; }
+        if (ev.kind === 'couple_since' || ev.kind === 'together') { reload(); if (ev.kind === 'together') toast(`💞 ${ev.days} jours ensemble !`, 'Une belle date à fêter'); return; }
+        if (ev.kind === 'souvenir') { toast('📸 Un souvenir de ce jour', 'Il t\'attend dans tes stories', '', () => window.dispatchEvent(new Event('dm-souvenirs-open'))); return; }
         if (ev.kind === 'tier_up') { window.dispatchEvent(new Event('dm-tier')); reload(); return; }
         if (ev.kind === 'story' || ev.kind === 'story_like') { window.dispatchEvent(new CustomEvent('dm-story', { detail: ev })); if (ev.kind === 'story_like') { const st = stateRef.current; const nm = st?.partner?.id === ev.by ? st.partner.name : (st?.circle?.friends || []).find(f => f.id === ev.by)?.name; toast(`❤️ ${nm || 'Quelqu\'un'} a aimé ta story`); } return; }
         if (ev.kind === 'call_ring' || ev.kind === 'call_signal') { window.dispatchEvent(new CustomEvent('dm-call', { detail: ev })); return; }
@@ -519,7 +534,9 @@ export default function App() {
       {state && <SosAlert state={state} />}
       {state && !state.me.birthYear && <YearGate me={state.me} reload={reload} onLogout={logout} />}
       {state && <FeteLayer />}
-      {state && <CallLayer who={id => (state.partner?.id === id ? state.partner : (state.circle?.friends || []).find(f => f.id === id) || (state.circle?.people || []).find(p => p.id === id))} />}
+      {state && <LiveSender />}
+      {state && <StoryHost me={state.me} toast={toast} />}
+      {state && <CallLayer who={id => (state.partner?.id === id ? state.partner : (state.circle?.friends || []).find(f => f.id === id) || Object.values(state.circle?.people || {}).find(p => p.id === id))} />}
       {state && <LockScreen onForgot={logout} />}
       {thinkEv && <ThinkReceived key={thinkEv.at} ev={thinkEv} onClose={() => setThinkEv(null)} onBack={() => { const e = thinkEv; setThinkEv(null); sendThink({ id: e.by }).then(() => toast(`💓 Renvoyé à ${e.name}`), err => toast(err.message, '', 'bad')); }} />}
       {state && offline ? (

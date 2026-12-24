@@ -173,6 +173,9 @@ const mapMsg = (m, reacts = [], votes = []) => ({ id: m.id, conv: m.conv || (m.c
   ...(m.once ? { once: true, openedAt: iso(m.opened_at) } : {}),
   ...(m.reply_to ? { reply: { id: m.reply_to, from: m.reply_from, snip: m.reply_snip || '' } } : {}),
   ...(m.sticker ? { sticker: m.sticker } : {}),
+  ...(m.transcript && !m.once ? { transcript: m.transcript } : {}),
+  ...(m.live_until ? { live: { until: iso(m.live_until), lat: m.live_lat, lng: m.live_lng, at: iso(m.live_at) } } : {}),
+  ...(m.pinned_at ? { pinned: { at: iso(m.pinned_at), by: m.pinned_by } } : {}),
   ...(m.gif && !m.once ? { gif: JSON.parse(m.gif) } : {}),
   ...(m.poll ? { poll: { ...JSON.parse(m.poll), votes: Object.fromEntries(votes.filter(v => v.message_id === m.id).map(v => [v.user_id, v.choice])) } } : {}),
   reactions: Object.fromEntries(reacts.filter(r => r.message_id === m.id).map(r => [r.user_id, r.emoji])) });
@@ -567,7 +570,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     const cid = user.couple_id;
     const [[couple], members, mine, rewards, purchases, txs] = await Promise.all([
-      db.query('SELECT id, code, goal_title, goal_target, accent FROM couples WHERE id=$1', [cid]),
+      db.query("SELECT id, code, goal_title, goal_target, accent, to_char(together_since, 'YYYY-MM-DD') AS together_since FROM couples WHERE id=$1", [cid]),
       db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date FROM users WHERE couple_id=$1', [cid]),
       myMissions(),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
@@ -607,7 +610,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     return {
       me, partner,
-      couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0, accent: couple.accent || 'rose' },
+      couple: { id: couple.id, code: couple.code, goalTitle: couple.goal_title || '', goalTarget: couple.goal_target || 0, accent: couple.accent || 'rose',
+        togetherSince: couple.together_since || null },
       missions: mine.missions,
       dates: dates.map(mapDate),
       offers: offers.map(mapOffer),
@@ -1664,7 +1668,68 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const votes = rows.some(r => r.poll) ? await db.query('SELECT * FROM msg_votes WHERE message_id = ANY($1)', [rows.filter(r => r.poll).map(r => r.id)]) : [];
     const hidden = await blockedBy(req.user.id); // people I blocked: their messages in a circle are hidden for me
     const [t] = await db.query('SELECT hours FROM conv_ttl WHERE conv=$1', [c.conv]);
-    res.json({ messages: rows.reverse().filter(m => !hidden.has(m.from_user)).map(m => mapMsg(m, reacts, votes)), more: rows.length === 50, ttl: t?.hours || 0 });
+    const pins = await db.query(`SELECT * FROM messages WHERE conv=$1 AND pinned_at IS NOT NULL AND (expires_at IS NULL OR expires_at > now()) ORDER BY pinned_at DESC LIMIT 3`, [c.conv]);
+    res.json({ messages: rows.reverse().filter(m => !hidden.has(m.from_user)).map(m => mapMsg(m, reacts, votes)), more: rows.length === 50, ttl: t?.hours || 0,
+      pinned: pins.filter(m => !hidden.has(m.from_user) && !m.once).map(m => mapMsg(m)) });
+  });
+
+  // « … est en train d'écrire » : a signal to the others of the conversation, at most every 2 s, never a notification
+  const typingAt = new Map();
+  app.post('/api/typing', auth, async (req, res) => {
+    const c = await convOf(req.user, req.body?.conv);
+    const k = `${req.user.id}|${c.conv}`, now = Date.now();
+    if (now - (typingAt.get(k) || 0) > 2000) {
+      typingAt.set(k, now);
+      if (typingAt.size > 5000) typingAt.clear();
+      notifyUsers(c.ids.filter(id => id !== req.user.id), { kind: 'typing', by: req.user.id, conv: c.conv, on: req.body?.on !== false });
+    }
+    res.json({ ok: true });
+  });
+
+  // pin a message at the top of the conversation (3 at most), for everyone in it
+  app.post('/api/messages/:id/pin', auth, async (req, res) => {
+    const [m] = await db.query('SELECT * FROM messages WHERE id=$1', [req.params.id]);
+    if (!m) fail(404, 'Message introuvable');
+    const c = await convOf(req.user, m.conv);
+    const on = req.body?.on !== false;
+    if (on && m.once) fail(400, 'Un message à vue unique ne s\'épingle pas');
+    if (on && !m.pinned_at) {
+      const [{ n }] = await db.query('SELECT count(*)::int AS n FROM messages WHERE conv=$1 AND pinned_at IS NOT NULL AND (expires_at IS NULL OR expires_at > now())', [c.conv]);
+      if (n >= 3) fail(409, '3 messages épinglés au plus : désépingles-en un d\'abord');
+    }
+    const [u] = await db.query(`UPDATE messages SET pinned_at=${on ? 'COALESCE(pinned_at, now())' : 'NULL'}, pinned_by=$2 WHERE id=$1 RETURNING *`, [m.id, on ? req.user.id : null]);
+    notifyUsers(c.ids, { kind: 'pin', by: req.user.id, conv: c.conv, id: m.id, on });
+    res.json(mapMsg(u));
+  });
+
+  // live location in a message: the sender's phone sends its position while it lasts; « Arrêter » ends it
+  app.post('/api/messages/:id/live', auth, async (req, res) => {
+    const [m] = await db.query('SELECT * FROM messages WHERE id=$1 AND from_user=$2 AND live_until IS NOT NULL', [req.params.id, req.user.id]);
+    if (!m) fail(404, 'Partage introuvable');
+    const c = await convOf(req.user, m.conv);
+    if (req.body?.stop) {
+      await db.query('UPDATE messages SET live_until=LEAST(live_until, now()) WHERE id=$1', [m.id]);
+      notifyUsers(c.ids, { kind: 'live_pos', by: req.user.id, conv: c.conv, id: m.id, stop: true });
+      return res.json({ ok: true });
+    }
+    if (new Date(m.live_until) < new Date()) fail(410, 'Le partage de position est terminé');
+    const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Position invalide');
+    const [u] = await db.query('UPDATE messages SET live_lat=$2, live_lng=$3, live_at=now() WHERE id=$1 RETURNING live_at', [m.id, lat, lng]);
+    notifyUsers(c.ids.filter(id => id !== req.user.id), { kind: 'live_pos', by: req.user.id, conv: c.conv, id: m.id, lat, lng, at: iso(u.live_at) });
+    res.json({ ok: true });
+  });
+
+  // pin a whole conversation at the top of my list (just for me)
+  app.post('/api/convs/pin', auth, async (req, res) => {
+    const c = await convOf(req.user, req.body?.conv);
+    if (req.body?.on === false) await db.query('DELETE FROM conv_pins WHERE user_id=$1 AND conv=$2', [req.user.id, c.conv]);
+    else {
+      const [{ n }] = await db.query('SELECT count(*)::int AS n FROM conv_pins WHERE user_id=$1', [req.user.id]);
+      if (n >= 5) fail(409, '5 discussions épinglées au plus');
+      await db.query('INSERT INTO conv_pins(user_id, conv) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user.id, c.conv]);
+    }
+    res.json({ ok: true });
   });
   // search in one conversation (text only), newest first
   app.get('/api/messages/search', auth, async (req, res) => {
@@ -1712,7 +1777,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (!GIF_HOST.test(String(g.url || '')) || String(g.url).length > 400) fail(400, 'GIF invalide');
       gif = { url: String(g.url), still: GIF_HOST.test(String(g.still || '')) ? String(g.still) : null, w: Math.min(2000, Math.max(1, Number(g.w) || 200)), h: Math.min(2000, Math.max(1, Number(g.h) || 200)) };
     }
-    const body = poll ? poll.q : st ? `${st.e} ${st.t}` : gif ? optText(b.body, 'Message', 1000) || 'GIF' : media ? optText(b.body, 'Message', 1000) : text(b.body, 'Message', 1, 1000);
+    // my position, live for a while (15 min, 1 h or 8 h): the map in the message follows me
+    let live = null;
+    if (b.live) {
+      const mins = [15, 60, 480].includes(Number(b.live.minutes)) ? Number(b.live.minutes) : 60;
+      const lat = Number(b.live.lat), lng = Number(b.live.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Position invalide');
+      live = { until: new Date(Date.now() + mins * 60e3).toISOString(), lat, lng };
+    }
+    const body = live ? '📍 Position en direct' : poll ? poll.q : st ? `${st.e} ${st.t}` : gif ? optText(b.body, 'Message', 1000) || 'GIF' : media ? optText(b.body, 'Message', 1000) : text(b.body, 'Message', 1, 1000);
+    const transcript = media?.kind === 'voice' ? optText(b.transcript, 'Texte du vocal', 2000) || null : null;
     // the message it answers: a few of its words are kept with the answer (still there if the first one disappears)
     let rep = null;
     if (b.replyTo) {
@@ -1722,10 +1796,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       rep = { id: o.id, from: o.from_user, snip: String(snip || '').slice(0, 90) };
     }
     const [ttl] = await db.query('SELECT hours FROM conv_ttl WHERE conv=$1', [c.conv]);
-    const [m] = await db.query(`INSERT INTO messages(id,couple_id,conv,from_user,body,media_id,media_kind,media_secs,poll,once,expires_at,reply_to,reply_from,reply_snip,sticker,gif)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $11::int > 0 THEN now() + make_interval(hours => $11::int) END,$12,$13,$14,$15,$16) RETURNING *`,
+    const [m] = await db.query(`INSERT INTO messages(id,couple_id,conv,from_user,body,media_id,media_kind,media_secs,poll,once,expires_at,reply_to,reply_from,reply_snip,sticker,gif,transcript,live_until,live_lat,live_lng,live_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $11::int > 0 THEN now() + make_interval(hours => $11::int) END,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $18::timestamptz IS NOT NULL THEN now() END) RETURNING *`,
       [cid || crypto.randomUUID(), c.coupleId || null, c.conv, user.id, body, media?.id || null, media?.kind || null, media?.secs || null, poll ? JSON.stringify(poll) : null, once, ttl?.hours || 0,
-        rep?.id || null, rep?.from || null, rep?.snip || null, st?.id || null, gif ? JSON.stringify(gif) : null]);
+        rep?.id || null, rep?.from || null, rep?.snip || null, st?.id || null, gif ? JSON.stringify(gif) : null, transcript, live?.until || null, live?.lat ?? null, live?.lng ?? null]);
     const msg = mapMsg(m);
     const said = once ? (media?.kind === 'photo' ? '👀 Photo à vue unique' : '👀 Message à vue unique') : poll ? `🗳️ Sondage : ${poll.q}` : gif ? 'GIF' : body || (media?.kind === 'voice' ? '🎤 Message vocal' : '📷 Photo');
     const short = said.length > 140 ? `${said.slice(0, 137)}…` : said;
@@ -1874,23 +1948,44 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   }
   const VIDEO = b => (b.length > 12 && b.toString('ascii', 4, 8) === 'ftyp' ? (b.toString('ascii', 8, 10) === 'qt' ? 'video/quicktime' : 'video/mp4')
     : b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3 ? 'video/webm' : null);
+  // the people who see a story of mine with this audience
+  async function audienceOf(user, audience) {
+    const people = await storyPeople(user);
+    if (audience === 'couple') return user.couple_id ? (await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id])).map(r => r.id).filter(id => people.includes(id)) : [];
+    if (audience === 'close') { const close = new Set((await db.query('SELECT friend_id FROM close_friends WHERE user_id=$1', [user.id])).map(r => r.friend_id)); return people.filter(id => close.has(id)); }
+    return people;
+  }
+  // can I see this story of someone else (already one of my people)?
+  async function seeRule(me) {
+    const closeOf = new Set((await db.query('SELECT user_id FROM close_friends WHERE friend_id=$1', [me.id])).map(r => r.user_id));
+    const partner = me.couple_id ? (await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [me.couple_id, me.id]))[0]?.id : null;
+    return s => s.user_id === me.id || !s.audience || s.audience === 'all' || (s.audience === 'couple' && s.user_id === partner) || (s.audience === 'close' && closeOf.has(s.user_id));
+  }
   const mapStory = (s, me, views = []) => {
     const mine = s.user_id === me;
     const v = views.filter(x => x.story_id === s.id);
     return { id: s.id, kind: s.kind, caption: s.caption, secs: s.secs || null, at: iso(s.created_at), expiresAt: iso(s.expires_at), media: s.media_id,
+      ...(s.kind === 'text' ? { bg: s.bg || 0 } : {}), ...(mine ? { audience: s.audience || 'all' } : {}),
       ...(s.place_lat != null ? { place: { name: s.place_name || '', lat: s.place_lat, lng: s.place_lng } } : {}),
       seen: mine || v.some(x => x.user_id === me), liked: v.some(x => x.user_id === me && x.liked),
       ...(mine ? { views: v.length, likes: v.filter(x => x.liked).length } : {}) };
   };
   app.post('/api/stories', auth, storyLimit, async (req, res) => {
     const b = req.body || {};
-    const m = /^data:([a-z]+\/[a-z0-9.+-]+)(;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
-    if (!m) fail(400, 'Photo ou vidéo invalide');
-    const buf = Buffer.from(m[3], 'base64');
-    const kind = b.kind === 'video' ? 'video' : 'photo';
-    const mime = kind === 'video' ? VIDEO(buf) : sniff(buf);
-    if (!mime) fail(400, kind === 'video' ? 'Format de vidéo non reconnu' : 'Format de photo non reconnu');
-    if (buf.length > (kind === 'video' ? 12_000_000 : 1_800_000)) fail(413, kind === 'video' ? 'Vidéo trop lourde' : 'Photo trop lourde');
+    const kind = b.kind === 'video' ? 'video' : b.kind === 'text' ? 'text' : 'photo';
+    // who sees it: everyone of mine, my couple only, or my close friends
+    const audience = ['all', 'couple', 'close'].includes(b.audience) ? b.audience : 'all';
+    if (audience === 'couple' && !req.user.couple_id) fail(400, 'Tu n\'es pas en couple dans Loove');
+    let buf = null, mime = null;
+    if (kind !== 'text') {
+      const m = /^data:([a-z]+\/[a-z0-9.+-]+)(;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
+      if (!m) fail(400, 'Photo ou vidéo invalide');
+      buf = Buffer.from(m[3], 'base64');
+      mime = kind === 'video' ? VIDEO(buf) : sniff(buf);
+      if (!mime) fail(400, kind === 'video' ? 'Format de vidéo non reconnu' : 'Format de photo non reconnu');
+      if (buf.length > (kind === 'video' ? 12_000_000 : 1_800_000)) fail(413, kind === 'video' ? 'Vidéo trop lourde' : 'Photo trop lourde');
+    }
+    const caption = kind === 'text' ? text(b.caption, 'Le texte', 1, 300) : optText(b.caption, 'Légende', 200) || '';
     const perk = perksOf(await tierNow(req.user.id));
     const secs = kind === 'video' ? Math.min(perk.storySecs + 1, Math.max(1, Number(b.secs) || 10)) : null;
     if (kind === 'video' && Number(b.secs) > perk.storySecs + 1) fail(400, `Vidéo trop longue (${perk.storySecs} s max)`);
@@ -1902,18 +1997,20 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Lieu invalide');
       pl = { name: optText(b.place.name, 'Nom du lieu', 120) || '', lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 };
     }
-    const mid = crypto.randomUUID();
-    await db.query('INSERT INTO story_media(id,owner,mime,data) VALUES($1,$2,$3,$4)', [mid, req.user.id, mime, buf]);
-    const [s] = await db.query('INSERT INTO stories(id,user_id,media_id,kind,caption,secs,expires_at,place_name,place_lat,place_lng) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
-      [crypto.randomUUID(), req.user.id, mid, kind, optText(b.caption, 'Légende', 200) || '', secs, new Date(Date.now() + perk.storyHours * 3600e3).toISOString(), pl?.name ?? null, pl?.lat ?? null, pl?.lng ?? null]);
-    notifyUsers(await storyPeople(req.user), { kind: 'story', by: req.user.id, id: s.id });
+    const mid = buf ? crypto.randomUUID() : null;
+    if (buf) await db.query('INSERT INTO story_media(id,owner,mime,data) VALUES($1,$2,$3,$4)', [mid, req.user.id, mime, buf]);
+    const bg = kind === 'text' ? Math.max(0, Math.min(7, Math.round(Number(b.bg) || 0))) : null;
+    const [s] = await db.query('INSERT INTO stories(id,user_id,media_id,kind,caption,secs,expires_at,place_name,place_lat,place_lng,audience,bg) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *',
+      [crypto.randomUUID(), req.user.id, mid, kind, caption, secs, new Date(Date.now() + perk.storyHours * 3600e3).toISOString(), pl?.name ?? null, pl?.lat ?? null, pl?.lng ?? null, audience, bg]);
+    notifyUsers(await audienceOf(req.user, audience), { kind: 'story', by: req.user.id, id: s.id });
     res.status(201).json(mapStory(s, req.user.id));
   });
   // my people's stories (and mine), unseen first
   app.get('/api/stories', auth, async (req, res) => {
     const people = await storyPeople(req.user);
     const ids = [req.user.id, ...people];
-    const rows = await db.query(`SELECT s.*, u.name, u.avatar_id FROM stories s JOIN users u ON u.id=s.user_id WHERE s.user_id = ANY($1) AND s.expires_at > now() ORDER BY s.created_at`, [ids]);
+    const can = await seeRule(req.user);
+    const rows = (await db.query(`SELECT s.*, u.name, u.avatar_id FROM stories s JOIN users u ON u.id=s.user_id WHERE s.user_id = ANY($1) AND s.expires_at > now() ORDER BY s.created_at`, [ids])).filter(can);
     const views = rows.length ? await db.query('SELECT story_id, user_id, liked FROM story_views WHERE story_id = ANY($1)', [rows.map(r => r.id)]) : [];
     const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [req.user.id])).map(r => [r.target, r.name]));
     const by = new Map();
@@ -1927,14 +2024,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
   async function storyFor(user, id) {
     const [s] = await db.query('SELECT * FROM stories WHERE id=$1 AND expires_at > now()', [String(id)]);
-    if (!s || (s.user_id !== user.id && !(await storyPeople(user)).includes(s.user_id))) fail(404, 'Story introuvable');
+    if (!s || (s.user_id !== user.id && (!(await storyPeople(user)).includes(s.user_id) || !(await seeRule(user))(s)))) fail(404, 'Story introuvable');
     return s;
   }
   // the photo or the video (with byte ranges: the iPhone reads videos in pieces)
   app.get('/api/stories/media/:id', auth, async (req, res) => {
-    const [s] = await db.query('SELECT s.id, s.user_id FROM stories s WHERE s.media_id=$1 AND s.expires_at > now()', [req.params.id]);
+    const [s] = await db.query('SELECT s.id, s.user_id, s.expires_at FROM stories s WHERE s.media_id=$1', [req.params.id]);
     if (!s) fail(404, 'Story introuvable');
-    await storyFor(req.user, s.id);
+    if (s.user_id !== req.user.id) await storyFor(req.user, s.id); // mine: also after the 24 h (my Souvenirs)
     const [m] = await db.query('SELECT mime, data FROM story_media WHERE id=$1', [req.params.id]);
     if (!m) fail(404, 'Story introuvable');
     const buf = Buffer.from(m.data);
@@ -1961,7 +2058,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const on = req.body?.on !== false;
     const [was] = await db.query('SELECT liked FROM story_views WHERE story_id=$1 AND user_id=$2', [s.id, req.user.id]);
     await db.query('INSERT INTO story_views(story_id,user_id,liked) VALUES($1,$2,$3) ON CONFLICT (story_id,user_id) DO UPDATE SET liked=EXCLUDED.liked', [s.id, req.user.id, on]);
-    if (on && !was?.liked) notifyUsers([s.user_id], { kind: 'story_like', by: req.user.id, id: s.id }, { title: `❤️ ${req.user.name} a aimé ta story`, body: s.caption || (s.kind === 'video' ? '🎬 Ta vidéo' : '📸 Ta photo') });
+    if (on && !was?.liked) notifyUsers([s.user_id], { kind: 'story_like', by: req.user.id, id: s.id }, { title: `❤️ ${req.user.name} a aimé ta story`, body: s.caption || (s.kind === 'video' ? '🎬 Ta vidéo' : s.kind === 'text' ? '✍️ Ta story' : '📸 Ta photo') });
     res.json({ liked: on });
   });
   // answering a story: a message in our chat, with a reminder of the story
@@ -1974,7 +2071,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const c = await convOf(req.user, conv);
     const body = text(req.body?.body, 'Message', 1, 1000);
     const msg = await createMessage(req.user, c, { body });
-    const snip = `${s.kind === 'video' ? '🎬' : '📸'} Story${s.caption ? ` : ${s.caption}` : ''}`.slice(0, 90);
+    const snip = `${s.kind === 'video' ? '🎬' : s.kind === 'text' ? '✍️' : '📸'} Story${s.caption ? ` : ${s.caption}` : ''}`.slice(0, 90);
     await db.query('UPDATE messages SET reply_to=$2, reply_from=$3, reply_snip=$4 WHERE id=$1', [msg.id, s.id, s.user_id, snip]);
     res.status(201).json({ ...msg, reply: { id: s.id, from: s.user_id, snip, story: true } });
   });
@@ -1990,12 +2087,40 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (s.media_id) await db.query('DELETE FROM story_media WHERE id=$1', [s.media_id]);
     res.json({ ok: true });
   });
+  // after their time, photo and text stories stay 2 years in their author's Souvenirs (private); videos go (too heavy)
   async function sweepStories() {
-    const old = await db.query('DELETE FROM stories WHERE expires_at < now() RETURNING media_id');
+    const old = await db.query(`DELETE FROM stories WHERE (expires_at < now() AND kind='video') OR expires_at < now() - interval '730 days' RETURNING media_id`);
     const ids = old.map(o => o.media_id).filter(Boolean);
     if (ids.length) await db.query('DELETE FROM story_media WHERE id = ANY($1)', [ids]);
     return old.length;
   }
+  // my Souvenirs: my stories once their 24 h are over, newest first; « Il y a 1 an » = the same day of past years
+  app.get('/api/stories/souvenirs', auth, async (req, res) => {
+    const rows = await db.query(`SELECT * FROM stories WHERE user_id=$1 AND expires_at <= now() ORDER BY created_at DESC LIMIT 300`, [req.user.id]);
+    const tz = (await db.query('SELECT tz FROM users WHERE id=$1', [req.user.id]))[0]?.tz;
+    const today = localNow(tz), md = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const list = rows.map(r => ({ ...mapStory(r, req.user.id), views: undefined, likes: undefined }));
+    const dayOf = at => { const d = localNow(tz, new Date(at)); return { y: d.getFullYear(), md: `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }; };
+    res.json({ souvenirs: list, onThisDay: list.filter(x => { const d = dayOf(x.at); return d.md === md && d.y < today.getFullYear(); }) });
+  });
+  app.delete('/api/stories/souvenirs/:id', auth, async (req, res) => {
+    const [s] = await db.query('DELETE FROM stories WHERE id=$1 AND user_id=$2 AND expires_at <= now() RETURNING media_id', [req.params.id, req.user.id]);
+    if (!s) fail(404, 'Souvenir introuvable');
+    if (s.media_id) await db.query('DELETE FROM story_media WHERE id=$1', [s.media_id]);
+    res.json({ ok: true });
+  });
+  // my close friends: who sees my « Proches » stories
+  app.get('/api/stories/close', auth, async (req, res) => {
+    res.json({ ids: (await db.query('SELECT friend_id FROM close_friends WHERE user_id=$1', [req.user.id])).map(r => r.friend_id) });
+  });
+  app.put('/api/stories/close', auth, async (req, res) => {
+    const want = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(String))].slice(0, 200) : fail(400, 'Liste invalide');
+    const people = new Set(await storyPeople(req.user));
+    const ids = want.filter(id => people.has(id));
+    await db.query('DELETE FROM close_friends WHERE user_id=$1', [req.user.id]);
+    for (const id of ids) await db.query('INSERT INTO close_friends(user_id, friend_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user.id, id]);
+    res.json({ ids });
+  });
   app.locals.sweepStories = sweepStories;
 
   // messages sent later: written now, they leave by themselves at the chosen time (1 min to 1 year ahead)
@@ -2561,7 +2686,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         WHERE m.from_user<>$1 AND m.created_at > COALESCE(cm.last_read_at, cm.joined_at) GROUP BY m.conv`, [user.id]);
       const L = new Map(last.map(r => [r.conv, { from: r.from_user, body: r.body.length > 90 ? `${r.body.slice(0, 89)}…` : r.body, at: iso(r.created_at) }]));
       const U = new Map([...unread, ...unreadC].map(r => [r.conv, Number(r.n)]));
-      for (const c of convs) { c.last = L.get(c.id) || null; c.unread = U.get(c.id) || 0; }
+      const P = new Map((await db.query('SELECT conv, at FROM conv_pins WHERE user_id=$1', [user.id])).map(r => [r.conv, iso(r.at)]));
+      for (const c of convs) { c.last = L.get(c.id) || null; c.unread = U.get(c.id) || 0; if (P.has(c.id)) c.pinned = P.get(c.id); }
     }
     const people = new Map();
     for (const f of friends) if (!partner || f.id !== partner.id) people.set(f.id, person(f, 'friend'));
@@ -3498,6 +3624,19 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   }
 
   /* ---------- couple goal ---------- */
+  // the day we got together: the Loove counter (days together) and the round dates
+  app.put('/api/couple/since', auth, needCouple, async (req, res) => {
+    const v = req.body?.date;
+    if (v == null || v === '') {
+      await db.query('UPDATE couples SET together_since=NULL WHERE id=$1', [req.user.couple_id]);
+    } else {
+      const d = String(v);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d)) || new Date(d) > new Date() || Number(d.slice(0, 4)) < 1940) fail(400, 'Choisis une date passée');
+      await db.query('UPDATE couples SET together_since=$1 WHERE id=$2', [d, req.user.couple_id]);
+    }
+    notify(req.user.couple_id, { kind: 'couple_since', by: req.user.id });
+    res.json({ togetherSince: v || null });
+  });
   app.patch('/api/couple', auth, needCouple, async (req, res) => {
     const title = optText(req.body?.goalTitle, 'Objectif', 60);
     const target = Number(req.body?.goalTarget);
@@ -3741,6 +3880,41 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.locals.runDailyChallenge = runDailyChallenge;
 
   /* ---------- birthdays: one's partner and people are reminded 7 days before, the day before and on the day (from 9 am, their time) ---------- */
+  // days together as a couple, and the round ones that deserve a small party
+  const daysTogether = (since, local) => { const [y, m, d] = since.split('-').map(Number); return Math.floor((Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()) - Date.UTC(y, m - 1, d)) / 864e5); };
+  const roundDay = n => (n > 0 && (n % 365 === 0 ? `${n / 365} an${n / 365 > 1 ? 's' : ''}` : (n % 100 === 0 && n <= 1000) || n === 50 || n % 1000 === 0 ? `${n} jours` : null));
+  // once a day after 10:00: « Il y a 1 an… » (a story of this day in my Souvenirs), and the couple's round dates
+  async function runMemories(now = new Date()) {
+    let sent = 0;
+    const rows = await db.query(`SELECT DISTINCT s.user_id, u.tz, u.name FROM stories s JOIN users u ON u.id=s.user_id WHERE s.expires_at <= now() AND s.created_at < now() - interval '300 days'`);
+    for (const u of rows) {
+      const local = localNow(u.tz, now);
+      if (local.getHours() < 10) continue;
+      const md = `${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
+      const mine = (await db.query(`SELECT created_at FROM stories WHERE user_id=$1 AND expires_at <= now() AND created_at < now() - interval '300 days'`, [u.user_id]))
+        .map(r => localNow(u.tz, new Date(r.created_at))).filter(d => `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === md && d.getFullYear() < local.getFullYear());
+      if (!mine.length) continue;
+      const day = `${local.getFullYear()}-${md}`;
+      const [first] = await db.query(`INSERT INTO memory_pings(user_id, day, kind) VALUES($1,$2,'memory') ON CONFLICT DO NOTHING RETURNING day`, [u.user_id, day]);
+      if (!first) continue;
+      const years = local.getFullYear() - Math.max(...mine.map(d => d.getFullYear()));
+      notifyUsers([u.user_id], { kind: 'souvenir', by: 'loove' }, { title: `📸 Il y a ${years} an${years > 1 ? 's' : ''}…`, body: 'Un souvenir de ce jour t\'attend dans tes stories.' });
+      sent++;
+    }
+    const couples = await db.query(`SELECT c.id, to_char(c.together_since, 'YYYY-MM-DD') AS since, (SELECT tz FROM users WHERE couple_id=c.id LIMIT 1) AS tz FROM couples c WHERE c.together_since IS NOT NULL`);
+    for (const c of couples) {
+      const local = localNow(c.tz, now);
+      if (local.getHours() < 9) continue;
+      const n = daysTogether(c.since, local), label = roundDay(n);
+      if (!label) continue;
+      const [first] = await db.query(`INSERT INTO settings(key,value) VALUES($1,'1') ON CONFLICT (key) DO NOTHING RETURNING key`, [`together:${c.id}:${n}`]);
+      if (!first) continue;
+      notify(c.id, { kind: 'together', by: 'loove', days: n }, { title: `💞 ${label} ensemble !`, body: 'Une belle date à fêter : offrez-vous un moment rien qu\'à vous.' });
+      sent++;
+    }
+    return sent;
+  }
+  app.locals.runMemories = runMemories;
   async function runBirthdays(now = new Date()) {
     const users = await db.query('SELECT id, name, couple_id, tz, birth_date FROM users WHERE birth_date IS NOT NULL');
     let sent = 0;
@@ -3771,6 +3945,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     runWeeklyRecap().catch(e => logger.warn?.(`recap: ${e.message}`));
     runDailyChallenge().catch(e => logger.warn?.(`défi: ${e.message}`));
     runBirthdays().catch(e => logger.warn?.(`anniversaires: ${e.message}`));
+    runMemories().catch(e => logger.warn?.(`souvenirs: ${e.message}`));
   }, 5 * 60_000);
   recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);

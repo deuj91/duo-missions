@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useStoryMaker } from './Stories.jsx';
+import { useStoryMaker, useStories } from './Stories.jsx';
 import { later } from './lazy.jsx';
 import MomentCard from './Moment.jsx';
 import { pairKey } from './wishKey.js';
@@ -100,6 +100,14 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const partner = couplePartner || NOBODY;
   const { toast, banner } = fb;
   const story = useStoryMaker(toast); // « + Story » right on the map
+  // my people's stories that have a place: one bubble per person on the map (the latest one, with how many)
+  const [storyList] = useStories();
+  const storyPins = useMemo(() => (storyList || []).flatMap(g => {
+    const withPlace = g.stories.filter(x => x.place);
+    if (!withPlace.length) return [];
+    const last = withPlace[withPlace.length - 1];
+    return [{ id: last.id, userId: g.user.id, name: g.user.id === state.me.id ? 'Toi' : g.user.name, lat: last.place.lat, lng: last.place.lng, place: last.place.name, unseen: g.stories.some(x => !x.seen), mine: g.user.id === state.me.id, count: withPlace.length }];
+  }), [storyList, state.me.id]);
   // everyone I can play with: my couple and my friends (names and colours of missions)
   const peopleById = useMemo(() => {
     const m = {};
@@ -617,7 +625,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               setPicking(false); placeDraft(pos); setSheet('create');
             }}
             onMove={onMove}
-            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={mapMarks} territory={terr?.data || null} homePos={state.circle?.home || null}
+            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={mapMarks} storyPins={tab === 'map' && !picking ? storyPins : null} territory={terr?.data || null} homePos={state.circle?.home || null}
             onPlace={p => { if (p?.id?.startsWith('z:note-')) { setNoteOpen(p.id.slice(7)); return; } if (p?.id?.startsWith('z:wish-')) { setWishOpen({ focus: p.id.slice(7) }); return; } if (p?.id?.startsWith('z:step-')) { select(p.id.slice(7).split(':')[0]); return; } setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
           />
           </Suspense>

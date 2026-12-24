@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, compressImage, getToken, reverseGeocode } from './lib.js';
 import { photoGps } from './exifGps.js';
-import { Avatar } from './ui.jsx';
+import { Avatar, Sheet } from './ui.jsx';
 import { useSwipeRef } from './gestures.js';
 
 /* Stories, like on Snap or Insta: a photo or a 30 s video with a caption, for 24 hours, for one's people.
@@ -12,6 +12,7 @@ import { useSwipeRef } from './gestures.js';
 const PHOTO_MS = 5500;
 const mediaCache = new Map();
 function loadMedia(id) {
+  if (!id) return Promise.resolve('text'); // a text story has no picture
   if (!mediaCache.has(id)) {
     const p = fetch(`/api/stories/media/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${getToken()}` } })
       .then(r => (r.ok ? r.blob() : null)).then(b => (b ? URL.createObjectURL(b) : null)).catch(() => null);
@@ -20,6 +21,10 @@ function loadMedia(id) {
   }
   return mediaCache.get(id);
 }
+// the 8 backgrounds of a text story (animated gradients)
+export const STORY_BGS = 8;
+// what the stories screens need to know about me: am I in a couple, who are my people (set by the app)
+const who = () => window.__looveWho || { couple: false, people: [] };
 const ago = iso => { const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h`; };
 const readData = f => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(new Error('Fichier illisible')); r.readAsDataURL(f); });
 const videoSecs = url => new Promise(ok => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => ok(v.duration || 0); v.onerror = () => ok(0); v.src = url; });
@@ -94,12 +99,22 @@ export function useStoryMaker(toast, onSent) {
       }
     } catch (err) { toast(err.message, '', 'bad'); }
   }
+  const [choose, setChoose] = useState(false);
   const close = () => { if (draft?.kind === 'video') URL.revokeObjectURL(draft.url); setDraft(null); };
   return {
-    open: () => pick.current?.click(),
+    open: () => setChoose(true),
     input: <input ref={pick} type="file" accept="image/*,video/*" hidden onChange={onFile} aria-label="Choisir une photo ou une vidéo pour ta story" data-testid="story-file" />,
     // on top of everything, wherever it was opened from (the map has its own layers)
-    sheet: draft && createPortal(<StoryCompose draft={draft} toast={toast} onClose={close} onSent={() => { setDraft(null); onSent?.(); window.dispatchEvent(new Event('dm-story')); }} />, document.body),
+    sheet: <>
+      {choose && createPortal(
+        <Sheet open title="Nouvelle story" onClose={() => setChoose(false)}>
+          <div className="sty-choose" data-testid="story-choose">
+            <button type="button" onClick={() => { setChoose(false); pick.current?.click(); }} data-testid="story-pick-media"><span aria-hidden="true">📷</span><b>Photo ou vidéo</b><small>Depuis ta galerie ou l'appareil photo</small></button>
+            <button type="button" onClick={() => { setChoose(false); setDraft({ kind: 'text', bg: Math.floor(Math.random() * STORY_BGS) }); }} data-testid="story-pick-text"><span aria-hidden="true">✍️</span><b>Texte</b><small>Un mot sur un fond coloré</small></button>
+          </div>
+        </Sheet>, document.body)}
+      {draft && createPortal(<StoryCompose draft={draft} toast={toast} onClose={close} onSent={() => { setDraft(null); onSent?.(); window.dispatchEvent(new Event('dm-story')); }} />, document.body)}
+    </>,
   };
 }
 
@@ -117,7 +132,13 @@ function StoryCompose({ draft, onClose, onSent, toast }) {
   const [place, setPlace] = useState(null); // { lat, lng, name, from: 'photo' | 'here' }
   const [withPlace, setWithPlace] = useState(true);
   const [locating, setLocating] = useState(true);
+  const [audience, setAudience] = useState(() => localStorage.getItem('loove_sty_aud') || 'all');
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [bg, setBg] = useState(draft.bg || 0);
   const sw = useSwipeRef(onClose);
+  const isText = draft.kind === 'text';
+  const me = who();
+  const aud = audience === 'couple' && !me.couple ? 'all' : audience;
   useEffect(() => {
     let live = true;
     (async () => {
@@ -133,17 +154,31 @@ function StoryCompose({ draft, onClose, onSent, toast }) {
   async function send() {
     setBusy(true);
     try {
-      const data = draft.kind === 'video' ? await readData(draft.file) : draft.data;
+      if (isText && !caption.trim()) { toast('Écris d\'abord ton texte', '', 'bad'); setBusy(false); return; }
+      const data = isText ? undefined : draft.kind === 'video' ? await readData(draft.file) : draft.data;
       const pl = withPlace && place ? { lat: place.lat, lng: place.lng, name: place.name || '' } : undefined;
-      await api('POST', '/stories', { kind: draft.kind, data, caption: caption.trim(), secs: draft.secs, ...(pl ? { place: pl } : {}) });
-      toast('📸 Story publiée', 'Tes proches la voient pendant 24 heures');
+      await api('POST', '/stories', { kind: draft.kind, data, caption: caption.trim(), secs: draft.secs, audience: aud, ...(isText ? { bg } : {}), ...(pl ? { place: pl } : {}) });
+      try { localStorage.setItem('loove_sty_aud', aud); } catch { /* private mode */ }
+      toast(isText ? '✍️ Story publiée' : '📸 Story publiée', aud === 'couple' ? 'Seulement pour ton couple, pendant 24 heures' : aud === 'close' ? 'Pour tes proches, pendant 24 heures' : 'Tes proches la voient pendant 24 heures');
       onSent();
     } catch (e) { toast(e.message, '', 'bad'); setBusy(false); }
   }
   return (
     <div ref={sw} className="sty-full compose" role="dialog" aria-modal="true" aria-label="Nouvelle story" data-testid="story-compose">
-      {draft.kind === 'video' ? <video src={draft.url} autoPlay loop muted playsInline className="sty-media" /> : <img src={draft.url} alt="" className="sty-media" />}
+      {isText ? (
+        <div className={`sty-media sty-text bg${bg}`}>
+          <textarea className="sty-text-in" value={caption} onChange={e => setCaption(e.target.value)} maxLength={300} placeholder="Écris quelque chose…" aria-label="Le texte de ta story" autoFocus data-testid="story-text" />
+        </div>
+      ) : draft.kind === 'video' ? <video src={draft.url} autoPlay loop muted playsInline className="sty-media" /> : <img src={draft.url} alt="" className="sty-media" />}
       <button className="sty-x" onClick={onClose} aria-label="Annuler la story">✕</button>
+      {isText && <button className="sty-bgbtn" onClick={() => setBg(b => (b + 1) % STORY_BGS)} aria-label="Changer le fond" data-testid="story-bg">🎨</button>}
+      <div className="sty-aud" role="radiogroup" aria-label="Qui voit ta story" data-testid="story-audience">
+        {[['all', '🌍 Tout le monde'], ...(me.couple ? [['couple', '💞 Mon couple']] : []), ['close', '⭐ Proches']].map(([k, l]) => (
+          <button key={k} type="button" role="radio" aria-checked={aud === k} className={aud === k ? 'on' : ''} onClick={() => { setAudience(k); if (k === 'close') api('GET', '/stories/close').then(d => { if (!d.ids.length) setCloseOpen(true); }).catch(() => {}); }}>{l}</button>
+        ))}
+        {aud === 'close' && <button type="button" className="sty-aud-edit" onClick={() => setCloseOpen(true)} data-testid="story-close-edit">Modifier</button>}
+      </div>
+      {closeOpen && <CloseFriends onClose={() => setCloseOpen(false)} toast={toast} />}
       <div className="sty-compose-bar">
         {(place || locating) && (
           <button type="button" className={`sty-place-chip${withPlace && place ? ' on' : ''}`} onClick={() => setWithPlace(v => !v)} disabled={!place} aria-pressed={withPlace && !!place} data-testid="story-place-toggle"
@@ -153,17 +188,113 @@ function StoryCompose({ draft, onClose, onSent, toast }) {
             {place && <span className="x" aria-hidden="true">{withPlace ? '✕' : '+'}</span>}
           </button>
         )}
-        <input className="sty-caption-in" maxLength={200} value={caption} onChange={e => setCaption(e.target.value)} placeholder="Ajoute une légende…" aria-label="Légende" />
+        {isText ? <span className="sty-caption-in sty-count" aria-live="polite">{caption.length}/300</span>
+          : <input className="sty-caption-in" maxLength={200} value={caption} onChange={e => setCaption(e.target.value)} placeholder="Ajoute une légende…" aria-label="Légende" />}
         <button className="btn" onClick={send} disabled={busy} data-testid="story-send">{busy ? 'Envoi…' : 'Publier ↗'}</button>
       </div>
     </div>
   );
 }
 
-function StoryViewer({ list, start, me, onClose, toast, onDeleted }) {
+/** My close friends: who sees my « ⭐ Proches » stories. */
+function CloseFriends({ onClose, toast }) {
+  const [ids, setIds] = useState(null);
+  const people = who().people;
+  useEffect(() => { api('GET', '/stories/close').then(d => setIds(new Set(d.ids))).catch(() => setIds(new Set())); }, []);
+  async function save() {
+    try { await api('PUT', '/stories/close', { ids: [...ids] }); toast('⭐ Proches enregistrés', `${ids.size} personne${ids.size > 1 ? 's' : ''}`); onClose(); }
+    catch (e) { toast(e.message, '', 'bad'); }
+  }
+  return createPortal(
+    <Sheet open title="⭐ Mes proches" onClose={onClose}>
+      <p className="muted small">Seules ces personnes voient tes stories « Proches ». Elles ne savent pas qu'elles sont dans la liste.</p>
+      {!ids ? <p className="muted">Chargement…</p> : !people.length ? <p className="muted">Ajoute d'abord des amis dans Loove.</p> : (
+        <ul className="close-list" data-testid="close-list">
+          {people.map(p => (
+            <li key={p.id}>
+              <label>
+                <Avatar user={p} size={36} />
+                <span>{p.name}</span>
+                <input type="checkbox" checked={ids.has(p.id)} onChange={e => setIds(s => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} />
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button className="btn" onClick={save} disabled={!ids} data-testid="close-save">Enregistrer</button>
+    </Sheet>, document.body);
+}
+
+/** My Souvenirs: my stories once their 24 h are over (private), « Il y a 1 an… » on top. */
+export function Souvenirs({ onClose, toast }) {
+  const [d, setD] = useState(null);
+  const [open, setOpen] = useState(null);
+  const load = () => api('GET', '/stories/souvenirs').then(setD).catch(() => setD({ souvenirs: [], onThisDay: [] }));
+  useEffect(() => { load(); }, []);
+  async function del(x) {
+    if (!confirm('Supprimer ce souvenir pour toujours ?')) return;
+    try { await api('DELETE', `/stories/souvenirs/${x.id}`); setOpen(null); load(); } catch (e) { toast(e.message, '', 'bad'); }
+  }
+  const years = x => new Date().getFullYear() - new Date(x.at).getFullYear();
+  const day = x => new Date(x.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return createPortal(
+    <Sheet open title="📸 Mes souvenirs" onClose={onClose}>
+      <div data-testid="souvenirs">
+        {!d ? <p className="muted">Chargement…</p> : (<>
+          {d.onThisDay.length > 0 && (
+            <div className="sv-day">
+              <b>✨ Il y a {years(d.onThisDay[0])} an{years(d.onThisDay[0]) > 1 ? 's' : ''}, ce jour-là</b>
+              <div className="sv-grid">{d.onThisDay.map(x => <SvTile key={x.id} x={x} onOpen={setOpen} />)}</div>
+            </div>
+          )}
+          {!d.souvenirs.length ? <p className="muted">Tes stories viennent ici une fois leurs 24 heures passées. Toi seul·e les vois.</p> : (<>
+            <p className="muted small">Gardées 2 ans, visibles par toi seul·e. Les vidéos ne sont pas gardées.</p>
+            <div className="sv-grid">{d.souvenirs.map(x => <SvTile key={x.id} x={x} onOpen={setOpen} />)}</div>
+          </>)}
+        </>)}
+      </div>
+      {open && (
+        <div className="sv-open" role="dialog" aria-label="Souvenir">
+          <SvTile x={open} big />
+          <p><b>{day(open)}</b>{open.caption && open.kind !== 'text' ? ` · ${open.caption}` : ''}{open.place?.name ? ` · 📍 ${open.place.name}` : ''}</p>
+          <div className="sv-btns"><button className="btn ghost" onClick={() => del(open)}>Supprimer</button><button className="btn" onClick={() => setOpen(null)}>Fermer</button></div>
+        </div>
+      )}
+    </Sheet>, document.body);
+}
+function SvTile({ x, onOpen, big = false }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => { let l = true; loadMedia(x.media).then(u => l && setUrl(u)); return () => { l = false; }; }, [x.media]);
+  const inner = x.kind === 'text' ? <span className={`sv-text sty-text bg${x.bg || 0}`}><span>{x.caption}</span></span> : url ? <img src={url} alt={x.caption || 'Souvenir'} /> : <span className="sv-load" />;
+  if (big) return <div className="sv-big">{inner}</div>;
+  return <button type="button" className="sv-tile" onClick={() => onOpen(x)} aria-label={`Souvenir du ${new Date(x.at).toLocaleDateString('fr-FR')}`}>{inner}</button>;
+}
+
+/** Mounted once: opens a story from anywhere (a bubble on the map), and the Souvenirs. */
+export function StoryHost({ me, toast = gToast }) {
+  const [list, reload] = useStories();
+  const [open, setOpen] = useState(null); // { gi, si }
+  const [sv, setSv] = useState(false);
+  useEffect(() => {
+    const go = e => {
+      const { userId, storyId } = e.detail || {};
+      const run = l => { const gi = (l || []).findIndex(g => g.user.id === userId); if (gi < 0) { toast('Cette story n\'est plus là', '', 'bad'); return; } const si = Math.max(0, l[gi].stories.findIndex(x => x.id === storyId)); setOpen({ gi, si, l }); };
+      api('GET', '/stories').then(d => run(d.stories)).catch(() => run(list));
+    };
+    const so = () => setSv(true);
+    window.addEventListener('dm-story-open', go); window.addEventListener('dm-souvenirs-open', so);
+    return () => { window.removeEventListener('dm-story-open', go); window.removeEventListener('dm-souvenirs-open', so); };
+  }, [list, toast]);
+  return <>
+    {open && createPortal(<StoryViewer list={open.l} start={open.gi} startAt={open.si} me={me} toast={toast} onClose={() => { setOpen(null); reload(); }} onDeleted={reload} />, document.body)}
+    {sv && <Souvenirs onClose={() => setSv(false)} toast={toast} />}
+  </>;
+}
+
+function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDeleted }) {
   const [gi, setGi] = useState(start);
   const g = list[gi];
-  const [si, setSi] = useState(() => Math.max(0, list[start].stories.findIndex(s => !s.seen)));
+  const [si, setSi] = useState(() => startAt ?? Math.max(0, list[start].stories.findIndex(s => !s.seen)));
   const s = g?.stories[si];
   const [url, setUrl] = useState(null);
   const [prog, setProg] = useState(0);
@@ -233,19 +364,20 @@ function StoryViewer({ list, start, me, onClose, toast, onDeleted }) {
 
   return (
     <div ref={sw} className="sty-full" role="dialog" aria-modal="true" aria-label={`Story de ${g.user.name}`} data-testid="story-viewer">
-      {url ? (s.kind === 'video' ? <video ref={video} key={s.id} src={url} className="sty-media" playsInline autoPlay /> : <img key={s.id} src={url} alt={s.caption || `Story de ${g.user.name}`} className="sty-media" />)
+      {s.kind === 'text' ? <div key={s.id} className={`sty-media sty-text bg${s.bg || 0}`}><p>{s.caption}</p></div>
+        : url ? (s.kind === 'video' ? <video ref={video} key={s.id} src={url} className="sty-media" playsInline autoPlay /> : <img key={s.id} src={url} alt={s.caption || `Story de ${g.user.name}`} className="sty-media" />)
         : <div className="sty-media sty-loading" aria-label="Chargement" />}
       <div className="sty-bars" aria-hidden="true">{g.stories.map((x, i) => <i key={x.id}><b style={{ transform: `scaleX(${i < si ? 1 : i > si ? 0 : prog})` }} /></i>)}</div>
       <div className="sty-head">
         <Avatar user={g.user} size={34} />
-        <b>{mine ? 'Ta story' : g.user.name}</b><small>{ago(s.at)}</small>
+        <b>{mine ? 'Ta story' : g.user.name}</b><small>{ago(s.at)}{mine && s.audience === 'couple' ? ' · 💞 Couple' : mine && s.audience === 'close' ? ' · ⭐ Proches' : ''}</small>
         {mine && <button className="sty-icon" onClick={del} aria-label="Supprimer cette story">🗑</button>}
         <button className="sty-icon" onClick={onClose} aria-label="Fermer la story">✕</button>
       </div>
       {/* tap left = back, right = next, hold = pause */}
       <button className="sty-tap l" aria-label="Story précédente" onClick={prev} onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onPointerLeave={() => setPaused(false)} />
       <button className="sty-tap r" aria-label="Story suivante" onClick={next} onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onPointerLeave={() => setPaused(false)} />
-      {s.caption && <p className={`sty-caption${s.place ? ' with-place' : ''}`}>{s.caption}</p>}
+      {s.caption && s.kind !== 'text' && <p className={`sty-caption${s.place ? ' with-place' : ''}`}>{s.caption}</p>}
       {s.place && (
         <button className="sty-place" data-testid="story-place" onClick={() => { const p = s.place; onClose(); window.dispatchEvent(new CustomEvent('dm-open', { detail: { kind: 'story_place', place: { ...p, name: p.name || `Story de ${g.user.name}` } } })); }}
           aria-label={`Voir sur la carte : ${s.place.name || 'lieu de la story'}`}>

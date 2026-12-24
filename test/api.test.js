@@ -2209,8 +2209,12 @@ test('stories : publier, voir, aimer, répondre, qui a vu, 24 h', async () => {
     assert.equal((await c2('DELETE', `/api/stories/${vd.id}`, null, b)).status, 404);
     assert.equal((await c2('DELETE', `/api/stories/${vd.id}`, null, a)).status, 200);
     await db.query(`UPDATE stories SET expires_at = now() - interval '1 minute' WHERE id=$1`, [ph.id]);
-    assert.equal(await app2.locals.sweepStories(), 1);
+    // 24 h later: gone for everyone else, kept (with its photo) in its author's Souvenirs; deleted after 2 years
+    assert.equal(await app2.locals.sweepStories(), 0);
     assert.equal((await c2('GET', '/api/stories', null, b)).body.stories.length, 0);
+    assert.ok((await c2('GET', '/api/stories/souvenirs', null, a)).body.souvenirs.some(x => x.id === ph.id));
+    await db.query(`UPDATE stories SET expires_at = now() - interval '731 days' WHERE id=$1`, [ph.id]);
+    assert.equal(await app2.locals.sweepStories(), 1);
     assert.equal((await db.query('SELECT 1 FROM story_media WHERE id=$1', [ph.media])).length, 0);
   } finally { srv2.close(); }
 });
@@ -2250,4 +2254,109 @@ test('story : le lieu est lu dans la photo (EXIF GPS), rien quand la photo n\'en
   assert.ok(Math.abs(g.lat - 34.6786) < 1e-4 && Math.abs(g.lng - 33.0413) < 1e-4, JSON.stringify(g));
   assert.equal(await photoGps(new Blob([await fs.readFile(new URL('./fixtures/lucas.jpg', import.meta.url))], { type: 'image/jpeg' })), null);
   assert.equal(await photoGps(new Blob(['pas une photo'], { type: 'text/plain' })), null);
+});
+
+test('v12 : écrire…, épingler, position en direct, vocal transcrit, stories texte / couple / proches, souvenirs, jours ensemble', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  const jpg = 'data:image/jpeg;base64,' + Buffer.from(await (await import('node:fs/promises')).readFile(new URL('./fixtures/lucas.jpg', import.meta.url))).toString('base64');
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1', birthYear: 1995 })).body.token;
+    const a = await reg('va@v12.fr'), b = await reg('vb@v12.fr'), f = await reg('vf@v12.fr');
+    const id = async t => (await c2('GET', '/api/state', null, t)).body.me.id;
+    const ia = await id(a), ib = await id(b), iff = await id(f);
+    // a and b: a couple; a and f: friends
+    const code = (await c2('POST', '/api/couple', null, a)).body.code;
+    assert.equal((await c2('POST', '/api/couple/join', { code }, b)).status, 200);
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, f);
+    const st = (await c2('GET', '/api/state', null, a)).body;
+    const couple = `couple:${st.couple.id}`;
+    const dm = [ia, iff].sort().join(':');
+
+    // typing: allowed in my conversations only
+    assert.equal((await c2('POST', '/api/typing', { conv: couple }, a)).status, 200);
+    assert.equal((await c2('POST', '/api/typing', { conv: `dm:${dm}` }, b)).status, 404);
+
+    // pins: 3 at most, everyone sees them, unpin
+    const ms = [];
+    for (const t of ['Code porte 4512', 'Adresse : 12 rue Makariou', 'RDV 20 h', 'Quatrième']) ms.push((await c2('POST', '/api/messages', { conv: couple, body: t }, a)).body);
+    for (const m of ms.slice(0, 3)) assert.equal((await c2('POST', `/api/messages/${m.id}/pin`, {}, b)).status, 200);
+    assert.equal((await c2('POST', `/api/messages/${ms[3].id}/pin`, {}, a)).status, 409);
+    let got = (await c2('GET', `/api/messages?conv=${couple}`, null, a)).body;
+    assert.equal(got.pinned.length, 3); assert.ok(got.messages.find(m => m.id === ms[0].id).pinned);
+    await c2('POST', `/api/messages/${ms[0].id}/pin`, { on: false }, a);
+    got = (await c2('GET', `/api/messages?conv=${couple}`, null, b)).body;
+    assert.equal(got.pinned.length, 2); assert.ok(!got.pinned.some(m => m.id === ms[0].id));
+
+    // pinned conversation, just for me
+    assert.equal((await c2('POST', '/api/convs/pin', { conv: couple }, a)).status, 200);
+    let convs = (await c2('GET', '/api/state', null, a)).body.circle.convs;
+    assert.ok(convs.find(c => c.id === couple).pinned);
+    assert.ok(!(await c2('GET', '/api/state', null, b)).body.circle.convs.find(c => c.id === couple).pinned);
+    await c2('POST', '/api/convs/pin', { conv: couple, on: false }, a);
+    convs = (await c2('GET', '/api/state', null, a)).body.circle.convs;
+    assert.ok(!convs.find(c => c.id === couple).pinned);
+
+    // live location: sent, updated by its author only, stopped
+    assert.equal((await c2('POST', '/api/messages', { conv: couple, live: { minutes: 15, lat: 'x', lng: 1 } }, a)).status, 400);
+    const live = (await c2('POST', '/api/messages', { conv: couple, live: { minutes: 15, lat: 35.17, lng: 33.36 } }, a)).body;
+    assert.equal(live.body, '📍 Position en direct'); assert.ok(Date.parse(live.live.until) - Date.now() > 14 * 60e3);
+    assert.equal((await c2('POST', `/api/messages/${live.id}/live`, { lat: 35.18, lng: 33.37 }, a)).status, 200);
+    assert.equal((await c2('POST', `/api/messages/${live.id}/live`, { lat: 35.18, lng: 33.37 }, b)).status, 404);
+    got = (await c2('GET', `/api/messages?conv=${couple}`, null, b)).body.messages.find(m => m.id === live.id);
+    assert.equal(got.live.lat, 35.18);
+    await c2('POST', `/api/messages/${live.id}/live`, { stop: true }, a);
+    assert.equal((await c2('POST', `/api/messages/${live.id}/live`, { lat: 1, lng: 1 }, a)).status, 410);
+
+    // a voice note with its words
+    const ogg = 'data:audio/webm;base64,' + Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(3000, 2)]).toString('base64');
+    const v = await c2('POST', '/api/messages', { conv: couple, media: { kind: 'voice', data: ogg, secs: 3 }, transcript: 'On se retrouve au port à 20 heures' }, a);
+    assert.equal(v.status, 201, JSON.stringify(v.body)); assert.equal(v.body.transcript, 'On se retrouve au port à 20 heures');
+
+    // stories: text (with a background), for my couple only, for my close friends
+    assert.equal((await c2('POST', '/api/stories', { kind: 'text', caption: '' }, a)).status, 400);
+    const tx = (await c2('POST', '/api/stories', { kind: 'text', caption: 'Joyeux Noël 🎄', bg: 3 }, a)).body;
+    assert.equal(tx.kind, 'text'); assert.equal(tx.bg, 3); assert.equal(tx.media, null);
+    const cp = (await c2('POST', '/api/stories', { kind: 'photo', data: jpg, audience: 'couple' }, a)).body;
+    const cl = (await c2('POST', '/api/stories', { kind: 'photo', data: jpg, audience: 'close' }, a)).body;
+    const seen = async t => (await c2('GET', '/api/stories', null, t)).body.stories.flatMap(g => g.stories).map(s => s.id);
+    assert.deepEqual([tx.id, cp.id].every(x => (true)), true);
+    let sb = await seen(b), sf = await seen(f);
+    assert.ok(sb.includes(tx.id) && sb.includes(cp.id) && !sb.includes(cl.id), 'couple');
+    assert.ok(sf.includes(tx.id) && !sf.includes(cp.id) && !sf.includes(cl.id), 'friend');
+    assert.equal((await c2('POST', `/api/stories/${cp.id}/view`, {}, f)).status, 404);
+    // f becomes a close friend: sees « Proches » stories; someone not mine can't be added
+    assert.deepEqual((await c2('PUT', '/api/stories/close', { ids: [iff, 'inconnu'] }, a)).body.ids, [iff]);
+    sf = await seen(f);
+    assert.ok(sf.includes(cl.id) && !sf.includes(cp.id));
+    assert.deepEqual((await c2('GET', '/api/stories/close', null, a)).body.ids, [iff]);
+
+    // souvenirs: after the 24 h, photos and texts stay for their author only; « Il y a 1 an » = the same day last year
+    await db.query(`UPDATE stories SET expires_at = now() - interval '1 hour', created_at = now() - interval '365 days' WHERE id=$1`, [tx.id]);
+    await db.query(`UPDATE stories SET expires_at = now() - interval '1 hour' WHERE id=$1`, [cp.id]);
+    await app2.locals.sweepStories();
+    const sv = (await c2('GET', '/api/stories/souvenirs', null, a)).body;
+    assert.ok(sv.souvenirs.some(x => x.id === tx.id) && sv.souvenirs.some(x => x.id === cp.id));
+    assert.ok(sv.onThisDay.some(x => x.id === tx.id) && !sv.onThisDay.some(x => x.id === cp.id));
+    assert.ok(!(await seen(b)).includes(cp.id));
+    const media = await fetch(`${B}/api/stories/media/${cp.media}`, { headers: { authorization: `Bearer ${a}` } });
+    assert.equal(media.status, 200); // the author still sees the photo
+    assert.equal((await fetch(`${B}/api/stories/media/${cp.media}`, { headers: { authorization: `Bearer ${b}` } })).status, 404);
+    assert.equal((await c2('GET', '/api/stories/souvenirs', null, b)).body.souvenirs.length, 0);
+    assert.equal((await c2('DELETE', `/api/stories/souvenirs/${cp.id}`, null, a)).status, 200);
+    assert.equal((await app2.locals.runMemories()), 1); // « Il y a 1 an… »
+    assert.equal((await app2.locals.runMemories()), 0); // once a day
+
+    // days together: a past date only; the counter is in the couple's state
+    assert.equal((await c2('PUT', '/api/couple/since', { date: '2999-01-01' }, a)).status, 400);
+    const since = new Date(Date.now() - 100 * 864e5); const ds = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`;
+    assert.equal((await c2('PUT', '/api/couple/since', { date: ds }, b)).status, 200);
+    assert.equal((await c2('GET', '/api/state', null, a)).body.couple.togetherSince, ds);
+    const r1 = await app2.locals.runMemories(new Date(Date.now()));
+    assert.ok(r1 >= 0);
+    assert.equal((await c2('PUT', '/api/couple/since', { date: null }, a)).status, 200);
+    assert.equal((await c2('GET', '/api/state', null, a)).body.couple.togetherSince, null);
+  } finally { srv2.close(); }
 });

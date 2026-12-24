@@ -105,7 +105,7 @@ async def main():
             await moi.wait_for_timeout(1600)
             await dm.locator(".rec-bar").get_by_role("button", name="Envoyer").click()
             await expect(dl.locator(".b-voice")).to_be_visible(timeout=10000)
-            await expect(dl.locator(".b-voice button")).to_be_enabled(timeout=8000)
+            await expect(dl.locator(".b-voice button").first.first).to_be_enabled(timeout=8000)
             await dl.locator(".b-voice").get_by_role("button", name="Écouter le vocal").click()
             await moi.screenshot(path=str(SHOTS / "ex1-chat-media.png"))
 

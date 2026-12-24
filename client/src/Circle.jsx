@@ -4,7 +4,8 @@ import { useSwipeClose } from './gestures.js';
 const QR = later(() => import('./QR.jsx'));
 import { Safe } from './ErrorBoundary.jsx';
 import { api, store, seenLabel, fanfare } from './lib.js';
-import { Avatar } from './ui.jsx';
+import { Avatar, Sheet } from './ui.jsx';
+import { LooveDays } from './ChatExtras.jsx';
 import { MOODS } from '../../shared/moods.js';
 const Chat = later(() => import('./Chat.jsx'));
 const Album = later(() => import('./Album.jsx'));
@@ -47,6 +48,8 @@ export function ChatHub({ state, reload, toast }) {
   const c = useCircle(state);
   const [open, setOpen] = useState(false);
   const [convId, setConvId] = useState(null);
+  const [pinFor, setPinFor] = useState(null); // long press on a conversation: pin it
+  const pressT = useRef(0);
   useEffect(() => {
     const h = e => { setOpen(true); setConvId(e.detail?.conv || null); };
     window.addEventListener('dm-chat', h);
@@ -63,8 +66,10 @@ export function ChatHub({ state, reload, toast }) {
   useSwipeClose(hubRef, closeHub, { axis: 'x', enabled: open && !convId });
   if (!open) return null;
   const conv = convId && c.convs.find(v => v.id === convId);
-  if (conv) return <Safe name="discussion" onClose={() => setConvId(null)}><Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} walls={state.circle?.walls} /></Safe>;
-  const list = [...c.convs].sort((a, b) => (a.kind === 'couple' ? -1 : b.kind === 'couple' ? 1 : (b.last?.at || '').localeCompare(a.last?.at || '')));
+  if (conv) return <Safe name="discussion" onClose={() => setConvId(null)}><Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} walls={state.circle?.walls} since={state.couple?.togetherSince || null} /></Safe>;
+  // pinned first (latest pinned on top), then the couple, then the most recent
+  const list = [...c.convs].sort((a, b) => (!!b.pinned - !!a.pinned) || (a.pinned && b.pinned ? b.pinned.localeCompare(a.pinned) : 0)
+    || (a.kind === 'couple' ? -1 : b.kind === 'couple' ? 1 : (b.last?.at || '').localeCompare(a.last?.at || '')));
   return (
     <div ref={hubRef} className="chat hub" role="dialog" aria-modal="true" aria-label="Discussions">
       <header className="chat-h">
@@ -74,11 +79,14 @@ export function ChatHub({ state, reload, toast }) {
       <StoriesBar me={state.me} toast={toast} />
       <ul className="convs">
         {list.map(v => (
-          <li key={v.id}>
-            <button onClick={() => setConvId(v.id)} data-testid="conv">
+          <li key={v.id} className={v.pinned ? 'pinned' : ''}>
+            <button onClick={() => { if (pressT.current === 'done') { pressT.current = 0; return; } setConvId(v.id); }} data-testid="conv"
+              onPointerDown={() => { clearTimeout(pressT.current); pressT.current = setTimeout(() => { pressT.current = 'done'; navigator.vibrate?.(12); setPinFor(v); }, 500); }}
+              onPointerUp={() => { if (pressT.current !== 'done') clearTimeout(pressT.current); }} onPointerLeave={() => { if (pressT.current !== 'done') clearTimeout(pressT.current); }}
+              onContextMenu={e => { e.preventDefault(); setPinFor(v); }}>
               {v.kind === 'circle' ? <span className="gface" aria-hidden="true">{v.emoji || '👥'}</span> : <Avatar user={v.person} size={42} rel={v.kind === 'couple' ? 'couple' : 'friend'} />}
               <span className="cv-tx">
-                <b>{v.title}{v.kind === 'couple' && ' 💞'}</b>
+                <b>{v.pinned && <span className="cv-pin" aria-label="Épinglée">📌</span>}{v.title}{v.kind === 'couple' && (state.couple?.togetherSince ? <LooveDays date={state.couple.togetherSince} /> : ' 💞')}</b>
                 <small>{v.last ? `${v.last.from === state.me.id ? 'Toi : ' : v.kind === 'circle' ? `${c.names[v.last.from] || ''} : ` : ''}${v.last.body}` : v.kind === 'circle' ? `${v.with.length + 1} membres` : seenLabel(v.person) || 'Écris-lui !'}</small>
               </span>
               <span className="cv-side">
@@ -89,6 +97,13 @@ export function ChatHub({ state, reload, toast }) {
           </li>
         ))}
       </ul>
+      {pinFor && (
+        <Sheet open title={pinFor.title} onClose={() => setPinFor(null)}>
+          <button className="btn" data-testid="conv-pin" onClick={async () => { const v = pinFor; setPinFor(null); try { await api('POST', '/convs/pin', { conv: v.id, on: !v.pinned }); reload(); toast(v.pinned ? 'Discussion désépinglée' : '📌 Discussion épinglée en haut'); } catch (e) { toast(e.message, '', 'bad'); } }}>
+            {pinFor.pinned ? 'Retirer l\'épingle' : '📌 Épingler en haut'}
+          </button>
+        </Sheet>
+      )}
       <div className="hub-foot">
         <button className="btn ghost" onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'circle' } })); }}>Nouveau cercle 👥</button>
         <button className="btn" onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); }}>Inviter quelqu'un</button>

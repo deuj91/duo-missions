@@ -498,6 +498,21 @@ CREATE INDEX IF NOT EXISTS stories_user ON stories(user_id, created_at);
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_name TEXT;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_lat DOUBLE PRECISION;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_lng DOUBLE PRECISION;
+-- V46: stories for some people only, text stories, close friends; messages: transcript of a voice note, live location, pins;
+-- pinned conversations; the day a couple got together; memory reminders sent
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS bg SMALLINT;
+CREATE TABLE IF NOT EXISTS close_friends (user_id TEXT NOT NULL, friend_id TEXT NOT NULL, PRIMARY KEY (user_id, friend_id));
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS transcript TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_until TIMESTAMPTZ;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_lat DOUBLE PRECISION;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_lng DOUBLE PRECISION;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_at TIMESTAMPTZ;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by TEXT;
+CREATE TABLE IF NOT EXISTS conv_pins (user_id TEXT NOT NULL, conv TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, conv));
+ALTER TABLE couples ADD COLUMN IF NOT EXISTS together_since DATE;
+CREATE TABLE IF NOT EXISTS memory_pings (user_id TEXT NOT NULL, day DATE NOT NULL, kind TEXT NOT NULL DEFAULT 'memory', PRIMARY KEY (user_id, day, kind));
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
