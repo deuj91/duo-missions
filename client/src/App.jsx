@@ -197,7 +197,7 @@ export default function App() {
     if (!state) return;
     const seen = new Map();
     for (const p of [state.partner, ...(state.circle?.friends || []), ...Object.values(state.circle?.people || {})]) if (p && p.id !== state.me.id && !seen.has(p.id)) seen.set(p.id, { id: p.id, name: p.name, avatarId: p.avatarId || null });
-    window.__looveWho = { couple: !!state.partner, people: [...seen.values()] };
+    window.__looveWho = { couple: !!state.partner, people: [...seen.values()], owned: state.me.owned || [] };
   }, [state]);
   useEffect(() => { const r = () => reload(); window.addEventListener('dm-reload', r); return () => window.removeEventListener('dm-reload', r); }, [reload]);
   stateRef.current = state;

@@ -272,7 +272,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     await api('POST', '/missions', { to: duo.id, title: first.title.slice(0, 60), category: 'sortie', description: `${plan.note} · rendez-vous à ${first.time.slice(11, 16)}`,
       lat: first.place.lat, lng: first.place.lng, address: first.place.address, dueAt: Date.parse(due) > Date.now() + 600_000 ? due : null,
       steps: rest.map(s => ({ title: s.title.slice(0, 60), lat: s.place.lat, lng: s.place.lng, address: s.place.address })) });
-    setPlanOpen(false); await reload(); toast(`Soirée envoyée à ${duo.name} 🗺️`, `${plan.steps.length} étapes, à découvrir une par une`);
+    setPlanOpen(false); await reload(); toast(`Sortie envoyée à ${duo.name} 🗺️`, `${plan.steps.length} étapes, à découvrir une par une`);
   };
   const planShare = async plan => {
     const body = `✨ Programme ${plan.when} :\n${plan.steps.map(s => `${s.time.slice(11, 16)} · ${s.title}${s.place.address ? ` (${s.place.address})` : ''}`).join('\n')}\n${plan.note}`;
@@ -550,6 +550,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
     return () => { cancelAnimationFrame(r); clearTimeout(t); };
   }, [sheet]);
   const pickOnMap = () => { keepCreateScroll(); setPicking(true); setSheet(null); setTab('map'); };
+  // a mission from somewhere else (the wheel of the day…): the « Nouvelle mission » form, already filled in
+  useEffect(() => {
+    const h = e => { const m = e.detail || {}; setSelected(null); setDraft({ ...emptyDraft(), to: duo?.id || null, title: String(m.title || '').slice(0, 60), description: m.description || '', category: m.category || 'surprise' }); setTab('map'); setSheet('create'); };
+    window.addEventListener('dm-create-draft', h);
+    return () => window.removeEventListener('dm-create-draft', h);
+  }, [duo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const placeDraft = async (pos, address) => {
     setDraft(d => ({ ...(d || emptyDraft()), pos, address: address ?? ADDR_WAIT }));
     if (address == null) {

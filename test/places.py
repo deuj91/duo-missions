@@ -227,7 +227,7 @@ async def main():
             # « Itinéraire » guides inside the app; Waze & co and taxis stay one tap away in the guidance
             await p.evaluate("window.dispatchEvent(new CustomEvent('dm-navigate', { detail: { lat: 35.1735, lng: 33.3633, name: 'Bar Le Néon' } }))")
             await expect(p.get_by_test_id("navi")).to_be_visible()
-            await p.get_by_role("button", name="🚕 Taxi, autres applis").click()
+            await p.get_by_role("button", name="Taxi, autres applis").click()
             hrefs = [await a.get_attribute("href") for a in await p.get_by_test_id("navi-apps").locator(".navapps a").all()]
             assert len(hrefs) == 3 and any("35.1735" in h for h in hrefs), hrefs
             await p.get_by_test_id("navi-stop").click()

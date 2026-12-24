@@ -174,7 +174,10 @@ async def main():
             await pb.get_by_test_id("call-accept").click()
             await expect(pa.get_by_test_id("call-status")).to_have_text(re.compile(r"^0:0\d$"), timeout=20000)
             await expect(pb.get_by_test_id("call-status")).to_have_text(re.compile(r"^0:0\d$"), timeout=20000)
-            await pa.wait_for_function("(document.querySelector('.call-remote')?.videoWidth || 0) > 0", timeout=30000)  # the other's picture arrives
+            for _ in range(60):  # the other's picture arrives (checked without eval: the app's rules forbid it)
+                if await pa.evaluate("() => (document.querySelector('.call-remote')?.videoWidth || 0) > 0"): break
+                await pa.wait_for_timeout(500)
+            else: raise AssertionError("pas d'image de l'autre")
             await pa.wait_for_timeout(1500)
             await pb.get_by_test_id("call-hang").click()
             await expect(pa.get_by_test_id("call")).to_have_count(0, timeout=10000)

@@ -513,6 +513,13 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by TEXT;
 CREATE TABLE IF NOT EXISTS conv_pins (user_id TEXT NOT NULL, conv TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, conv));
 ALTER TABLE couples ADD COLUMN IF NOT EXISTS together_since DATE;
 CREATE TABLE IF NOT EXISTS memory_pings (user_id TEXT NOT NULL, day DATE NOT NULL, kind TEXT NOT NULL DEFAULT 'memory', PRIMARY KEY (user_id, day, kind));
+-- V47: public profile (by choice), friend streaks (best kept), the wheel of the day
+ALTER TABLE users ADD COLUMN IF NOT EXISTS handle TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS public_profile BOOLEAN NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users(lower(handle)) WHERE handle IS NOT NULL;
+CREATE TABLE IF NOT EXISTS streak_best (conv TEXT PRIMARY KEY, best INT NOT NULL DEFAULT 0, a TEXT, b TEXT);
+CREATE TABLE IF NOT EXISTS wheel_spins (user_id TEXT NOT NULL, day DATE NOT NULL, prize TEXT NOT NULL, points INT NOT NULL DEFAULT 0, data TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, day));
+CREATE INDEX IF NOT EXISTS messages_conv_at ON messages(conv, created_at);
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

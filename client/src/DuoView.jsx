@@ -10,6 +10,8 @@ import ShopList from './ShopList.jsx';
 import StoriesBar from './Stories.jsx';
 import LoyaltyCard from './Loyalty.jsx';
 import { TogetherCard, SouvenirsRow } from './Together.jsx';
+import { WheelRow } from './Wheel.jsx';
+import { ThemesRow, ProfileRow } from './Themes.jsx';
 import { dayKey } from '../../shared/challenges.js';
 
 const HEART = 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z';
@@ -173,7 +175,10 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
       <StoriesBar me={me} toast={toast} />
       <TogetherCard couple={state.couple} partner={state.partner} reload={() => window.dispatchEvent(new Event('dm-reload'))} toast={toast} />
       <LoyaltyCard />
+      <WheelRow />
       <SouvenirsRow />
+      <ThemesRow hasCouple={true} />
+      <ProfileRow me={me} />
       <section className="stage hero" aria-label="Votre duo">
         <div className="portraits fighters">
           <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} onThink={thought} mood={state.moods?.[left.id]} birthday={left.id === me.id ? me.birthDate : left.birthday} />
@@ -195,7 +200,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
           <b className="hearts">{[0, 1, 2, 3].map(i => <svg key={i} width="15" height="15" viewBox="0 0 24 24" fill={i < hearts ? '#ff3d8b' : 'rgba(255,255,255,.18)'} aria-hidden="true"><path d={HEART} /></svg>)}<span className="hn">{hearts}/4</span></b>
         </div>
       </div>
-      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Organiser une soirée</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div></div>}
+      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div></div>}
 
       {recap}
       <Compat a={me.birthDate} b={partner.birthday} nameA={me.name} nameB={partner.name} />

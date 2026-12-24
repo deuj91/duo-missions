@@ -7,6 +7,8 @@ import { ThinkButton } from './Think.jsx';
 import StoriesBar from './Stories.jsx';
 import LoyaltyCard from './Loyalty.jsx';
 import { SouvenirsRow } from './Together.jsx';
+import { WheelRow } from './Wheel.jsx';
+import { ThemesRow, ProfileRow } from './Themes.jsx';
 import { Avatar, useAvatar } from './ui.jsx';
 
 /* « Mon duo du moment » : the person shown next to me at the top, chosen in one tap (my couple or a friend).
@@ -90,7 +92,10 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
     <div className="view duo friend-duo" tabIndex={-1}>
       <StoriesBar me={me} />
       <LoyaltyCard />
+      <WheelRow />
       <SouvenirsRow />
+      <ThemesRow hasCouple={false} />
+      <ProfileRow me={me} />
       <section className="stage hero" aria-label={`Votre duo : ${me.name} et ${duo.name}`}>
         <div className="portraits fighters">
           <div className="fighter left mine"><Face user={me} color="#4fb3ff" /><div className="f-info"><div className="pname">{me.name}</div></div></div>
@@ -107,7 +112,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
           </button>
         ))}
       </div>
-      <div className="think-row"><div className="think-btns"><ThinkButton user={duo} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Organiser une soirée</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div>
+      <div className="think-row"><div className="think-btns"><ThinkButton user={duo} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div>
       {recap}
       <Compat a={me.birthDate} b={duo.birthday} nameA={me.name} nameB={duo.name} />
       <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>

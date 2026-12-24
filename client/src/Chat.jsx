@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LiveCard, LivePicker, PinnedBar, TypingDots, useTypers, useTypingSignal, herePos, rememberLive, forgetLive, LooveDays } from './ChatExtras.jsx';
+import { LiveCard, LivePicker, PinnedBar, TypingDots, useTypers, useTypingSignal, herePos, rememberLive, forgetLive, LooveDays, StreakBadge } from './ChatExtras.jsx';
 import { useSwipeClose } from './gestures.js';
 import { api, seenLabel, compressImage, loadImage, outbox, flushOutbox } from './lib.js';
 import { WallPicker, useWallStyle, wallFor } from './Wall.jsx';
@@ -104,8 +104,11 @@ function StickerPanel({ onSticker, onGif, onClose, tier = 'bronze' }) {
       </div>
       {tab === 'st' ? (
         <div className="stk-grid">{STICKERS.map(st => {
-          const locked = st.tier && tierIndex(tier) < tierIndex(st.tier);
-          return <button key={st.id} type="button" className={locked ? 'locked' : ''} disabled={locked} onClick={() => onSticker(st.id)} aria-label={locked ? `Sticker ${st.t}, débloqué au palier ${TIERS[tierIndex(st.tier)].name}` : `Sticker ${st.t}`}><Sticker id={st.id} />{locked && <span className="stk-lock">🔒 {TIERS[tierIndex(st.tier)].name}</span>}</button>;
+          const owned = window.__looveWho?.owned || [];
+          const rareLocked = st.rare && !owned.includes(`sticker-${st.id}`);
+          const locked = rareLocked || (st.tier && tierIndex(tier) < tierIndex(st.tier));
+          const why = rareLocked ? 'Roue' : st.tier ? TIERS[tierIndex(st.tier)].name : '';
+          return <button key={st.id} type="button" className={`${locked ? 'locked' : ''}${st.rare ? ' rare' : ''}`} disabled={locked} onClick={() => onSticker(st.id)} aria-label={locked ? (rareLocked ? `Sticker rare ${st.t}, à gagner à la roue du jour` : `Sticker ${st.t}, débloqué au palier ${why}`) : `Sticker ${st.t}`}><Sticker id={st.id} />{locked && <span className="stk-lock">🔒 {why}</span>}</button>;
         })}</div>
       ) : (
         <>
@@ -481,7 +484,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       <header className="chat-h">
         <button className="chat-back" onClick={onClose} aria-label="Retour aux discussions">‹</button>
         {group ? <span className="gface" aria-hidden="true">{conv.emoji || '👥'}</span> : <Avatar user={partner} size={34} rel={conv.kind === 'couple' ? 'couple' : 'friend'} />}
-        <div className="chat-who"><b>{conv.title}</b>{(status || (conv.kind === 'couple' && since)) && <span className="who-sub">{conv.kind === 'couple' && since && <LooveDays date={since} />}{status && <small className={!group && partner.online ? 'on' : ''}>{status}</small>}</span>}</div>
+        <div className="chat-who"><b>{conv.title}</b>{(status || (conv.kind === 'couple' && since) || conv.streak?.n >= 2) && <span className="who-sub">{conv.kind === 'couple' && since && <LooveDays date={since} />}{conv.kind === 'dm' && <StreakBadge streak={conv.streak} />}{status && <small className={!group && partner.online ? 'on' : ''}>{status}</small>}</span>}</div>
         {!group && <button className="chat-callbtn" onClick={() => window.dispatchEvent(new CustomEvent('dm-call-start', { detail: { conv: conv.id, video: false, otherId: partner.id } }))} aria-label={`Appeler ${conv.title}`} data-testid="call-audio">📞</button>}
         {!group && <button className="chat-callbtn" onClick={() => window.dispatchEvent(new CustomEvent('dm-call-start', { detail: { conv: conv.id, video: true, otherId: partner.id } }))} aria-label={`Appel vidéo avec ${conv.title}`} data-testid="call-video">🎥</button>}
         <button className="chat-findbtn" onClick={() => setFind(f => (f ? null : { q: '', res: null }))} aria-pressed={!!find} aria-label="Rechercher dans la discussion">

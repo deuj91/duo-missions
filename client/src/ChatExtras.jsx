@@ -45,22 +45,28 @@ export function nextRound(date) {
   return next ? { ...next, in: next.n - n } : null;
 }
 
-export function LooveDays({ date, size = 'sm', label = true }) {
-  const n = daysSince(date);
+/** the same rings for a friend streak (gold), with ⏳ when it ends tonight */
+export function StreakBadge({ streak, size = 'sm' }) {
+  if (!streak || streak.n < 2) return null;
+  return <LooveDays n={streak.n} size={size} kind="streak" risk={streak.risk} label={`Série de ${streak.n} jours${streak.risk ? ', elle s\'arrête à minuit' : ''}`} />;
+}
+export function LooveDays({ date, n: given = null, size = 'sm', label = true, kind = 'couple', risk = false }) {
+  const n = given ?? daysSince(date);
   if (n == null) return null;
   const big = n >= 1000;
   return (
-    <span className={`loove-days ${size}${n > 0 && (n % 100 === 0 || n % 365 === 0) ? ' party' : ''}`} title={`${n} jours ensemble`} aria-label={label ? `${n} jours ensemble` : undefined} data-testid="loove-days">
+    <span className={`loove-days ${size} ${kind}${kind === 'couple' && n > 0 && (n % 100 === 0 || n % 365 === 0) ? ' party' : ''}${risk ? ' risk' : ''}`} title={typeof label === 'string' ? label : `${n} jours ensemble`} aria-label={label ? (typeof label === 'string' ? label : `${n} jours ensemble`) : undefined} data-testid={kind === 'streak' ? 'streak' : 'loove-days'}>
       <svg viewBox="0 0 44 28" aria-hidden="true">
         <defs>
-          <linearGradient id="ldp" x1="0" x2="1"><stop offset="0" stopColor="#ff3d8b" /><stop offset="1" stopColor="#ff7ab3" /></linearGradient>
-          <linearGradient id="ldc" x1="0" x2="1"><stop offset="0" stopColor="#2ee6ff" /><stop offset="1" stopColor="#7c5cff" /></linearGradient>
+          <linearGradient id={`ldp-${kind}`} x1="0" x2="1">{kind === 'streak' ? <><stop offset="0" stopColor="#ffb347" /><stop offset="1" stopColor="#ff7a2d" /></> : <><stop offset="0" stopColor="#ff3d8b" /><stop offset="1" stopColor="#ff7ab3" /></>}</linearGradient>
+          <linearGradient id={`ldc-${kind}`} x1="0" x2="1">{kind === 'streak' ? <><stop offset="0" stopColor="#ffe066" /><stop offset="1" stopColor="#ffb347" /></> : <><stop offset="0" stopColor="#2ee6ff" /><stop offset="1" stopColor="#7c5cff" /></>}</linearGradient>
         </defs>
-        <circle cx="15" cy="14" r="10.5" fill="none" stroke="url(#ldp)" strokeWidth="3.4" />
-        <circle cx="29" cy="14" r="10.5" fill="none" stroke="url(#ldc)" strokeWidth="3.4" />
-        <path d="M22 5.6a10.5 10.5 0 0 1 0 16.8" fill="none" stroke="url(#ldp)" strokeWidth="3.4" />
+        <circle cx="15" cy="14" r="10.5" fill="none" stroke={`url(#ldp-${kind})`} strokeWidth="3.4" />
+        <circle cx="29" cy="14" r="10.5" fill="none" stroke={`url(#ldc-${kind})`} strokeWidth="3.4" />
+        <path d="M22 5.6a10.5 10.5 0 0 1 0 16.8" fill="none" stroke={`url(#ldp-${kind})`} strokeWidth="3.4" />
       </svg>
       <b className={big ? 'big' : ''}>{n}</b>
+      {risk && <i className="ld-risk" aria-hidden="true">⏳</i>}
     </span>
   );
 }

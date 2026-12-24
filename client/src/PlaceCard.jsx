@@ -81,7 +81,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
     <article className="mcard placecard" aria-label={`Adresse : ${title}`} style={{ '--pc': t.color }}>
       {onSave && !place.mine && (
         <button className={`pc-star${saved ? ' on' : ''}`} disabled={busy || saved} onClick={() => onSave({ ...place, name: title })}
-          aria-label={saved ? 'Dans mes lieux' : 'Enregistrer dans mes lieux'} title={saved ? 'Dans mes lieux' : 'Enregistrer dans mes lieux'}>{saved ? '⭐' : '☆'}</button>
+          aria-label={saved ? 'Dans mes lieux' : 'Enregistrer dans mes lieux'} title={saved ? 'Dans mes lieux' : 'Enregistrer dans mes lieux'}><svg width="20" height="20" viewBox="0 0 24 24" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></svg></button>
       )}
       <button className="x" onClick={onClose} aria-label="Fermer">×</button>
       <div className="mhead">
@@ -185,7 +185,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
           <button className="btn" onClick={() => onMission(place)}>Mission ici</button>
         </div>
         {onOffer && <button className="btn ghost offerbtn" onClick={() => setStep('offer')}>Je passe ici : je lui prends quelque chose ?</button>}
-        {onStreet && <button className="btn ghost svrow" onClick={() => onStreet({ ...place, name: title })}>👀 Voir la rue en vraies images</button>}
+        {onStreet && <button className="btn ghost svrow" onClick={() => onStreet({ ...place, name: title })}>Voir la rue en vraies images</button>}
 
       </>)}
     </article>

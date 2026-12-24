@@ -5,7 +5,14 @@ import { TaxiRow } from './Taxi.jsx';
 /* In-app guidance, turn by turn, like a GPS: the road drawn on the map, the next turn in big, a voice that says it,
    distance and arrival time, a new route as soon as you leave it. No need to go out to Waze or Maps. */
 
-const MODES = [['driving', '🚗', 'En voiture'], ['walking', '🚶', 'À pied'], ['cycling', '🚲', 'À vélo']];
+// line icons (no emoji): car, walker, bike
+const IC = {
+  driving: 'M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11M4 11h16v5H4zM6.5 16v2M17.5 16v2M7 13.5h.01M17 13.5h.01',
+  walking: 'M13 4.5a1.5 1.5 0 1 0 0-.01M10 21l2-6 2.5 2V21M9 12l1.5-4.5 3 1 2 3.5 2.5 1M10.5 7.5 8 9.5 7 13',
+  cycling: 'M5.5 17.5a3 3 0 1 0 0-.01M18.5 17.5a3 3 0 1 0 0-.01M5.5 17.5 9 10h6l3.5 7.5M12 17.5 9 10M14 6.5h2l-1 3.5',
+};
+const Ico = ({ d }) => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+const MODES = [['driving', <Ico key="d" d={IC.driving} />, 'En voiture'], ['walking', <Ico key="w" d={IC.walking} />, 'À pied'], ['cycling', <Ico key="c" d={IC.cycling} />, 'À vélo']];
 const R = 6371000, rad = Math.PI / 180;
 const dist = (a, b) => { const x = (b[0] - a[0]) * rad * Math.cos(((a[1] + b[1]) / 2) * rad), y = (b[1] - a[1]) * rad; return Math.hypot(x, y) * R; };
 // closest point of the route to me: segment index, the point on it, how far I am from the road
@@ -124,7 +131,7 @@ export default function Navigate({ target, pos, accuracy = 0, onRoute, onClose, 
     <div className="navi" data-testid="navi" role="region" aria-label="Guidage">
       <div className="navi-top" aria-live="polite">
         {arrived ? (
-          <div className="navi-turn arrived"><Arrow type="arrive" /><div><b>Tu es arrivé·e 🎉</b><span>{target.name || ''}</span></div></div>
+          <div className="navi-turn arrived"><Arrow type="arrive" /><div><b>Tu es arrivé·e</b><span>{target.name || ''}</span></div></div>
         ) : err ? (
           <div className="navi-turn"><div><b>{err}</b><button className="btn sm" onClick={() => load(pos || from.current, 'start')}>Réessayer</button></div></div>
         ) : !route || !n ? (
@@ -152,10 +159,12 @@ export default function Navigate({ target, pos, accuracy = 0, onRoute, onClose, 
           ))}
         </div>
         <button className="navi-icon" aria-label={mute ? 'Remettre la voix' : 'Couper la voix'} aria-pressed={mute}
-          onClick={() => { const m = !mute; store.set('dm_nav_mute', m ? '1' : '0'); setMute(m); if (m) try { speechSynthesis.cancel(); } catch { /* none */ } }}>{mute ? '🔇' : '🔊'}</button>
+          onClick={() => { const m = !mute; store.set('dm_nav_mute', m ? '1' : '0'); setMute(m); if (m) try { speechSynthesis.cancel(); } catch { /* none */ } }}>{mute
+            ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6" /></svg>
+            : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></svg>}</button>
         <button className="navi-stop" onClick={onClose} data-testid="navi-stop">Arrêter</button>
       </div>
-      <button className="navi-others" onClick={() => setOthers(v => !v)} aria-expanded={others}>🚕 Taxi, autres applis</button>
+      <button className="navi-others" onClick={() => setOthers(v => !v)} aria-expanded={others}>Taxi, autres applis</button>
       {others && (
         <div className="navi-apps" data-testid="navi-apps">
           <div className="navapps">{navApps().map(a => <a key={a.id} className="btn ghost sm" href={a.url(target)} target="_blank" rel="noreferrer" onClick={() => setOthers(false)}>{a.label}</a>)}</div>

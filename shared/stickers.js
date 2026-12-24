@@ -26,5 +26,12 @@ export const STICKERS = [
   { id: 'unicorn', e: '🦄', t: 'Magique', a: 'float', tier: 'diamant' },
   { id: 'fw', e: '🎆', t: 'Feu d\'artifice', a: 'pop', tier: 'diamant' },
   { id: 'infinity', e: '♾️', t: 'Pour toujours', a: 'beat', tier: 'diamant' },
+  // rare: won at the wheel of the day, kept forever
+  { id: 'disco', e: '🪩', t: 'Fiesta', a: 'spin', rare: true },
+  { id: 'alien', e: '👽', t: 'Ovni', a: 'float', rare: true },
+  { id: 'dragon', e: '🐉', t: 'Dragon', a: 'run', rare: true },
+  { id: 'crystal', e: '🔮', t: 'Je le savais', a: 'beat', rare: true },
+  { id: 'robot', e: '🤖', t: 'Bip bip', a: 'pop', rare: true },
+  { id: 'genie', e: '🧞', t: 'Un vœu ?', a: 'float', rare: true },
 ];
 export const stickerOf = id => STICKERS.find(s => s.id === id) || null;

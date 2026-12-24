@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, compressImage, loadImage } from './lib.js';
+import { lockedWall } from '../../shared/unlocks.js';
 
 /* Chat wallpapers: original ready-made themes (drawn for Loove) or a photo from the phone, per conversation or for all */
 export const WALLS = [
   ['vice', 'Coucher Vice'], ['nuit', 'Nuit étoilée'], ['coeurs', 'Cœurs'], ['ocean', 'Océan'], ['aurore', 'Aurore'], ['neon', 'Néon'],
   ['galaxie', 'Galaxie'], ['montagnes', 'Montagnes'], ['motifs', 'Petits dessins'], ['plage', 'Plage'], ['pastel', 'Pastel'], ['confettis', 'Confettis'],
+  // to unlock by playing (Mes thèmes)
+  ['braise', 'Braise'], ['cosmos', 'Cosmos'], ['cristal', 'Cristal'],
 ];
 const LIGHT = new Set(['pastel', 'confettis', 'plage', 'ocean']);
 
@@ -82,10 +85,14 @@ export function WallPicker({ conv, current, partnerName, onClose, onPreview, toa
         <button className={`wp-t photo${pick.wall === 'photo' ? ' on' : ''}`} role="radio" aria-checked={pick.wall === 'photo'} disabled={busy} onClick={() => file.current?.click()}>
           <span>{busy ? '…' : '📷'}<br />Ma photo</span>
         </button>
-        {WALLS.map(([k, l]) => (
-          <button key={k} role="radio" aria-checked={pick.wall === k} aria-label={l} className="wp-t" onClick={() => set({ wall: k, image: null, dim: LIGHT.has(k) ? 10 : pick.dim })}
-            style={{ backgroundImage: `url(/walls/${k}.svg)` }}><span>{l}</span></button>
-        ))}
+        {WALLS.map(([k, l]) => {
+          const lk = lockedWall(k), locked = lk && !(window.__looveWho?.owned || []).includes(lk.id);
+          return (
+            <button key={k} role="radio" aria-checked={pick.wall === k} aria-label={locked ? `${l}, verrouillé : ${lk.how}` : l} className={`wp-t${locked ? ' locked' : ''}`}
+              onClick={() => (locked ? setStatus(`🔒 ${l} : ${lk.how}`) : set({ wall: k, image: null, dim: LIGHT.has(k) ? 10 : pick.dim }))}
+              style={{ backgroundImage: `url(/walls/${k}.svg)` }}><span>{locked ? '🔒 ' : ''}{l}</span></button>
+          );
+        })}
       </div>
       <input ref={file} type="file" accept="image/*" hidden onChange={e => { fromPhone(e.target.files?.[0]); e.target.value = ''; }} aria-label="Photo de la galerie" />
       {pick.wall !== 'none' && (

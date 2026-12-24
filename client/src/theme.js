@@ -1,4 +1,5 @@
 import { eventOf, EVENTS } from '../../shared/events.js';
+import { UNLOCKS } from '../../shared/unlocks.js';
 /* Appearance: dark / light / auto per person (kept on this phone), and an accent colour shared by the couple. */
 export const ACCENTS = [
   ['rose', 'Rose', '#ff3d8b'], ['violet', 'Violet', '#a970ff'], ['bleu', 'Bleu', '#3d9bff'],
@@ -17,7 +18,7 @@ function paint() {
 }
 export function setTheme(c) { put('loove_theme', c); paint(); }
 export function setAccent(a) {
-  const ok = ACCENTS.some(x => x[0] === a) ? a : 'rose';
+  const ok = ACCENTS.some(x => x[0] === a) || UNLOCKS.some(u => u.kind === 'accent' && u.key === a) ? a : 'rose';
   put('loove_accent', ok);
   if (ok === 'rose') delete document.documentElement.dataset.accent; else document.documentElement.dataset.accent = ok;
 }

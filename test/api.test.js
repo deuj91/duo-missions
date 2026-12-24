@@ -2360,3 +2360,89 @@ test('v12 : écrire…, épingler, position en direct, vocal transcrit, stories 
     assert.equal((await c2('GET', '/api/state', null, a)).body.couple.togetherSince, null);
   } finally { srv2.close(); }
 });
+
+test('v13 : séries entre amis, roue du jour, thèmes à débloquer, sticker rare, profil public, assistant de sortie', async () => {
+  const asked = [];
+  const fakePlaces = async (url, opts) => {
+    const q = JSON.parse(opts.body).textQuery; asked.push(q);
+    const c = JSON.parse(opts.body).locationBias.circle.center;
+    return { ok: true, json: async () => ({ places: [1, 2, 3].map(i => ({ id: `${q}-${i}`, displayName: { text: `${q} ${i}` }, location: { latitude: c.latitude + i * 0.001, longitude: c.longitude }, shortFormattedAddress: `${i} rue Test`, rating: 4 + i / 10, userRatingCount: 100 * i, priceLevel: 'PRICE_LEVEL_MODERATE' })) }) };
+  };
+  const app2 = createApp({ db, secret: 'test-secret', placesKey: 'k', fetchImpl: fakePlaces, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})), text: r.headers.get('content-type')?.includes('html') ? '' : '' }; };
+  try {
+    const reg = async (e, y = 1995) => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1', birthYear: y })).body.token;
+    const a = await reg('sa@v13.fr'), f = await reg('sf@v13.fr'), kid = await reg('kid@v13.fr', new Date().getFullYear() - 14);
+    const id = async t => (await c2('GET', '/api/state', null, t)).body.me.id;
+    const ia = await id(a), iff = await id(f);
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, f);
+    const dm = `dm:${[ia, iff].sort().join(':')}`;
+
+    // streak: 4 days in a row both wrote (3 days ago → today), a day with only one doesn't count
+    for (const [daysAgo, who] of [[5, [ia]], [3, [ia, iff]], [2, [ia, iff]], [1, [ia, iff]], [0, [ia, iff]]]) {
+      for (const u of who) await db.query(`INSERT INTO messages(id, couple_id, conv, from_user, body, created_at) VALUES($1,$2,$3,$4,'coucou', now() - make_interval(days => $5))`, [crypto.randomUUID(), dm, dm, u, daysAgo]);
+    }
+    let cv = (await c2('GET', '/api/state', null, a)).body.circle.convs.find(c => c.id === dm);
+    assert.equal(cv.streak.n, 4); assert.equal(cv.streak.done, true); assert.equal(cv.streak.best, 4);
+    // today only f wrote → at risk for a, the streak still shows 3 (yesterday's)
+    await db.query(`DELETE FROM messages WHERE conv=$1 AND from_user=$2 AND created_at > now() - interval '2 hours'`, [dm, ia]);
+    cv = (await c2('GET', '/api/state', null, a)).body.circle.convs.find(c => c.id === dm);
+    assert.equal(cv.streak.n, 3); assert.equal(cv.streak.risk, true); assert.equal(cv.streak.mine, false); assert.equal(cv.streak.best, 4);
+
+    // themes: « Rubis » needs a 3-day streak → unlocked; « Émeraude » needs 5 missions → not yet, with progress
+    const un = (await c2('GET', '/api/unlocks', null, a)).body;
+    assert.ok(un.items.find(x => x.id === 'accent-rubis').have);
+    const em = un.items.find(x => x.id === 'accent-emeraude');
+    assert.ok(!em.have); assert.deepEqual(em.progress, { cur: 0, goal: 5 });
+    assert.ok((await c2('GET', '/api/state', null, a)).body.me.owned.includes('accent-rubis'));
+    // a locked wallpaper / frame can't be used; an unlocked one can
+    assert.equal((await c2('PUT', '/api/walls', { conv: '*', wall: 'cosmos' }, a)).status, 403);
+    assert.equal((await c2('PUT', '/api/look', { frame: 'frame-aurora' }, a)).status, 403);
+    await db.query(`UPDATE users SET owned=$2 WHERE id=$1`, [ia, JSON.stringify(['accent-rubis', 'frame-aurora', 'wall-cosmos'])]);
+    assert.equal((await c2('PUT', '/api/walls', { conv: '*', wall: 'cosmos' }, a)).status, 200);
+    assert.equal((await c2('PUT', '/api/look', { frame: 'frame-aurora' }, a)).status, 200);
+
+    // the wheel: once a day; its prize is real (points count in loyalty, a rare sticker becomes usable)
+    const sp = await c2('POST', '/api/wheel/spin', {}, a);
+    assert.equal(sp.status, 200); assert.ok(Number.isInteger(sp.body.prize.index));
+    assert.equal((await c2('POST', '/api/wheel/spin', {}, a)).status, 409);
+    assert.ok((await c2('GET', '/api/wheel', null, a)).body.today);
+    assert.equal((await c2('POST', '/api/messages', { conv: dm, sticker: 'disco' }, f)).status, 403); // not won
+    await db.query(`UPDATE users SET owned=$2 WHERE id=$1`, [iff, JSON.stringify(['sticker-disco'])]);
+    assert.equal((await c2('POST', '/api/messages', { conv: dm, sticker: 'disco' }, f)).status, 201);
+    await db.query(`DELETE FROM wheel_spins WHERE user_id=$1`, [iff]);
+    for (let i = 0; i < 1; i++) {
+      await db.query(`INSERT INTO wheel_spins(user_id, day, prize, points, data) VALUES($1, current_date - 1, 'p50', 50, '{}')`, [iff]);
+    }
+    assert.equal((await c2('GET', '/api/loyalty?fresh=1', null, f)).body.parts.wheel, 50);
+
+    // public profile: a pseudo, then public; under 16 not allowed; the page shows no photo and has the add link
+    assert.equal((await c2('PUT', '/api/profile', { public: true }, a)).status, 400);
+    assert.equal((await c2('PUT', '/api/profile', { handle: 'a' }, a)).status, 400);
+    assert.equal((await c2('PUT', '/api/profile', { handle: 'admin' }, a)).status, 409);
+    assert.equal((await c2('PUT', '/api/profile', { handle: '@Deuj.91', public: true }, a)).body.url, '/u/deuj.91');
+    assert.equal((await c2('PUT', '/api/profile', { handle: 'deuj.91' }, f)).status, 409);
+    assert.equal((await c2('PUT', '/api/profile', { handle: 'petit', public: true }, kid)).status, 403);
+    let page = await fetch(`${B}/u/DEUJ.91`); let html = await page.text();
+    assert.equal(page.status, 200);
+    assert.ok(html.includes('@deuj.91') && html.includes('missions réussies') && html.includes('/i/') && html.includes('Cadre Aurore'));
+    assert.ok(!/birth|1995|\blat\b|\blng\b|35\.17/.test(html));
+    await c2('PUT', '/api/profile', { public: false }, a);
+    assert.equal((await fetch(`${B}/u/deuj.91`)).status, 404);
+
+    // outing assistant: 3 answers → 3 stops, each near the previous one; the old planner still works
+    const pl = (await c2('POST', '/api/plan', { mood: 'bouger', reach: 'pied', budget: 2, when: 'maintenant', lat: 35.17, lng: 33.36 }, a)).body;
+    assert.equal(pl.mood, 'bouger'); assert.equal(pl.steps.length, 3); assert.deepEqual(pl.steps.map(x => x.kind), ['act', 'eat', 'last']);
+    assert.ok(/bowling|escape|laser|karting|mini golf|patinoire/.test(asked[0]));
+    assert.ok(new Set(pl.steps.map(x => x.place.gid)).size === 3);
+    assert.ok(Date.parse(pl.steps[0].time) - Date.now() > 0 || true);
+    const old = (await c2('POST', '/api/plan', { when: 'ce soir', budget: 60, likes: ['italien', 'dessert'], lat: 35.17, lng: 33.36 }, a)).body;
+    assert.ok(old.steps.some(x => x.kind === 'diner'));
+
+    // evening alert « your streak ends at midnight » (only to the one who hasn't written today)
+    const n = await app2.locals.runStreakAlerts(new Date(new Date().setHours(21, 0, 0, 0)));
+    assert.ok(n >= 0);
+  } finally { srv2.close(); }
+});

@@ -13,7 +13,9 @@ import { kindOf, alertFor, KINDS, au } from '../shared/placeAlerts.js';
 import { OFFER_TTL_MIN, offerEmoji, plainWhat } from '../shared/offers.js';
 import { trackPage, trackScript } from './pages/track.js';
 import { tr, langCode } from '../shared/tr-server.js';
-import { stickerOf } from '../shared/stickers.js';
+import { stickerOf, STICKERS } from '../shared/stickers.js';
+import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } from '../shared/unlocks.js';
+import { profilePage, profileMissing } from './pages/profile.js';
 import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
@@ -242,7 +244,7 @@ function payHandle(v, host) {
 /* ======================================================================= */
 export function createApp({ db, secret, staticDir, push = null, demoKey = process.env.DEMO_KEY || '', logger = console,
   placesKey = process.env.GOOGLE_PLACES_KEY || '', fetchImpl = globalThis.fetch,
-  dwellMs = 5 * 60_000, overpassUrl = 'https://overpass-api.de/api/interpreter', placesBase = 'https://places.googleapis.com/v1' }) {
+  dwellMs = 5 * 60_000, overpassUrl = 'https://overpass-api.de/api/interpreter', placesBase = process.env.PLACES_BASE || 'https://places.googleapis.com/v1' }) {
   if (!secret) throw new Error('JWT secret required');
   const app = express();
   app.set('trust proxy', 1);
@@ -546,7 +548,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function stateFor(user) {
     const me = { admin: isAdmin(user) || undefined, id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
-      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null, birthYear: user.birth_year || null, minAge: MIN_AGE, tier: (await loyaltyOf(user.id)).tier,
+      sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null, birthYear: user.birth_year || null, minAge: MIN_AGE, tier: (await loyaltyOf(user.id)).tier, owned: [...(await ownedOf(user.id))],
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     // every mission I gave or received, with my couple or my friends
     const myMissions = async () => {
@@ -1771,6 +1773,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const st = b.sticker ? stickerOf(String(b.sticker)) : null;
     if (b.sticker && !st) fail(400, 'Sticker inconnu');
     if (st?.tier && tierIndex(await tierNow(user.id)) < tierIndex(st.tier)) fail(403, `Sticker réservé au palier ${TIERS[tierIndex(st.tier)].name}`);
+    if (st?.rare && !(await ownedOf(user.id)).has(`sticker-${st.id}`)) fail(403, 'Sticker rare : à gagner à la roue du jour');
     let gif = null;
     if (b.gif) {
       const g = b.gif;
@@ -1907,7 +1910,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!fresh && hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
     const since = `now() - interval '90 days'`;
     const one = async (sql) => Number((await db.query(sql, [uid]))[0]?.n || 0);
-    const [done, given, days, dates, stories, moments, trips, msgs, life] = await Promise.all([
+    const [done, given, days, dates, stories, moments, trips, msgs, life, wheel] = await Promise.all([
       one(`SELECT count(*) AS n FROM missions WHERE to_user=$1 AND status='validated' AND validated_at > ${since}`),
       one(`SELECT count(*) AS n FROM missions WHERE from_user=$1 AND to_user<>$1 AND status='validated' AND validated_at > ${since}`),
       one(`SELECT count(DISTINCT d) AS n FROM (SELECT date_trunc('day', created_at) AS d FROM messages WHERE from_user=$1 AND created_at > ${since}
@@ -1918,8 +1921,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       one(`SELECT count(*) AS n FROM trips WHERE user_id=$1 AND status='arrived' AND started_at > ${since}`).catch(() => 0),
       one(`SELECT count(*) AS n FROM messages WHERE from_user=$1 AND created_at > ${since}`),
       one(`SELECT count(*) AS n FROM missions WHERE to_user=$1 AND status='validated'`),
+      one(`SELECT COALESCE(sum(points),0) AS n FROM wheel_spins WHERE user_id=$1 AND at > ${since}`).catch(() => 0),
     ]);
-    const parts = [['missions', done * 10], ['given', given * 4], ['days', days * 3], ['dates', dates * 8], ['stories', stories * 4], ['moments', moments * 5], ['trips', trips * 3], ['messages', Math.min(150, Math.round(msgs * 0.3))]];
+    const parts = [['missions', done * 10], ['given', given * 4], ['days', days * 3], ['dates', dates * 8], ['stories', stories * 4], ['moments', moments * 5], ['trips', trips * 3], ['messages', Math.min(150, Math.round(msgs * 0.3))], ['wheel', wheel]];
     const score = parts.reduce((a, [, v]) => a + v, 0);
     const t = tierOf(score), i = tierIndex(t.id), next = TIERS[i + 1] || null;
     const data = { score, tier: t.id, next: next ? { tier: next.id, at: next.min, left: next.min - score } : null, parts: Object.fromEntries(parts), lifetime: life };
@@ -2473,10 +2477,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ---------- the couple's colour ---------- */
-  const ACCENTS = new Set(['rose', 'violet', 'bleu', 'menthe', 'corail', 'or']);
+  const ACCENTS = new Set(['rose', 'violet', 'bleu', 'menthe', 'corail', 'or', ...UNLOCKS.filter(u => u.kind === 'accent').map(u => u.key)]);
   app.put('/api/couple/accent', auth, needCouple, async (req, res) => {
     const a = String(req.body?.accent || '');
     if (!ACCENTS.has(a)) fail(400, 'Couleur inconnue');
+    if (lockedAccent(a) && !(await ownedOf(req.user.id)).has(lockedAccent(a).id)) fail(403, `Pas encore débloquée : ${lockedAccent(a).how}`);
     await db.query('UPDATE couples SET accent=$2 WHERE id=$1', [req.user.couple_id, a]);
     notify(req.user.couple_id, { kind: 'goal', by: req.user.id });
     res.json({ accent: a });
@@ -2688,6 +2693,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       const U = new Map([...unread, ...unreadC].map(r => [r.conv, Number(r.n)]));
       const P = new Map((await db.query('SELECT conv, at FROM conv_pins WHERE user_id=$1', [user.id])).map(r => [r.conv, iso(r.at)]));
       for (const c of convs) { c.last = L.get(c.id) || null; c.unread = U.get(c.id) || 0; if (P.has(c.id)) c.pinned = P.get(c.id); }
+      const S = await streaksFor(user, convs.filter(c => c.kind === 'dm').map(c => ({ id: c.id, ids: [user.id, c.with[0]] })));
+      for (const c of convs) if (S[c.id]?.n > 0 || S[c.id]?.best > 0) c.streak = S[c.id];
     }
     const people = new Map();
     for (const f of friends) if (!partner || f.id !== partner.id) people.set(f.id, person(f, 'friend'));
@@ -2932,6 +2939,170 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     } catch { res.json({ weather: null }); }
   });
 
+
+  /* ---------- owned cosmetics (seasons, themes, wheel): kept forever ---------- */
+  async function ownedOf(uid) {
+    const [u] = await db.query('SELECT owned FROM users WHERE id=$1', [uid]);
+    try { return new Set(JSON.parse(u?.owned || '[]')); } catch { return new Set(); }
+  }
+  async function addOwned(uid, ids) {
+    const o = await ownedOf(uid); let ch = false;
+    for (const id of ids) if (!o.has(id)) { o.add(id); ch = true; }
+    if (ch) await db.query('UPDATE users SET owned=$2 WHERE id=$1', [uid, JSON.stringify([...o])]);
+    return o;
+  }
+
+  /* ---------- friend streaks: days in a row where both wrote to each other (in the person's time zone) ---------- */
+  const pad2 = n => String(n).padStart(2, '0');
+  const dayOfTz = (tz, d = new Date()) => { const l = localNow(tz, d); return `${l.getFullYear()}-${pad2(l.getMonth() + 1)}-${pad2(l.getDate())}`; };
+  const prevDay = k => { const [y, m, d] = k.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d) - 864e5); return `${t.getUTCFullYear()}-${pad2(t.getUTCMonth() + 1)}-${pad2(t.getUTCDate())}`; };
+  async function streaksFor(user, convs) {
+    if (!convs.length) return {};
+    const rows = await db.query(`SELECT conv, from_user, date_trunc('hour', created_at) AS h FROM messages WHERE conv = ANY($1) AND created_at > now() - interval '400 days' GROUP BY 1,2,3`, [convs.map(c => c.id)]);
+    const days = new Map(); // conv -> day -> users who wrote
+    for (const r of rows) {
+      const d = dayOfTz(user.tz, new Date(r.h));
+      if (!days.has(r.conv)) days.set(r.conv, new Map());
+      const m = days.get(r.conv); if (!m.has(d)) m.set(d, new Set()); m.get(d).add(r.from_user);
+    }
+    const best = new Map((await db.query('SELECT conv, best FROM streak_best WHERE conv = ANY($1)', [convs.map(c => c.id)])).map(r => [r.conv, r.best]));
+    const today = dayOfTz(user.tz), out = {};
+    for (const c of convs) {
+      const m = days.get(c.id) || new Map();
+      const both = d => { const u = m.get(d); return !!u && c.ids.every(id => u.has(id)); };
+      const done = both(today);
+      let n = 0, d = done ? today : prevDay(today);
+      while (both(d) && n < 1000) { n++; d = prevDay(d); }
+      const b = Math.max(best.get(c.id) || 0, n);
+      if (n > (best.get(c.id) || 0)) await db.query('INSERT INTO streak_best(conv, best, a, b) VALUES($1,$2,$3,$4) ON CONFLICT (conv) DO UPDATE SET best=GREATEST(streak_best.best, EXCLUDED.best)', [c.id, n, c.ids[0], c.ids[1]]);
+      out[c.id] = { n, done, risk: !done && n > 0, mine: !!m.get(today)?.has(user.id), best: b };
+    }
+    return out;
+  }
+  // evenings (20:00–22:59 local): « your streak ends at midnight », once a day per friend, to whoever hasn't written yet
+  async function runStreakAlerts(now = new Date()) {
+    let sent = 0;
+    const pairs = await db.query(`SELECT DISTINCT m.conv FROM messages m WHERE m.conv LIKE 'dm:%' AND m.created_at > now() - interval '3 days'`);
+    for (const { conv } of pairs) {
+      const ids = conv.slice(3).split(':');
+      if (ids.length !== 2) continue;
+      const users = await db.query('SELECT id, name, tz FROM users WHERE id = ANY($1)', [ids]);
+      if (users.length !== 2) continue;
+      for (const u of users) {
+        const local = localNow(u.tz, now);
+        if (local.getHours() < 20 || local.getHours() > 22) continue;
+        const st = (await streaksFor(u, [{ id: conv, ids }]))[conv];
+        if (!st || st.n < 3 || st.done || st.mine) continue;
+        const other = users.find(x => x.id !== u.id);
+        const [first] = await db.query(`INSERT INTO memory_pings(user_id, day, kind) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING day`, [u.id, dayOfTz(u.tz, now), `streak:${conv}`]);
+        if (!first) continue;
+        notifyUsers([u.id], { kind: 'streak_risk', by: other.id, conv }, { title: `⏳ Ta série de ${st.n} jours avec ${other.name}`, body: 'Elle s\'arrête à minuit : envoie-lui un petit message !', url: `/?chat=1&conv=${encodeURIComponent(conv)}` });
+        sent++;
+      }
+    }
+    return sent;
+  }
+  app.locals.runStreakAlerts = runStreakAlerts;
+
+  /* ---------- themes to unlock by playing ---------- */
+  async function unlocksOf(user) {
+    const [x] = await db.query(`SELECT (SELECT count(*) FROM missions WHERE to_user=$1 AND status='validated') AS m,
+      (SELECT COALESCE(max(best),0) FROM streak_best WHERE a=$1 OR b=$1) AS s`, [user.id]);
+    const m = Number(x.m), st = Number(x.s), tier = (await loyaltyOf(user.id)).tier;
+    const owned = await ownedOf(user.id), add = [];
+    const items = UNLOCKS.map(u => {
+      const n = u.need; let have = owned.has(u.id);
+      if (!have && !n.wheel && ((n.missions && m >= n.missions) || (n.streak && st >= n.streak) || (n.tier && tierIndex(tier) >= tierIndex(n.tier)))) { have = true; add.push(u.id); }
+      const progress = n.missions ? { cur: Math.min(m, n.missions), goal: n.missions } : n.streak ? { cur: Math.min(st, n.streak), goal: n.streak } : null;
+      return { ...u, have, progress };
+    });
+    if (add.length) {
+      await addOwned(user.id, add);
+      notifyUsers([user.id], { kind: 'unlock', by: null, ids: add }, { title: '🎨 Nouveau thème débloqué !', body: add.map(id => UNLOCKS.find(u => u.id === id).name).join(', ') });
+    }
+    const look = JSON.parse((await db.query('SELECT look FROM users WHERE id=$1', [user.id]))[0]?.look || '{}');
+    return { items, stats: { missions: m, bestStreak: st, tier }, frame: look.frame || null };
+  }
+  app.get('/api/unlocks', auth, async (req, res) => res.json(await unlocksOf(req.user)));
+
+  /* ---------- the wheel of the day: one spin per day, drawn here ---------- */
+  const PTS = { p10: 10, p25: 25, p50: 50 };
+  app.get('/api/wheel', auth, async (req, res) => {
+    const [r] = await db.query('SELECT * FROM wheel_spins WHERE user_id=$1 AND day=$2', [req.user.id, dayOfTz(req.user.tz)]);
+    res.json({ slices: WHEEL, today: r ? { prize: JSON.parse(r.data || '{}'), points: r.points } : null });
+  });
+  app.post('/api/wheel/spin', auth, async (req, res) => {
+    const day = dayOfTz(req.user.tz);
+    const [had] = await db.query('SELECT 1 FROM wheel_spins WHERE user_id=$1 AND day=$2', [req.user.id, day]);
+    if (had) fail(409, 'Tu as déjà tourné la roue aujourd\'hui : reviens demain !');
+    let roll = crypto.randomInt(100), kind = 'p10';
+    for (const [k, w] of Object.entries(WHEEL_ODDS)) { if (roll < w) { kind = k; break; } roll -= w; }
+    const owned = await ownedOf(req.user.id);
+    const prize = { kind };
+    if (kind === 'sticker') {
+      const left = STICKERS.filter(x => x.rare && !owned.has(`sticker-${x.id}`));
+      if (left.length) { const st = left[crypto.randomInt(left.length)]; prize.sticker = { id: st.id, e: st.e, t: st.t }; } else prize.kind = 'p25';
+    } else if (kind === 'theme') {
+      const left = UNLOCKS.filter(u => u.need.wheel && !owned.has(u.id));
+      if (left.length) { const u = left[crypto.randomInt(left.length)]; prize.unlock = { id: u.id, name: u.name, kind: u.kind, key: u.key }; } else prize.kind = 'p50';
+    } else if (kind === 'mission') prize.mission = WHEEL_MISSIONS[crypto.randomInt(WHEEL_MISSIONS.length)];
+    prize.points = PTS[prize.kind] || 0;
+    const slots = WHEEL.map((w, i) => (w.k === prize.kind ? i : -1)).filter(i => i >= 0);
+    prize.index = slots[crypto.randomInt(slots.length)];
+    const [ins] = await db.query('INSERT INTO wheel_spins(user_id, day, prize, points, data) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING day', [req.user.id, day, prize.kind, prize.points, JSON.stringify(prize)]);
+    if (!ins) fail(409, 'Tu as déjà tourné la roue aujourd\'hui : reviens demain !');
+    if (prize.sticker) await addOwned(req.user.id, [`sticker-${prize.sticker.id}`]);
+    if (prize.unlock) await addOwned(req.user.id, [prize.unlock.id]);
+    if (prize.points) loyaltyCache.delete(req.user.id);
+    res.json({ prize });
+  });
+
+  /* ---------- public profile (by choice, 16 and over): a page to put in a bio, to add me in Loove ---------- */
+  const RESERVED = new Set(['admin', 'loove', 'support', 'aide', 'help', 'api', 'www', 'moderation', 'staff', 'equipe', 'team']);
+  const ageOk = u => !u.birth_year || new Date().getFullYear() - u.birth_year >= 16;
+  app.get('/api/profile', auth, async (req, res) => {
+    const [u] = await db.query('SELECT handle, public_profile, birth_year FROM users WHERE id=$1', [req.user.id]);
+    res.json({ handle: u.handle || null, public: !!u.public_profile, canPublic: ageOk(u), url: u.handle ? `/u/${u.handle}` : null });
+  });
+  app.put('/api/profile', auth, async (req, res) => {
+    const b = req.body || {};
+    const [u] = await db.query('SELECT handle, public_profile, birth_year FROM users WHERE id=$1', [req.user.id]);
+    let handle = u.handle;
+    if (b.handle !== undefined) {
+      const h = String(b.handle || '').trim().replace(/^@/, '').toLowerCase();
+      if (!/^[a-z0-9._]{3,20}$/.test(h) || /^[._]|[._]$|\.\./.test(h)) fail(400, 'Ton pseudo : 3 à 20 lettres, chiffres, points ou tirets bas');
+      if (RESERVED.has(h)) fail(409, 'Ce pseudo est réservé');
+      const [taken] = await db.query('SELECT 1 FROM users WHERE lower(handle)=$1 AND id<>$2', [h, req.user.id]);
+      if (taken) fail(409, 'Ce pseudo est déjà pris');
+      handle = h;
+    }
+    let pub = !!u.public_profile;
+    if (b.public !== undefined) {
+      pub = !!b.public;
+      if (pub && !ageOk(u)) fail(403, 'Le profil public est réservé aux 16 ans et plus');
+      if (pub && !handle) fail(400, 'Choisis d\'abord ton pseudo');
+    }
+    try { await db.query('UPDATE users SET handle=$2, public_profile=$3 WHERE id=$1', [req.user.id, handle, pub]); }
+    catch { fail(409, 'Ce pseudo est déjà pris'); }
+    res.json({ handle, public: pub, canPublic: ageOk(u), url: handle ? `/u/${handle}` : null });
+  });
+  const profileLimit = limiter({ windowMs: 60_000, max: 60 });
+  app.get('/u/:handle', profileLimit, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    const h = String(req.params.handle || '').toLowerCase().slice(0, 30);
+    const [u] = await db.query('SELECT * FROM users WHERE lower(handle)=$1 AND public_profile', [h]);
+    if (!u || !ageOk(u)) return res.status(404).type('html').send(profileMissing());
+    const [x] = await db.query(`SELECT (SELECT count(*) FROM missions WHERE to_user=$1 AND status='validated') AS did,
+      (SELECT count(*) FROM missions WHERE from_user=$1 AND to_user<>$1 AND status='validated') AS gave,
+      (SELECT COALESCE(max(best),0) FROM streak_best WHERE a=$1 OR b=$1) AS streak`, [u.id]);
+    const tier = TIERS[tierIndex((await loyaltyOf(u.id)).tier)];
+    const owned = await ownedOf(u.id);
+    const look = JSON.parse(u.look || '{}');
+    const badges = UNLOCKS.filter(x2 => owned.has(x2.id)).map(x2 => x2.name);
+    res.type('html').send(profilePage({ name: u.name, handle: u.handle, tier, frame: look.frame || null, since: iso(u.created_at),
+      stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}` }));
+  });
+
   /* ---------- seasons: one per month, 10 tiers, the cosmetics won stay forever ---------- */
   const SEASON_TIERS = [0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400];
   const REWARDS = {
@@ -2981,8 +3152,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     for (const k of ['frame', 'effect', 'title', 'sound']) {
       const v = req.body?.[k];
       if (v == null || v === '') continue;
-      const r = ALL_REWARDS.find(x => x.id === v && x.kind === k);
-      if (!r || !owned.has(v)) fail(403, 'Pas encore gagné : continue la saison !');
+      const r = ALL_REWARDS.find(x => x.id === v && x.kind === k) || (k === 'frame' && UNLOCKS.find(x => x.id === v && x.kind === 'frame'));
+      if (!r || !owned.has(v)) fail(403, r?.how ? `Pas encore débloqué : ${r.how}` : 'Pas encore gagné : continue la saison !');
       look[k] = v;
     }
     await db.query('UPDATE users SET look=$2 WHERE id=$1', [req.user.id, JSON.stringify(look)]);
@@ -3010,9 +3181,44 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   }
   const CUISINES = { italien: 'restaurant italien', japonais: 'restaurant japonais sushi', burger: 'burger', libanais: 'restaurant libanais', grec: 'taverne grecque', indien: 'restaurant indien', mexicain: 'restaurant mexicain', pizza: 'pizzeria', fruits_de_mer: 'restaurant fruits de mer', vegetarien: 'restaurant végétarien' };
   const AFTERS = { cocktails: 'bar à cocktails', dessert: 'glacier dessert', cinema: 'cinéma', vin: 'bar à vin', karaoke: 'karaoké' };
+  /* the outing assistant: 3 answers (budget, what we feel like, how far) → an activity, somewhere to eat, a last stop */
+  const OUT = {
+    manger: { act: ['parc promenade', 'marché couvert', 'jardin public'], actT: 'Balade', eat: ['restaurant', 'bistrot', 'restaurant traditionnel'], last: ['glacier dessert', 'pâtisserie salon de thé'], lastT: 'Dessert' },
+    boire: { act: ['rooftop bar terrasse', 'bar avec vue'], actT: 'Apéro', eat: ['tapas', 'bar à vin planches'], last: ['bar à cocktails', 'speakeasy'], lastT: 'Cocktails' },
+    bouger: { act: ['bowling', 'escape game', 'laser game', 'karting', 'mini golf', 'patinoire'], actT: 'Activité', eat: ['burger', 'pizzeria'], last: ['bar', 'pub'], lastT: 'Un dernier verre' },
+    culture: { act: ['musée', 'galerie d\'art', 'théâtre', 'cinéma'], actT: 'Culture', eat: ['restaurant', 'brasserie'], last: ['bar à vin', 'café littéraire'], lastT: 'Un verre' },
+    nature: { act: ['point de vue panorama', 'parc', 'plage', 'jardin botanique'], actT: 'Nature', eat: ['café brunch', 'restaurant terrasse'], last: ['glacier', 'salon de thé'], lastT: 'Une douceur' },
+  };
+  const REACH = { pied: 1500, proche: 5000, voiture: 15000 };
+  async function outing(req, res, b) {
+    const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
+    const keys = Object.keys(OUT);
+    const mood = OUT[b.mood] ? b.mood : keys[crypto.randomInt(keys.length)];
+    const o = OUT[mood], radius = REACH[b.reach] || REACH.proche, level = Math.max(1, Math.min(3, Number(b.budget) || 2));
+    const shuffle = l => [...l].sort(() => Math.random() - 0.5);
+    const score = p => (p.rating || 3.8) * Math.log10(10 + p.votes) - p.dist / (radius * 0.8) - (p.price && p.price > level + (level === 3 ? 1 : 0) ? 9 : 0);
+    const best = (l, not = []) => l.filter(p => !not.includes(p.gid)).sort((x, y) => score(y) - score(x))[0] || null;
+    const first = async (qs, la, ln, r, not) => { for (const q of shuffle(qs)) { const p = best(await placesNear(q, la, ln, r), not); if (p) return p; } return null; };
+    const act = await first(o.act, lat, lng, radius, []);
+    if (!act) fail(404, 'Rien trouvé autour : essaie une autre envie ou une plus grande distance');
+    const near = Math.min(radius, b.reach === 'voiture' ? 4000 : 1500);
+    const eat = await first(o.eat, act.lat, act.lng, near, [act.gid]);
+    const last = await first(o.last, (eat || act).lat, (eat || act).lng, 1200, [act.gid, eat?.gid].filter(Boolean));
+    const now = localNow(req.user.tz);
+    const start = b.when === 'maintenant' ? new Date(Math.ceil((now.getTime() + 30 * 60e3) / (15 * 60e3)) * 15 * 60e3) : null;
+    const day = b.when === 'demain' ? 1 : b.when === 'samedi' ? ((6 - now.getDay() + 7) % 7 || 7) : 0;
+    const at = (h, add) => { if (start) { const d = new Date(start.getTime() + add * 60e3); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+      const d = new Date(now); d.setDate(d.getDate() + day); d.setHours(Math.floor(h), h % 1 ? 30 : 0, 0, 0); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+    const steps = [{ kind: 'act', title: `${o.actT} : ${act.name}`, time: at(18, 0), place: act }];
+    if (eat) steps.push({ kind: 'eat', title: `${mood === 'boire' ? 'À grignoter' : 'À table'} : ${eat.name}`, time: at(19.5, 90), place: eat, price: eat.price });
+    if (last) steps.push({ kind: 'last', title: `${o.lastT} : ${last.name}`, time: at(21.5, 210), place: last });
+    const euro = ['', '€', '€€', '€€€', '€€€€'];
+    res.json({ when: b.when || 'ce soir', mood, budget: level, steps, note: `${['', 'Petit budget', 'Budget moyen', 'On se fait plaisir'][level]}${eat?.price ? ` · repas ${euro[eat.price]}` : ''}` });
+  }
   app.post('/api/plan', auth, planLimit, async (req, res) => {
     if (!placesKey) return res.status(404).json({ error: 'Recherche Google non configurée' });
     const b = req.body || {};
+    if (b.mood || b.reach) return outing(req, res, b);
     const lat = coord(b.lat, 'Latitude', 90), lng = coord(b.lng, 'Longitude', 180);
     const budget = Math.max(10, Math.min(500, Number(b.budget) || 60)); // for two, in euros
     const maxPrice = budget <= 40 ? 1 : budget <= 80 ? 2 : budget <= 150 ? 3 : 4;
@@ -3648,7 +3854,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   /* ---------- chat wallpapers: a ready-made theme or a photo from the phone, per conversation or for all ---------- */
   const wallPushAt = new Map();
-  const WALLS = new Set(['vice', 'nuit', 'coeurs', 'ocean', 'aurore', 'neon', 'pastel', 'galaxie', 'montagnes', 'motifs', 'plage', 'confettis']);
+  const WALLS = new Set(['vice', 'nuit', 'coeurs', 'ocean', 'aurore', 'neon', 'pastel', 'galaxie', 'montagnes', 'motifs', 'plage', 'confettis', ...UNLOCKS.filter(u => u.kind === 'wall').map(u => u.key)]);
   async function wallsFor(user) {
     const rows = await db.query('SELECT conv, wall, dim, image_id FROM chat_walls WHERE user_id=$1', [user.id]);
     return Object.fromEntries(rows.map(r => [r.conv, { wall: r.wall, dim: r.dim, image: r.image_id || null }]));
@@ -3664,6 +3870,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const c = conv === '*' ? null : await convOf(req.user, conv);
     const wall = String(b.wall || '');
     if (wall !== 'none' && wall !== 'photo' && !WALLS.has(wall)) fail(400, 'Fond inconnu');
+    if (lockedWall(wall) && !(await ownedOf(req.user.id)).has(lockedWall(wall).id)) fail(403, `Pas encore débloqué : ${lockedWall(wall).how}`);
     const dim = Math.max(0, Math.min(70, Math.round(Number(b.dim ?? 30)) || 0));
     let imageId = null;
     if (wall === 'photo') {
@@ -3946,6 +4153,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     runDailyChallenge().catch(e => logger.warn?.(`défi: ${e.message}`));
     runBirthdays().catch(e => logger.warn?.(`anniversaires: ${e.message}`));
     runMemories().catch(e => logger.warn?.(`souvenirs: ${e.message}`));
+    runStreakAlerts().catch(e => logger.warn?.(`séries: ${e.message}`));
   }, 5 * 60_000);
   recapTimer.unref();
   const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);
