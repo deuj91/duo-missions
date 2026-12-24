@@ -73,6 +73,19 @@ async def main():
                     await p.screenshot(path=f"{OUT}/{tag}-{name}.png")
                     for x in await p.evaluate(CHECK, sel): problems.append(f"[{tag}] {name}: {x}")
                 await shot("1-discussion", ".chat-h, .chat-in, .chat-list .msg")
+                # the typing box goes down to the bottom edge: no band under it
+                bx = await chat.locator(".chat-in").bounding_box()
+                assert abs(bx["y"] + bx["height"] - 740) <= 1, bx
+                # a message's options close when touching anywhere else
+                await chat.locator(".msg .b-text").nth(3).click()
+                await expect(chat.locator(".react-bar")).to_be_visible()
+                await chat.locator(".chat-who").click()  # elsewhere on the screen
+                await expect(chat.locator(".react-bar")).to_have_count(0)
+                await chat.locator(".msg .b-text").nth(3).click(); await expect(chat.locator(".react-bar")).to_be_visible()
+                await chat.locator(".msg .b-text").nth(5).click()  # another message: its own options
+                await expect(chat.locator(".react-bar")).to_have_count(1)
+                await chat.locator(".msg .b-text").nth(5).click()  # the same one again: closed
+                await expect(chat.locator(".react-bar")).to_have_count(0)
                 box = chat.locator(".chat-in textarea")
                 plus = chat.locator(".chat-plus")
                 await plus.click(); await shot("2-plus", ".chat-tray, .chat-in")

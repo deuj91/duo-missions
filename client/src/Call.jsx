@@ -31,14 +31,20 @@ export default function CallLayer({ who }) {
   const [secs, setSecs] = useState(0);
   const [hasRemote, setHasRemote] = useState(false);
   const pc = useRef(null), local = useRef(null), pendingIce = useRef([]), callRef = useRef(null), facing = useRef('user');
-  const remoteV = useRef(null), localV = useRef(null), remoteA = useRef(null);
+  const remoteV = useRef(null), localV = useRef(null), remoteA = useRef(null), remote = useRef(null);
+  const attachRemote = () => {
+    const st = remote.current; if (!st) return;
+    for (const el of [remoteV.current, remoteA.current]) {
+      if (el && el.srcObject !== st) { el.srcObject = st; el.play?.().catch(() => {}); }
+    }
+  };
   const tone = useTone();
   callRef.current = call;
 
   const cleanup = useCallback(() => {
     tone.stop();
     try { pc.current?.close(); } catch { /* closed */ }
-    pc.current = null; pendingIce.current = [];
+    pc.current = null; pendingIce.current = []; remote.current = null;
     local.current?.getTracks().forEach(t => t.stop()); local.current = null;
     setHasRemote(false);
     try { navigator.vibrate?.(0); } catch { /* none */ }
@@ -63,9 +69,11 @@ export default function CallLayer({ who }) {
     local.current?.getTracks().forEach(t => p.addTrack(t, local.current));
     p.onicecandidate = e => { if (e.candidate) signal(id, 'ice', e.candidate.toJSON()).catch(() => {}); };
     p.ontrack = e => {
-      const st = e.streams[0];
-      if (remoteV.current) remoteV.current.srcObject = st;
-      if (remoteA.current) remoteA.current.srcObject = st;
+      // keep the other's stream: the screen may be redrawn after it arrives, it is put back on each draw
+      const st = e.streams[0] || remote.current || new MediaStream();
+      if (!e.streams[0] && !st.getTracks().includes(e.track)) st.addTrack(e.track);
+      remote.current = st;
+      attachRemote();
       setHasRemote(true);
     };
     p.onconnectionstatechange = () => {
@@ -133,7 +141,7 @@ export default function CallLayer({ who }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (call?.state !== 'on') return undefined; const t = setInterval(() => setSecs(s => s + 1), 1000); return () => clearInterval(t); }, [call?.state]);
-  useEffect(() => { if (localV.current && local.current) localV.current.srcObject = local.current; });
+  useEffect(() => { if (localV.current && local.current) localV.current.srcObject = local.current; attachRemote(); });
 
   async function accept() {
     const c = callRef.current; if (!c) return;

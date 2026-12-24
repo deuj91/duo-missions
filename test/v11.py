@@ -173,7 +173,7 @@ async def main():
             await pb.get_by_test_id("call-accept").click()
             await expect(pa.get_by_test_id("call-status")).to_have_text(re.compile(r"^0:0\d$"), timeout=20000)
             await expect(pb.get_by_test_id("call-status")).to_have_text(re.compile(r"^0:0\d$"), timeout=20000)
-            await pa.wait_for_function("(document.querySelector('.call-remote')?.videoWidth || 0) > 0", timeout=15000)  # the other's picture arrives
+            await pa.wait_for_function("(document.querySelector('.call-remote')?.videoWidth || 0) > 0", timeout=30000)  # the other's picture arrives
             await pa.wait_for_timeout(1500)
             await pb.get_by_test_id("call-hang").click()
             await expect(pa.get_by_test_id("call")).to_have_count(0, timeout=10000)

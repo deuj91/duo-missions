@@ -238,7 +238,10 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     const fit = () => {
       const el = box.current;
       if (!el) return;
-      el.style.height = `${vv.height}px`; el.style.top = `${vv.offsetTop}px`; el.style.bottom = 'auto';
+      const kb = window.innerHeight - vv.height > 120; // the keyboard is up
+      el.classList.toggle('kb', kb);
+      if (kb) { el.style.height = `${vv.height}px`; el.style.top = `${vv.offsetTop}px`; el.style.bottom = 'auto'; }
+      else { el.style.height = ''; el.style.top = ''; el.style.bottom = ''; } // full screen, down to the very bottom edge
       if (stick.current && list.current) list.current.scrollTop = list.current.scrollHeight;
     };
     fit();
@@ -353,6 +356,13 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     catch (e) { setErr(e.message); }
   }
   const replyOf = m => ({ id: m.id, from: m.from, snip: m.once ? '👀 Vue unique' : m.poll ? `🗳️ ${m.body}` : m.media?.kind === 'photo' && !m.body ? '📷 Photo' : m.media?.kind === 'voice' ? '🎤 Message vocal' : (m.body || '').slice(0, 90) });
+  // a message's options close when touching anywhere else (another message opens its own)
+  useEffect(() => {
+    if (!actFor) return undefined;
+    const away = e => { if (!e.target.closest?.(`#m-${CSS.escape(actFor)} .msg, #m-${CSS.escape(actFor)} .react-bar`)) setActFor(null); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [actFor]);
   const startReply = m => { setActFor(null); setReplyTo(replyOf(m)); navigator.vibrate?.(12); input.current?.focus(); };
   async function schedule() {
     const b = text.trim(), at = Date.parse(schedEdit?.at);
