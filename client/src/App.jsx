@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import LockScreen, { clearLock } from './Lock.jsx';
+import FeteLayer from './Fete.jsx';
 import { SosAlert } from './Sos.jsx';
 import { setAccent } from './theme.js';
 import { MOODS } from '../../shared/moods.js';
@@ -110,6 +112,7 @@ export default function App() {
       if (e.data?.type !== 'open') return;
       if (e.data.kind === 'recap') window.dispatchEvent(new CustomEvent('dm-recap-open'));
       else if (e.data.kind === 'think') { /* opening the app is enough */ }
+      else if (e.data.kind === 'moment' || e.data.kind === 'moment_shot') window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }));
       else if (e.data.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: {} }));
       else if (e.data.kind === 'message') window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv: e.data.conv } }));
       else window.dispatchEvent(new CustomEvent('dm-open', { detail: { id: e.data.id, kind: e.data.kind, place: e.data.place } }));
@@ -119,7 +122,7 @@ export default function App() {
     return () => { navigator.serviceWorker?.removeEventListener('message', h); window.removeEventListener('dm-notif-open', h); };
   }, []);
 
-  const logout = useCallback(() => { stopNative(); setToken(null); store.set('dm_state', null); setTok(null); setState(null); }, []);
+  const logout = useCallback(() => { stopNative(); clearLock(); setToken(null); store.set('dm_state', null); setTok(null); setState(null); }, []);
   useEffect(() => {
     window.addEventListener('dm-logout', logout);
     return () => window.removeEventListener('dm-logout', logout);
@@ -246,6 +249,14 @@ export default function App() {
           if (ev.kind === 'note_found' && n.from === mine) toast(`${nm(n.to)} a trouvé ton mot caché 💌`, n.hint || n.body.slice(0, 60), '', open);
         }, 900);
         if (ev.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: { who: ev.who || [] } }));
+        if (ev.kind === 'moment' || ev.kind === 'moment_shot' || ev.kind === 'moment_on') {
+          window.dispatchEvent(new Event('dm-moment'));
+          if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
+        }
+        if (ev.kind === 'message_poll') { window.dispatchEvent(new CustomEvent('dm-msg-poll', { detail: ev })); return; }
+        if (ev.kind === 'message_ttl') { window.dispatchEvent(new CustomEvent('dm-msg-ttl', { detail: ev })); return; }
+        if (ev.kind === 'message_opened') { window.dispatchEvent(new CustomEvent('dm-msg-opened', { detail: ev })); return; }
+        if (ev.kind === 'message_shot') { toast('📸 Capture d\'écran', 'de ton message à vue unique'); return; }
         if (ev.kind === 'message_react') {
           window.dispatchEvent(new CustomEvent('dm-msg-react', { detail: ev }));
           return;
@@ -497,6 +508,8 @@ export default function App() {
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && <SosAlert state={state} />}
+      {state && <FeteLayer />}
+      {state && <LockScreen onForgot={logout} />}
       {thinkEv && <ThinkReceived key={thinkEv.at} ev={thinkEv} onClose={() => setThinkEv(null)} onBack={() => { const e = thinkEv; setThinkEv(null); sendThink({ id: e.by }).then(() => toast(`💓 Renvoyé à ${e.name}`), err => toast(err.message, '', 'bad')); }} />}
       {state && offline ? (
         <div className="waking offline" role="status">

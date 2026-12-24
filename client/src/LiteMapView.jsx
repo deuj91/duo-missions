@@ -45,7 +45,7 @@ const ago = iso => {
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, tiles, satellite = false, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
-  showPlaces = true, place = null, onPlace, found = null, myPlaces = null, territory = null,
+  showPlaces = true, place = null, onPlace, found = null, myPlaces = null, territory = null, navRoute = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -281,11 +281,18 @@ export default function MapView({
     const g = layers.current.route;
     if (!g) return;
     g.clearLayers();
+    el.current.dataset.route = navRoute?.length > 1 ? 'nav' : '0';
+    if (navRoute?.length > 1) { // in-app guidance: the real road, solid and thick
+      const pts = navRoute.map(([lng, lat]) => [lat, lng]);
+      L.polyline(pts, { pane: 'route', color: '#ffffff', weight: 13, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g);
+      L.polyline(pts, { pane: 'route', color: getComputedStyle(document.documentElement).getPropertyValue('--map-tint').trim() || '#ff3d8b', weight: 8, lineCap: 'round', lineJoin: 'round', interactive: false, className: 'route-nav' }).addTo(g);
+      return;
+    }
     if (!myPos || !selected || selected.status === 'validated') return;
     const pts = [[myPos.lat, myPos.lng], [selected.lat, selected.lng]];
     L.polyline(pts, { pane: 'route', color: '#ffffff', weight: 9, opacity: 0.9, lineCap: 'round', interactive: false, className: 'route-casing' }).addTo(g);
     L.polyline(pts, { pane: 'route', color: '#ff3d8b', weight: 5, dashArray: '2 12', lineCap: 'round', interactive: false, className: 'route-line' }).addTo(g);
-  }, [myPos, selected]);
+  }, [myPos, selected, navRoute]);
 
   /* follow me: the camera glides along when I move (not for GPS jitter, and not over a framing just made) */
   const followed = useRef(null);
@@ -297,8 +304,9 @@ export default function MapView({
     const first = !followed.current;
     followed.current = myPos;
     if (first && fit) return; // the first fix already framed me with my missions
+    if (navRoute?.length > 1) { whenVisible(m => m.setView([myPos.lat, myPos.lng], Math.max(m.getZoom(), 17), { animate: true, duration: 0.8 })); return; }
     whenVisible(m => m.panTo([myPos.lat, myPos.lng], { animate: true, duration: 0.8 }));
-  }, [follow, myPos]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [follow, myPos, !!navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* fly to a point */
   useEffect(() => {

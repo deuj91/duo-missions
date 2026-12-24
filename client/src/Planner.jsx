@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSwipeRef } from './gestures.js';
 import { api } from './lib.js';
 
 const WHEN = [['ce soir', 'Ce soir'], ['demain', 'Demain soir'], ['samedi', 'Samedi soir']];
@@ -8,6 +9,7 @@ const hhmm = t => t.slice(11, 16).replace(':', ' h ');
 
 /** « Organise-nous une soirée »: when, budget, what we like → a programme (walk, dinner, after), sent as a quest. */
 export default function Planner({ duo, myPos, onClose, onQuest, onShare, toast }) {
+  const sw = useSwipeRef(onClose);
   const [when, setWhen] = useState('ce soir');
   const [budget, setBudget] = useState(60);
   const [food, setFood] = useState('italien');
@@ -24,7 +26,7 @@ export default function Planner({ duo, myPos, onClose, onQuest, onShare, toast }
     setBusy(false);
   }
   return (
-    <div className="sheet on planner" role="dialog" aria-modal="true" aria-label="Organiser une soirée" data-testid="planner">
+    <div ref={sw} className="sheet on planner" role="dialog" aria-modal="true" aria-label="Organiser une soirée" data-testid="planner">
       <div className="sheet-h"><h2>✨ Organiser une soirée</h2><button className="x" onClick={onClose} aria-label="Fermer">×</button></div>
       {!plan ? (<>
         <p className="f">Quand ?</p>

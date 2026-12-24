@@ -135,10 +135,6 @@ async def main():
             first = await card.locator(".webapps a").first.inner_text()
             assert first == "Chrome", first  # the browser used last comes first
             await card.get_by_role("button", name="Annuler").click()
-            await card.get_by_role("button", name="Itinéraire").click()
-            hrefs = [await a.get_attribute("href") for a in await card.locator(".navapps a").all()]
-            assert len(hrefs) == 3 and any("35.1735" in h for h in hrefs), hrefs
-            await card.get_by_role("button", name="Annuler").click()
             await p.screenshot(path=str(SHOTS / "places-fiche.png"))
             print("fiche de l'adresse : nom, rue, distance, itinéraire ; page Google dans Safari / Chrome / Firefox / par défaut")
 
@@ -227,6 +223,16 @@ async def main():
             await p.wait_for_timeout(1500)
             assert await p.locator(".mapview .map").get_attribute("data-places") in ("0", None)
             print("masquées depuis Calques : plus aucune icône, même après rechargement")
+
+            # « Itinéraire » guides inside the app; Waze & co and taxis stay one tap away in the guidance
+            await p.evaluate("window.dispatchEvent(new CustomEvent('dm-navigate', { detail: { lat: 35.1735, lng: 33.3633, name: 'Bar Le Néon' } }))")
+            await expect(p.get_by_test_id("navi")).to_be_visible()
+            await p.get_by_role("button", name="🚕 Taxi, autres applis").click()
+            hrefs = [await a.get_attribute("href") for a in await p.get_by_test_id("navi-apps").locator(".navapps a").all()]
+            assert len(hrefs) == 3 and any("35.1735" in h for h in hrefs), hrefs
+            await p.get_by_test_id("navi-stop").click()
+            await expect(p.get_by_test_id("navi")).to_have_count(0)
+            print("guidage dans l'app, avec Waze / Maps / taxis à un tap")
             await br.close()
     finally:
         srv.terminate()

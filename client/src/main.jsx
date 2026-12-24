@@ -14,6 +14,8 @@ import { initTheme } from './theme.js';
 
 initTheme();
 import { setToken, reportError } from './lib.js';
+import { startI18n } from './i18n.js';
+startI18n(); // English on phones that aren't in French
 if (new URLSearchParams(location.search).get('recap')) window.__looveRecap = true; // a « Votre semaine » notification
 if (new URLSearchParams(location.search).get('home')) window.__looveHome = true; // a « Tu rentres ? » notification
 

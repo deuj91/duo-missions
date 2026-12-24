@@ -145,10 +145,10 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
             <button className="btn" disabled={busy || spentBad} onClick={() => onDone(shot, spentC || 0)}>{shot ? 'Envoyer avec la photo' : 'Envoyer sans photo'}</button>
           </div>
         </div>
-      ) : (
+      ) : (<>
         <div className="row">
           {m.status === 'open' && mineToDo && (<>
-            <button className="btn ghost" onClick={() => setStep('nav')}>Itinéraire</button>
+            <button className="btn ghost" data-testid="go-nav" onClick={() => window.dispatchEvent(new CustomEvent('dm-navigate', { detail: { lat: m.lat, lng: m.lng, name: m.place || m.title } }))}>Itinéraire</button>
             {m.steps
               ? <button className="btn" disabled={busy} onClick={onStep} data-testid="quest-step">J'y suis : étape {m.stepIdx + 1}/{m.steps.length}</button>
               : <button className="btn" disabled={busy} onClick={() => setStep('proof')}>C'est fait !</button>}
@@ -176,7 +176,8 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
             <button className="btn ghost" disabled={busy} onClick={() => addToCalendar('mission', m.id).catch(e => toast?.('Calendrier', e.message))}>Ajouter au calendrier</button>
           )}
         </div>
-      )}
+        {m.status === 'open' && mineToDo && <button className="more" onClick={() => setStep('nav')}>🚕 Taxi ou autre appli</button>}
+      </>)}
       {(m.status === 'done' || m.status === 'validated') && !step && <Reactions m={m} me={me} nameOf={nameOf} busy={busy} onReact={onReact} />}
       {(m.status === 'open' || m.status === 'done') && !step && (iGave || mineToDo) && (
         <button className="more cancel" disabled={busy} onClick={onCancel}>Annuler la mission</button>

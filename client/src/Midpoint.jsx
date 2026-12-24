@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSwipeRef } from './gestures.js';
 import { api, distanceKm, fmtKm } from './lib.js';
 
 const KINDS = [['café', 'Café ☕'], ['restaurant', 'Resto 🍝'], ['bar', 'Bar 🍹'], ['parc', 'Balade 🌳']];
@@ -18,6 +19,7 @@ const mins = km => Math.max(1, Math.round(km < 2 ? km * 13 : 4 + km * 2.4));
 
 /** « À mi-chemin »: halfway between me and my duo, a café / resto / bar there, sent to the chat in one tap. */
 export default function Midpoint({ me, myPos, duo, onClose, onSent, onShow }) {
+  const sw = useSwipeRef(onClose);
   const [kind, setKind] = useState('café');
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
@@ -57,7 +59,7 @@ export default function Midpoint({ me, myPos, duo, onClose, onSent, onShow }) {
   }
 
   return (
-    <div className="sheet on midpoint" role="dialog" aria-modal="true" aria-label="À mi-chemin" data-testid="midpoint">
+    <div ref={sw} className="sheet on midpoint" role="dialog" aria-modal="true" aria-label="À mi-chemin" data-testid="midpoint">
       <div className="sheet-h"><h2>À mi-chemin</h2><button className="x" onClick={onClose} aria-label="Fermer">×</button></div>
       {m === undefined ? <p className="muted">Calcul du milieu…</p>
         : m?.reason === 'me' || (!m && !err) ? <p className="muted">Active ta position pour trouver le point de rencontre.</p>

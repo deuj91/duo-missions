@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useSwipeRef } from './gestures.js';
 import { api, distanceKm, fmtKm } from './lib.js';
 
 /** Writing a word to hide on the map for my duo: here, or a spot chosen on the map. */
 export function NoteCompose({ duo, myPos, picked, notes = [], me, onPickMap, onClose, onDone, toast, names }) {
+  const sw = useSwipeRef(onClose);
   const [body, setBody] = useState(() => sessionStorage.getItem('loove_note_body') || '');
   const [hint, setHint] = useState(() => sessionStorage.getItem('loove_note_hint') || '');
   const [busy, setBusy] = useState(false);
@@ -18,7 +20,7 @@ export function NoteCompose({ duo, myPos, picked, notes = [], me, onPickMap, onC
     setBusy(false);
   }
   return (
-    <div className="sheet on notes-sheet" role="dialog" aria-modal="true" aria-label="Cacher un mot" data-testid="note-compose">
+    <div ref={sw} className="sheet on notes-sheet" role="dialog" aria-modal="true" aria-label="Cacher un mot" data-testid="note-compose">
       <div className="sheet-h"><h2>💌 Cacher un mot</h2><button className="x" onClick={onClose} aria-label="Fermer">×</button></div>
       <p className="muted small">{duo.name} verra une zone d'environ 250 m sur sa carte. Le mot ne s'ouvre que quand il ou elle passe vraiment à l'endroit exact.</p>
       <label className="f" htmlFor="nb">Ton mot</label>
@@ -47,6 +49,7 @@ export function NoteCompose({ duo, myPos, picked, notes = [], me, onPickMap, onC
 
 /** A hidden word: locked (hint, how far, « Je suis sur place ») or open (the words). */
 export function NoteView({ note, me, myPos, acc, names, onClose, onOpened }) {
+  const sw = useSwipeRef(onClose);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
@@ -62,7 +65,7 @@ export function NoteView({ note, me, myPos, acc, names, onClose, onOpened }) {
     setBusy(false);
   }
   return (
-    <div className="sheet on notes-sheet" role="dialog" aria-modal="true" aria-label="Mot caché" data-testid="note-view">
+    <div ref={sw} className="sheet on notes-sheet" role="dialog" aria-modal="true" aria-label="Mot caché" data-testid="note-view">
       <div className="sheet-h"><h2>{mineToFind ? '🔒 Mot caché' : '💌 Mot caché'}</h2><button className="x" onClick={onClose} aria-label="Fermer">×</button></div>
       <p className="muted small">De {note.from === me.id ? 'toi' : names(note.from)} pour {note.to === me.id ? 'toi' : names(note.to)}</p>
       {note.hint && <p className="note-hint">Indice : <b>{note.hint}</b></p>}

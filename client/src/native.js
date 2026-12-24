@@ -91,6 +91,7 @@ export async function startNative() {
     const ok = p.receive === 'granted' || (p.receive === 'prompt' && (await PushNotifications.requestPermissions()).receive === 'granted');
     if (ok) await PushNotifications.register();
   } catch { /* no notifications: the app still works */ }
+  LooveNative.addListener('screenshot', () => window.dispatchEvent(new Event('dm-screenshot'))).catch?.(() => {});
   // Live Activities: the token that lets the server start a trip on this lock screen (iOS 17.2+)
   try {
     LooveNative.addListener('startToken', t => authed('POST', '/api/push/live-start', { token: t.token, sandbox: t.sandbox }));
@@ -119,4 +120,13 @@ export function heartbeat() {
   Haptics.impact({ style: 'HEAVY' }).then(() => new Promise(r => setTimeout(r, 140))).then(() => Haptics.impact({ style: 'MEDIUM' })).catch(() => {});
   setTimeout(() => Haptics.impact({ style: 'HEAVY' }).then(() => new Promise(r => setTimeout(r, 140))).then(() => Haptics.impact({ style: 'MEDIUM' })).catch(() => {}), 650);
   return true;
+}
+
+/** Face ID / Touch ID (iPhone app). */
+export async function faceIdAvailable() {
+  if (!isNative()) return false;
+  try { return !!(await LooveNative.biometryAvailable()).available; } catch { return false; }
+}
+export async function faceIdCheck() {
+  try { return !!(await LooveNative.biometry({ reason: 'Déverrouiller Loove' })).ok; } catch { return false; }
 }

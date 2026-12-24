@@ -1,6 +1,6 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v9.3.0';
+const CACHE = 'duo-missions-v10.0.0';
 // the map, kept on the phone so it still shows without internet (kept across app updates, trimmed when it grows)
 const MAP_CACHE = 'loove-map-1';
 const MAP_MAX = 6000;
@@ -66,7 +66,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (req.mode === 'navigate') {
-    if (url.pathname.startsWith('/demo')) return; // secret login links always go to the server
+    if (/^\/(demo|suivi|confidentialite|aide|privacy|calendrier)/.test(url.pathname)) return; // server pages (login links, shared trips, privacy)
     // The app opens from the phone at once if the server is slow (a free server can take a minute to wake up);
     // the fresh page is fetched in the background and used next time.
     e.respondWith((async () => {

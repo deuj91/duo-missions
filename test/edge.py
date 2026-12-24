@@ -55,7 +55,7 @@ async def run(srv,dev,a,b,errs):
         await p.locator('.tabs [role=tab]',has_text='Missions').click()
         await p.locator('.brief').first.click()
         await expect(p.locator('.mcard')).to_be_visible()
-        await expect(p.locator('.mcard .more:not(.cancel)')).to_have_text('Lire tout le message')
+        await expect(p.locator('.mcard .more', has_text='Lire tout le message')).to_be_visible()
         await p.screenshot(path=str(shots/'edge-320-card.png'))
         await p.locator('.fab.add').click()
         await expect(p.get_by_role('button',name='Ma position')).to_be_disabled()
@@ -71,7 +71,7 @@ async def run(srv,dev,a,b,errs):
         await expect(p.locator('.toast',has_text='Envoyée pour validation')).to_be_visible()
         # 4) dev mode (React StrictMode runs effects twice) through the Vite proxy
         wait('http://localhost:5199')
-        ctx2=await br.new_context(viewport={'width':390,'height':844},permissions=['geolocation'],geolocation={'latitude':35.17,'longitude':33.36})
+        ctx2=await br.new_context(viewport={'width':390,'height':844},permissions=['geolocation'],geolocation={'latitude':35.17,'longitude':33.36},locale='fr-FR')
         await mock_ofm(ctx2); await ctx2.route(re.compile('fonts\.g'),lambda r:r.abort())
         await ctx2.add_init_script(f"localStorage.setItem('dm_token','{a}')")
         q=await ctx2.new_page(); q.on('pageerror',lambda e:errs.append('dev '+str(e)))

@@ -1,6 +1,8 @@
 import Foundation
+import UIKit
 import Capacitor
 import AuthenticationServices
+import LocalAuthentication
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
@@ -13,6 +15,8 @@ public class LooveNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationCont
     public let jsName = "LooveNative"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "env", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "biometryAvailable", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "biometry", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "signInWithApple", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "liveSupported", returnType: CAPPluginReturnPromise),
@@ -22,6 +26,13 @@ public class LooveNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationCont
     ]
 
     private var appleCall: CAPPluginCall?
+
+    /// Tells the web side when a screenshot is taken (to warn the sender of a « vue unique »).
+    override public func load() {
+        NotificationCenter.default.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.notifyListeners("screenshot", data: [:])
+        }
+    }
     private var watching = false
     private let defaults = UserDefaults.standard
 
@@ -54,6 +65,22 @@ public class LooveNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationCont
         #else
         return false
         #endif
+    }
+
+    // ---------- Face ID / Touch ID, for the app lock
+    @objc func biometryAvailable(_ call: CAPPluginCall) {
+        var err: NSError?
+        let ctx = LAContext()
+        let ok = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &err)
+        call.resolve(["available": ok, "kind": ctx.biometryType == .faceID ? "faceid" : ctx.biometryType == .touchID ? "touchid" : "none"])
+    }
+
+    @objc func biometry(_ call: CAPPluginCall) {
+        let ctx = LAContext()
+        ctx.localizedFallbackTitle = "Code Loove"
+        ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: call.getString("reason") ?? "Déverrouiller Loove") { ok, _ in
+            call.resolve(["ok": ok])
+        }
     }
 
     // ---------- Sign in with Apple

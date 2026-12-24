@@ -24,7 +24,7 @@ async def main():
             kw = {"args": ["--no-sandbox"]}
             if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
             br = await pw.chromium.launch(**kw)
-            ctx = await br.new_context(permissions=["notifications"])
+            ctx = await br.new_context(permissions=["notifications"], locale="fr-FR")
             page = await ctx.new_page()
             await page.goto(URL)
             await page.wait_for_function("navigator.serviceWorker.controller !== null || navigator.serviceWorker.ready", timeout=10000)

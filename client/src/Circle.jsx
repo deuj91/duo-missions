@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSwipeClose } from './gestures.js';
 import QR from './QR.jsx';
 import { Safe } from './ErrorBoundary.jsx';
 import { api, store, seenLabel, fanfare } from './lib.js';
@@ -55,12 +56,15 @@ export function ChatHub({ state, reload, toast }) {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [open, convId]);
+  const hubRef = useRef(null);
+  const closeHub = useCallback(() => setOpen(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useSwipeClose(hubRef, closeHub, { axis: 'x', enabled: open && !convId });
   if (!open) return null;
   const conv = convId && c.convs.find(v => v.id === convId);
   if (conv) return <Safe name="discussion" onClose={() => setConvId(null)}><Chat open conv={conv} me={state.me} onClose={() => setConvId(null)} onRead={() => reload()} reload={reload} toast={toast} walls={state.circle?.walls} /></Safe>;
   const list = [...c.convs].sort((a, b) => (a.kind === 'couple' ? -1 : b.kind === 'couple' ? 1 : (b.last?.at || '').localeCompare(a.last?.at || '')));
   return (
-    <div className="chat hub" role="dialog" aria-modal="true" aria-label="Discussions">
+    <div ref={hubRef} className="chat hub" role="dialog" aria-modal="true" aria-label="Discussions">
       <header className="chat-h">
         <div className="chat-who" style={{ paddingLeft: 12 }}><b>Discussions</b><small>{list.length ? `${list.length} conversation${list.length > 1 ? 's' : ''}` : 'Invite tes proches pour discuter'}</small></div>
         <button className="xbtn" onClick={() => setOpen(false)} aria-label="Fermer les discussions">×</button>

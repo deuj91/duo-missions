@@ -87,6 +87,7 @@ async def main():
             await lea.mouse.down(); await lea.wait_for_timeout(2400); await lea.mouse.up()
             arming = lm.get_by_role("button", name=re.compile("Alerte envoyée dans \\d secondes : annuler"))
             await expect(arming).to_be_visible()
+            await lea.wait_for_timeout(700)  # a real thumb: the release of the long press itself never cancels (0.5 s guard)
             await arming.click()
             await toast(lea, "Alerte annulée", "Personne n'a été prévenu")
             await lea.wait_for_timeout(5000)

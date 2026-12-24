@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSwipeRef } from './gestures.js';
 import { api } from './lib.js';
 import { victoryFx } from './victory.js';
 
@@ -30,6 +31,7 @@ export default function SeasonCard({ toast, onChanged }) {
 }
 
 function SeasonSheet({ s, toast, onClose, onLook }) {
+  const sw = useSwipeRef(onClose);
   const [busy, setBusy] = useState(false);
   const wear = async (kind, id) => {
     setBusy(true);
@@ -45,7 +47,7 @@ function SeasonSheet({ s, toast, onClose, onLook }) {
   const owned = new Set(s.owned);
   const parts = [['missions', 'Missions réussies', 100], ['quests', 'Étapes de quêtes', 25], ['bets', 'Paris gagnés', 50], ['given', 'Missions données réussies', 40], ['notes', 'Mots cachés trouvés / trouvés par l\'autre', '60/30'], ['hearts', '« Pense à toi » (1 par jour et par personne)', 10]];
   return (
-    <div className="sheet on season-sheet" role="dialog" aria-modal="true" aria-label={s.name} data-testid="season-sheet">
+    <div ref={sw} className="sheet on season-sheet" role="dialog" aria-modal="true" aria-label={s.name} data-testid="season-sheet">
       <div className="sheet-h"><h2>{s.name}</h2><button className="x" onClick={onClose} aria-label="Fermer">×</button></div>
       <p className="muted small">Chaque mois, une nouvelle saison. Ce que tu gagnes reste à toi pour toujours. {left(s.endsAt)}.</p>
       <ol className="tiers">

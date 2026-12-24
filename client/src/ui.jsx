@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { useSwipeClose } from './gestures.js';
 import { loadImage, initial, COLORS, lookOf } from './lib.js';
 
 export function Sheet({ open, onClose, title, children, label }) {
   const ref = useRef(null);
+  useSwipeClose(ref, onClose, { axis: 'y', enabled: !!open });
   useEffect(() => {
     if (!open) return;
     const k = e => { if (e.key === 'Escape' && !document.documentElement.dataset.pointpick) onClose(); };

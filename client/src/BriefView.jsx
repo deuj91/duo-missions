@@ -126,7 +126,8 @@ function Dates({ dates, me, partner, now, myPos, busy, onDate, toast }) {
                 <div className="row tight">
                   {forMe && <button className="btn ghost sm" disabled={busy} onClick={() => onDate(d, 'decline')}>Pas dispo</button>}
                   {forMe && <button className="btn sm" disabled={busy} onClick={() => onDate(d, 'accept')}>J'accepte ✓</button>}
-                  {d.status === 'accepted' && <button className="btn ghost sm" onClick={() => setNav(d.id)}>Itinéraire</button>}
+                  {d.status === 'accepted' && <button className="btn ghost sm" onClick={() => window.dispatchEvent(new CustomEvent('dm-navigate', { detail: { lat: d.lat, lng: d.lng, name: d.place } }))}>Itinéraire</button>}
+                  {d.status === 'accepted' && <button className="btn ghost sm" onClick={() => setNav(d.id)}>Taxi, autres applis</button>}
                   {d.status === 'accepted' && Date.parse(d.at) > now && <button className="btn ghost sm" onClick={() => addToCalendar('date', d.id).catch(e => toast?.('Calendrier', e.message))}>Ajouter au calendrier</button>}
                   {!forMe && <button className="btn ghost sm" disabled={busy} onClick={() => onDate(d, 'cancel')}>Annuler</button>}
                 </div>

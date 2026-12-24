@@ -473,6 +473,73 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_day TEXT;
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS challenge_taken BOOLEAN;
 -- V23: date of birth (YYYY-MM-DD, kept as text: no time zone can shift it), for birthday reminders to one's people
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+-- V39: disappearing messages, chosen per conversation (24 h, 7 days, 30 days), like Snapchat
+CREATE TABLE IF NOT EXISTS conv_ttl (
+  conv TEXT PRIMARY KEY,
+  hours INTEGER NOT NULL,
+  by_user TEXT,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS messages_expires ON messages(expires_at) WHERE expires_at IS NOT NULL;
+-- V38: the language of each person (errors and notifications in English for phones not in French)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'fr';
+-- V37: a trip shared by a link with someone who doesn't have Loove (2 hours at most)
+CREATE TABLE IF NOT EXISTS trip_links (
+  token TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- V36: « Montre-moi »: once a day at a surprise time, both show what they're doing; revealed once both have
+CREATE TABLE IF NOT EXISTS moment_pairs (
+  pair_id TEXT PRIMARY KEY,
+  a TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  b TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  since TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS moments (
+  id TEXT PRIMARY KEY,
+  pair_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  prompt_at TIMESTAMPTZ NOT NULL,
+  sent BOOLEAN NOT NULL DEFAULT false,
+  UNIQUE (pair_id, day)
+);
+CREATE TABLE IF NOT EXISTS moment_shots (
+  moment_id TEXT NOT NULL REFERENCES moments(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  back_id TEXT NOT NULL,
+  front_id TEXT,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (moment_id, user_id)
+);
+-- V35: « À faire ensemble »: places to try and dreams of a duo, pinned on the map, ticked when done
+CREATE TABLE IF NOT EXISTS wishes (
+  id TEXT PRIMARY KEY,
+  pair_id TEXT NOT NULL,
+  by_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION,
+  address TEXT,
+  done_at TIMESTAMPTZ,
+  done_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS wishes_pair ON wishes(pair_id);
+-- V34: polls in a conversation, and photos / messages seen only once
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS poll TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS once BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS opened_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS msg_votes (
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  choice INTEGER NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (message_id, user_id)
+);
 -- V33: seasons: cosmetics won (frames, effects, titles, sounds) and those worn; « Pense à toi » kept for the season XP
 ALTER TABLE users ADD COLUMN IF NOT EXISTS owned TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS look TEXT NOT NULL DEFAULT '{}';

@@ -1,4 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import MomentCard from './Moment.jsx';
+import Wishes, { pairKey } from './Wishes.jsx';
 import Planner from './Planner.jsx';
 import SeasonCard from './Season.jsx';
 import TerritoryCard from './Territory.jsx';
@@ -46,6 +48,8 @@ import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
+import { MapSky } from './Fete.jsx';
+import Navigate from './Navigate.jsx';
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine, rankOf } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
@@ -212,6 +216,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
     let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* old phone */ }
     if (tz && store.get('dm_tz') !== `${me.id}:${tz}`) api('PATCH', '/me', { tz }).then(() => store.set('dm_tz', `${me.id}:${tz}`), () => {});
   }, [me.id]);
+  // « À faire ensemble »
+  const wishes = state.circle?.wishes || [];
+  const [wishOpen, setWishOpen] = useState(null); // { picked?, focus? }
+  const [wishPick, setWishPick] = useState(false);
+  useEffect(() => { const o = e => setWishOpen({ focus: e.detail || null }); window.addEventListener('dm-wishes', o); return () => window.removeEventListener('dm-wishes', o); }, []);
+  const wishPair = duo ? pairKey(me, duo, couplePartner, state.couple?.id) : null;
   // « Mots cachés » on the map
   const notes = state.circle?.notes || [];
   const [noteNew, setNoteNew] = useState(null); // { picked? }
@@ -223,7 +233,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const mapMarks = useMemo(() => [
     ...(state.circle?.zones?.mine || []),
     ...notes.filter(n => n.to === me.id && !n.openedAt).map(n => ({ id: `note-${n.id}`, emoji: '💌', name: n.hint ? `Mot caché : ${n.hint}` : 'Mot caché', lat: n.zone.lat, lng: n.zone.lng, kind: 'note' })),
-  ], [state.circle?.zones?.mine, notes, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    ...wishes.filter(w => w.lat != null && w.pair === wishPair).map(w => ({ id: `wish-${w.id}`, emoji: w.doneAt ? '✅' : '📌', name: w.title, lat: w.lat, lng: w.lng, kind: 'wish' })),
+  ], [state.circle?.zones?.mine, notes, me.id, wishes, wishPair]); // eslint-disable-line react-hooks/exhaustive-deps
   // « Territoires » shown on the map
   const [terr, setTerr] = useState(null); // { data, title }
   useEffect(() => {
@@ -254,7 +265,21 @@ export default function Main({ state: raw, reload, logout, fb }) {
     try { await api('POST', '/messages', { conv: duo.id === couplePartner?.id ? undefined : `dm:${[me.id, duo.id].sort().join(':')}`, body }); setPlanOpen(false); toast(`Programme envoyé à ${duo.name} 💬`, ''); }
     catch (e) { toast(e.message, '', 'bad'); }
   };
+  useEffect(() => { const g = e => setTab(e.detail); window.addEventListener('dm-go-tab', g); return () => window.removeEventListener('dm-go-tab', g); }, []);
   // « À mi-chemin »
+  // in-app guidance (instead of Waze): where to, and the road drawn on the map
+  const [navTo, setNavTo] = useState(null);
+  const [navRoute, setNavRoute] = useState(null);
+  useEffect(() => {
+    const go = e => {
+      const t = e.detail;
+      if (!Number.isFinite(t?.lat) || !Number.isFinite(t?.lng)) return;
+      setSelected(null); setPlace(null); setSheet(null); setTab('map'); setFollow(true);
+      setNavRoute(null); setNavTo({ ...t, k: Date.now() });
+    };
+    window.addEventListener('dm-navigate', go);
+    return () => window.removeEventListener('dm-navigate', go);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [midOpen, setMidOpen] = useState(false);
   useEffect(() => { const o = () => setMidOpen(true); window.addEventListener('dm-midpoint', o); return () => window.removeEventListener('dm-midpoint', o); }, []);
   // smart mission ideas: weather here, time, day, the other's mood
@@ -562,8 +587,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
             tiles={{ provider: 'osm' }} onFail={mapFailed}
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
             partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={mapStyle}
-            follow={follow && !sel && !picking}
-            picking={picking || svPick || !!pointPick || notePick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
+            follow={(follow && !sel && !picking) || (!!navTo && follow)} navRoute={navTo ? navRoute : null}
+            picking={picking || svPick || !!pointPick || notePick || wishPick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
             onSelect={select}
             onUserMove={() => setFollow(false)}
@@ -577,15 +602,21 @@ export default function Main({ state: raw, reload, logout, fb }) {
                 reverseGeocode(pos).then(a => a && setDraft(d => ({ ...d, steps: (d.steps || []).map((x, k) => (k === i && x.pos === pos ? { ...x, address: a } : x)) })));
                 setSheet('create'); return;
               }
+              if (wishPick) { setWishPick(false); const pk = { lat: pos.lat, lng: pos.lng, address: '' }; setWishOpen({ picked: pk }); reverseGeocode(pos).then(a => a && setWishOpen(w => (w?.picked === pk ? { ...w, picked: { ...pk, address: a } } : w))); return; }
               if (notePick) { setNotePick(false); setNoteNew({ picked: { lat: pos.lat, lng: pos.lng } }); return; }
               setPicking(false); placeDraft(pos); setSheet('create');
             }}
             onMove={onMove}
             showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={mapMarks} territory={terr?.data || null} homePos={state.circle?.home || null}
-            onPlace={p => { if (p?.id?.startsWith('z:note-')) { setNoteOpen(p.id.slice(7)); return; } if (p?.id?.startsWith('z:step-')) { select(p.id.slice(7).split(':')[0]); return; } setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
+            onPlace={p => { if (p?.id?.startsWith('z:note-')) { setNoteOpen(p.id.slice(7)); return; } if (p?.id?.startsWith('z:wish-')) { setWishOpen({ focus: p.id.slice(7) }); return; } if (p?.id?.startsWith('z:step-')) { select(p.id.slice(7).split(':')[0]); return; } setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
           />
           </Suspense>
           </MapBoundary>
+          <MapSky weather={weather} />
+          {navTo && tab === 'map' && (
+            <Navigate key={navTo.k} target={navTo} pos={geo.pos} accuracy={geo.accuracy} following={follow}
+              onRoute={setNavRoute} onRecenter={() => setFollow(true)} onClose={() => { setNavTo(null); setNavRoute(null); }} />
+          )}
           {searching && !picking && (
             <MapSearch near={geo.pos} picked={place?.id} myPlaces={state.circle?.zones?.mine || []} onClose={() => { setSearching(false); setFound(null); if (place?.gid) setPlace(null); }}
               onResults={list => {
@@ -626,6 +657,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
             <div className="pickbar" role="status">
               Touche la carte pour placer l'étape {stepPick + 2}
               <button onClick={() => { setStepPick(null); setSheet('create'); }}>Annuler</button>
+            </div>
+          )}
+          {wishPick && (
+            <div className="pickbar" role="status">
+              Touche la carte pour placer votre idée
+              <button onClick={() => { setWishPick(false); setWishOpen({}); }}>Annuler</button>
             </div>
           )}
           {notePick && (
@@ -759,11 +796,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && !isCouple && duo && (
-          <FriendDuo state={state} duo={duo} now={now} recap={<><WeekRecap me={me} duo={duo} onCreate={startCreate} /><TerritoryCard me={me} duo={duo} /><SeasonCard toast={toast} onChanged={reload} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
+          <FriendDuo state={state} duo={duo} now={now} recap={<><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /><TerritoryCard me={me} duo={duo} /><SeasonCard toast={toast} onChanged={reload} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
         )}
         {tab === 'duo' && !duo && <NoDuo me={me} />}
         {tab === 'duo' && isCouple && couplePartner && (
-          <DuoView recap={<><WeekRecap me={me} duo={partner} onCreate={startCreate} /><TerritoryCard me={me} duo={partner} /><SeasonCard toast={toast} onChanged={reload} /></>} state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
+          <DuoView recap={<><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /><SeasonCard toast={toast} onChanged={reload} /></>} state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}
@@ -799,6 +836,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
           onClose={() => setNoteOpen(null)} onOpened={() => { fanfare(); reload(); }} />
       )}
       {planOpen && duo && <Planner duo={duo} myPos={geo.pos} toast={toast} onClose={() => setPlanOpen(false)} onQuest={planQuest} onShare={planShare} />}
+      {wishOpen && duo && (
+        <Wishes me={me} duo={duo} pair={wishPair} wishes={wishes} myPos={geo.pos} picked={wishOpen.picked} focus={wishOpen.focus} names={nameOf} toast={toast}
+          onPickMap={() => { setWishOpen(null); setWishPick(true); setTab('map'); }} onClose={() => setWishOpen(null)} onChanged={reload}
+          onMission={w => { setWishOpen(null); startCreate(); setDraft(d => ({ ...d, title: w.title.slice(0, 60), category: 'sortie', ...(w.lat != null ? { pos: { lat: w.lat, lng: w.lng }, address: w.address || 'Point choisi sur la carte' } : {}) })); }} />
+      )}
       {midOpen && duo && (
         <Midpoint me={me} myPos={geo.pos} duo={{ ...duo, couple: duo.id === couplePartner?.id }} onClose={() => setMidOpen(false)}
           onShow={p => { setMidOpen(false); setTab('map'); setFollow(false); setFocus({ lat: p.lat, lng: p.lng, zoom: 15, k: Date.now() }); }}

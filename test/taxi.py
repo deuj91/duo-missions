@@ -101,7 +101,7 @@ async def main():
             await row.scroll_into_view_if_needed(); await moi.screenshot(path="/tmp/taxi1.png")
             await menu.get_by_role("button", name="Fermer").first.click() if await menu.get_by_role("button", name="Fermer").count() else None
 
-            step("Depuis une mission à faire (Itinéraire) : les taxis sous les applis de navigation")
+            step("Depuis une mission à faire (Taxi ou autre appli) : les taxis sous les applis de navigation")
             cl, lea = await phone("léa")
             await lea.goto(f"{URL}/demo?key=k&as=lea"); await expect(lea.locator(".tabs")).to_be_visible()
             ltok = await lea.evaluate("localStorage.dm_token")
@@ -109,7 +109,7 @@ async def main():
             await moi.goto(f"{URL}/?m={m['id']}"); await expect(moi.locator(".tabs")).to_be_visible()
             card = moi.locator(".mcard", has_text="Prendre les fleurs")
             await expect(card).to_be_visible(timeout=10000)
-            await card.get_by_role("button", name="Itinéraire").click()
+            await card.get_by_role("button", name="🚕 Taxi ou autre appli").click()
             await expect(card.locator(".taxirow")).to_be_visible()
             names = [t.strip() for t in await card.locator(".taxi-app b").all_inner_texts()]
             assert names == ["Bolt", "Cabcy"], names

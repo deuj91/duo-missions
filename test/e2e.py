@@ -204,7 +204,7 @@ async def main():
             assert "$" not in await card.inner_text()
             await expect(card.locator(".due")).to_have_text(re.compile(r"(59|60) min|1 h 00"))
             await expect(card).to_contain_text("Rue Ledra")
-            await card.get_by_role("button", name="Itinéraire").click()
+            await card.get_by_role("button", name="🚕 Taxi ou autre appli").click()
             links = {await a.inner_text(): await a.get_attribute("href") for a in await card.locator(".navapps a").all()}
             assert set(links) == {"Waze", "Google Maps", "Plans"}, links
             assert links["Waze"].startswith("https://waze.com/ul?ll=") and links["Waze"].endswith("&navigate=yes"), links

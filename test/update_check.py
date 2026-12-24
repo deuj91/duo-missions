@@ -17,7 +17,7 @@ async def main():
         async with async_playwright() as pw:
             kw = {"args": ["--no-sandbox"]}
             if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
-            br = await pw.chromium.launch(**kw); p = await br.new_page()
+            br = await pw.chromium.launch(**kw); p = await br.new_page(locale="fr-FR")
             await p.goto(URL); await p.wait_for_timeout(1500)
             same = await p.locator(".toast", has_text="Nouvelle version").count()
             print("même version : notification affichée ?", bool(same))

@@ -54,6 +54,8 @@
 	<string>Loove affiche ta position sur la carte de tes proches et valide les missions à ton arrivée.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Pour que tes proches te voient et que ton arrivée soit confirmée même quand Loove est fermée, comme avec Localiser. Tu peux l'arrêter à tout moment dans les réglages de Loove.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Pour déverrouiller Loove avec ton visage.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Pour enregistrer des messages vocaux et dicter tes missions.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

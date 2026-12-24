@@ -179,7 +179,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
           <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} onThink={thought} mood={state.moods?.[right.id]} birthday={right.id === me.id ? me.birthDate : right.birthday} />
         </div>
       </section>
-      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}>📍 À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}>💌 Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}>✨ Organiser une soirée</button></div><small>Pense à toi : ou appui long sur sa photo</small></div></div>}
 
       <div className="statsbar kpis" role="list">
         <div className="kpi" role="listitem"><small>Mes points</small><b><Rolling value={bal(me.id).balance} fmt={money} /></b></div>
@@ -189,6 +188,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
           <b className="hearts">{[0, 1, 2, 3].map(i => <svg key={i} width="15" height="15" viewBox="0 0 24 24" fill={i < hearts ? '#ff3d8b' : 'rgba(255,255,255,.18)'} aria-hidden="true"><path d={HEART} /></svg>)}<span className="hn">{hearts}/4</span></b>
         </div>
       </div>
+      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Organiser une soirée</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div></div>}
 
       {recap}
       <Compat a={me.birthDate} b={partner.birthday} nameA={me.name} nameB={partner.name} />

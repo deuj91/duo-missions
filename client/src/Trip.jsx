@@ -160,6 +160,15 @@ export function TripBar({ state, reload, toast }) {
                 : <small className="tb-gps">📡 Arrivée confirmée par GPS</small>}
             </span>
             {mine ? (<>
+              <button className="btn sm" data-testid="trip-link" onClick={async () => {
+                try {
+                  const l = await api('POST', `/trips/${t.id}/link`);
+                  const text = `Suis mon trajet en direct (Loove, valable 2 h) : ${l.url}`;
+                  if (navigator.share) await navigator.share({ title: 'Mon trajet en direct', text, url: l.url }).catch(() => {});
+                  else { await navigator.clipboard?.writeText(l.url).catch(() => {}); toast('Lien de suivi copié 🔗', 'Envoie-le par SMS ou WhatsApp : il marche 2 h, sans l\'app'); }
+                  window.dispatchEvent(new CustomEvent('dm-trip-link', { detail: l.url }));
+                } catch (e) { toast(e.message, '', 'bad'); }
+              }}>🔗 Lien de suivi</button>
               <button className="btn sm ghost" onClick={() => api('POST', `/trips/${t.id}/cancel`).then(reload).catch(e => toast(e.message, '', 'bad'))}>Arrêter</button>
             </>) : <button className="btn sm ghost" onClick={() => window.dispatchEvent(new CustomEvent('dm-focus-user', { detail: { id: t.by, trip: t } }))}>Voir</button>}
           </div>

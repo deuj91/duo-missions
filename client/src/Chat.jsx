@@ -1,10 +1,39 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useSwipeClose } from './gestures.js';
 import { api, seenLabel, compressImage, loadImage, outbox, flushOutbox } from './lib.js';
 import { WallPicker, useWallStyle, wallFor } from './Wall.jsx';
 import { useDictation, MicButton, Avatar, Lightbox } from './ui.jsx';
 import { ReportForm } from './Report.jsx';
 
 const REACTS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
+/** A poll: tap an answer to vote (or change); bars fill live, with who voted what. */
+function Poll({ m, me, names, onVote }) {
+  const votes = m.poll.votes || {}, n = Object.keys(votes).length, mine = votes[me.id];
+  return (
+    <div className="poll" data-testid="poll">
+      <b className="poll-q">🗳️ {m.poll.q}</b>
+      {m.poll.options.map((o, i) => {
+        const who = Object.entries(votes).filter(([, c]) => c === i).map(([u]) => u), pct = n ? Math.round((who.length / n) * 100) : 0;
+        return (
+          <button key={i} className={`poll-o${mine === i ? ' mine' : ''}`} onClick={() => onVote(m, i)} aria-pressed={mine === i} aria-label={`${o} : ${who.length} vote${who.length > 1 ? 's' : ''}`}>
+            <i style={{ width: `${pct}%` }} aria-hidden="true" />
+            <span>{o}</span><small>{who.length ? who.map(names).join(', ') : ''}{n ? ` · ${pct} %` : ''}</small>
+          </button>
+        );
+      })}
+      <small className="poll-n">{n ? `${n} vote${n > 1 ? 's' : ''}` : 'Touche une réponse pour voter'}</small>
+    </div>
+  );
+}
+
+/** « Vue unique »: the sender sees whether it was opened; the other opens it once, then it's gone. */
+function OnceBubble({ m, mine, onOpen }) {
+  const what = m.media?.kind === 'photo' ? 'Photo' : 'Message';
+  if (mine) return <span className="once-b" data-testid="once-mine">👀 {what} à vue unique · {m.openedAt ? `ouvert à ${new Date(m.openedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'pas encore ouvert'}</span>;
+  if (m.openedAt) return <span className="once-b gone">👀 {what} vu · disparu</span>;
+  return <button className="once-b open" data-testid="once-open" onClick={() => onOpen(m)}>👀 {what} à vue unique · toucher pour voir</button>;
+}
+
 // the searched words, highlighted
 function hl(text, q) {
   const norm = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -26,6 +55,10 @@ function dayLabel(iso, now = new Date()) {
 }
 
 /** One conversation (couple, a friend, a circle). Live: new messages arrive through the app's live connection. */
+const TTL_CHOICES = [0, 24, 168, 720];
+const ttlLabel = h => (!h ? 'Jamais' : h === 24 ? '24 heures' : h === 168 ? '7 jours' : '30 jours');
+const ttlShort = h => (h === 24 ? '24h' : h === 168 ? '7j' : '30j');
+
 export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}, reload, walls }) {
   // conv: { id, kind, title, emoji, person (for couple / friend), names: { id: name } }
   const partner = conv?.person || { name: conv?.title || '' };
@@ -47,6 +80,12 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const [wallOpen, setWallOpen] = useState(false);
   const [preview, setPreview] = useState(null); // the wallpaper being chosen, shown live
   const wallStyle = useWallStyle(preview || wallFor(walls, conv?.id));
+  const [tray, setTray] = useState(false);
+  const [ttl, setTtl] = useState(0); // disappearing messages, in hours (0 = kept)
+  const [ttlOpen, setTtlOpen] = useState(false);
+  const [once, setOnce] = useState(false); // the next message / photo is seen only once
+  const [pollEdit, setPollEdit] = useState(null); // { q, options }
+  const [onceView, setOnceView] = useState(null); // { id, body, url }
   const [find, setFind] = useState(null); // search: null = closed, else { q, res, busy }
   const [mark, setMark] = useState(null); // the message found, highlighted
   const [jumped, setJumped] = useState(false); // showing an older stretch of the conversation
@@ -63,7 +102,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     stick.current = true;
     setMsgs(null); setErr(''); setText('');
     setFind(null); setMark(null); setJumped(false);
-    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); flushOutbox(); } })
+    setTtl(0); setTtlOpen(false);
+    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); setTtl(d.ttl || 0); flushOutbox(); } })
       .catch(e => { if (!live) return; const q = queued(conv.id); if (e.status === 0 && q.length) setMsgs(q); else if (e.status === 0) setMsgs([]); setErr(e.status === 0 ? 'Hors connexion : tes messages partiront dès que le réseau revient' : e.message); });
     markRead();
     const k = e => { if (e.key === 'Escape') onClose(); };
@@ -82,6 +122,11 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     };
     const re = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id ? { ...x, reactions: e.detail.reactions } : x))); };
     window.addEventListener('dm-msg-react', re);
+    const pv = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id && x.poll ? { ...x, poll: { ...x.poll, votes: e.detail.votes } } : x))); };
+    const op = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id ? { ...x, openedAt: e.detail.at } : x))); };
+    window.addEventListener('dm-msg-poll', pv); window.addEventListener('dm-msg-opened', op);
+    const tl = e => { if (e.detail?.conv === conv?.id) setTtl(e.detail.hours || 0); };
+    window.addEventListener('dm-msg-ttl', tl);
     const sent = e => {
       const { cid, message, failed } = e.detail || {};
       setMsgs(l => l && (failed ? l.map(x => (x.cid === cid ? { ...x, queued: false, failed: true } : x))
@@ -92,11 +137,12 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     const read = e => (e.detail?.conv && e.detail.conv !== conv?.id ? null : setMsgs(l => l && l.map(x => (x.from === me.id && !x.readAt ? { ...x, readAt: e.detail?.at || new Date().toISOString() } : x))));
     window.addEventListener('dm-msg', add);
     window.addEventListener('dm-msg-read', read);
-    return () => { window.removeEventListener('dm-msg', add); window.removeEventListener('dm-msg-read', read); window.removeEventListener('dm-msg-react', re); window.removeEventListener('dm-outbox-sent', sent); };
+    return () => { window.removeEventListener('dm-msg', add); window.removeEventListener('dm-msg-read', read); window.removeEventListener('dm-msg-react', re); window.removeEventListener('dm-outbox-sent', sent); window.removeEventListener('dm-msg-poll', pv); window.removeEventListener('dm-msg-opened', op); window.removeEventListener('dm-msg-ttl', tl); };
   }, [open, me.id, conv?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // iPhone: keep the box above the keyboard (the screen does not shrink by itself in an installed app)
   const box = useRef(null);
+  useSwipeClose(box, onClose, { axis: 'x', enabled: !!open && !!conv });
   useEffect(() => {
     const vv = window.visualViewport;
     if (!open || !vv) return undefined;
@@ -127,9 +173,10 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     setMsgs(l => [...(l || []), tmp]);
     if (body == null) setText('');
     setErr('');
-    if (navigator.onLine === false) { outbox.add({ cid, conv: conv.id, body: b, at: tmp.at }); setMsgs(l => l.map(x => (x.id === tmp.id ? { ...x, pending: false, queued: true } : x))); input.current?.focus(); return; }
+    if (navigator.onLine === false && !once) { outbox.add({ cid, conv: conv.id, body: b, at: tmp.at }); setMsgs(l => l.map(x => (x.id === tmp.id ? { ...x, pending: false, queued: true } : x))); input.current?.focus(); return; }
     try {
-      const m = await api('POST', '/messages', { conv: conv.id, body: b, cid });
+      const m = await api('POST', '/messages', { conv: conv.id, body: b, cid, ...(once ? { once: true } : {}) });
+      if (once) { setOnce(false); setMsgs(l => l.map(x => (x.id === m.id ? { ...m, once: true } : x))); }
       setMsgs(l => (l.some(x => x.id === m.id) ? l.filter(x => x.id !== tmp.id) : l.map(x => (x.id === tmp.id ? m : x))));
     } catch (e) {
       if (e.status === 0) { // no network: it waits on the phone and leaves by itself
@@ -148,7 +195,8 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     setMsgs(l => [...(l || []), tmp]);
     setErr('');
     try {
-      const m = await api('POST', '/messages', { conv: conv.id, media });
+      const m = await api('POST', '/messages', { conv: conv.id, media, ...(once ? { once: true } : {}) });
+      if (once) setOnce(false);
       setMsgs(l => (l.some(x => x.id === m.id) ? l.filter(x => x.id !== tmp.id) : l.map(x => (x.id === tmp.id ? m : x))));
     } catch (e) {
       setMsgs(l => l.filter(x => x.id !== tmp.id));
@@ -177,6 +225,31 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     setMore(d.more);
   }
 
+  async function vote(m, choice) {
+    setMsgs(l => l.map(x => (x.id === m.id ? { ...x, poll: { ...x.poll, votes: { ...x.poll.votes, [me.id]: choice } } } : x)));
+    try { const r = await api('POST', `/messages/${m.id}/vote`, { choice }); setMsgs(l => l.map(x => (x.id === m.id ? { ...x, poll: { ...x.poll, votes: r.votes } } : x))); }
+    catch (e) { setErr(e.message); }
+  }
+  async function sendPoll() {
+    const p = { q: pollEdit.q.trim(), options: pollEdit.options.map(o => o.trim()).filter(Boolean) };
+    setPollEdit(null); stick.current = true;
+    try { const m = await api('POST', '/messages', { conv: conv.id, poll: p }); setMsgs(l => (l.some(x => x.id === m.id) ? l : [...(l || []), m])); }
+    catch (e) { setErr(e.message); }
+  }
+  async function openOnce(m) {
+    try {
+      const r = await api('POST', `/messages/${m.id}/open`);
+      const url = r.media?.kind === 'photo' ? await loadImage(r.media.id) : null;
+      setOnceView({ id: m.id, body: r.body, url });
+      setMsgs(l => l.map(x => (x.id === m.id ? { ...x, openedAt: new Date().toISOString() } : x)));
+    } catch (e) { setErr(e.message); setMsgs(l => l.map(x => (x.id === m.id ? { ...x, openedAt: x.openedAt || new Date().toISOString() } : x))); }
+  }
+  useEffect(() => { // a screenshot while a « vue unique » is open: the sender is told
+    if (!onceView) return undefined;
+    const shot = () => api('POST', `/messages/${onceView.id}/screenshot`).catch(() => {});
+    window.addEventListener('dm-screenshot', shot);
+    return () => window.removeEventListener('dm-screenshot', shot);
+  }, [onceView]);
   async function backToLatest() {
     setJumped(false); setMark(null); stick.current = true;
     const d = await api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).catch(() => null);
@@ -201,6 +274,11 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const group = conv.kind === 'circle';
   const lastMine = [...(msgs || [])].reverse().find(m => m.from === me.id && !m.pending && !m.queued && !m.failed);
   const status = group ? `${(conv.with || []).length + 1} membres` : seenLabel(partner);
+  async function setLife(h) {
+    const was = ttl;
+    setTtl(h); setTtlOpen(false);
+    try { await api('PUT', '/messages/ttl', { conv: conv.id, hours: h }); } catch (e) { setTtl(was); setErr(e.message); }
+  }
   let day = '';
   return (
     <div ref={box} className={`chat${wallStyle ? ' walled' : ''}`} style={wallStyle || undefined} data-testid="chat" role="dialog" aria-modal="true" aria-label={group ? `Discussion ${conv.title}` : `Messages avec ${conv.title}`}>
@@ -211,8 +289,20 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         <button className="chat-findbtn" onClick={() => setFind(f => (f ? null : { q: '', res: null }))} aria-pressed={!!find} aria-label="Rechercher dans la discussion">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m20 20-4.6-4.6" /></svg>
         </button>
+        <button className={`chat-ttlbtn${ttl ? ' on' : ''}`} onClick={() => setTtlOpen(v => !v)} aria-expanded={ttlOpen} aria-label={`Messages éphémères : ${ttlLabel(ttl)}`} data-testid="ttl-btn">
+          ⏳{ttl ? <small>{ttlShort(ttl)}</small> : null}
+        </button>
         <button className="chat-wallbtn" onClick={() => setWallOpen(true)} aria-label="Fond d'écran de la discussion">🎨</button>
       </header>
+      {ttlOpen && (
+        <div className="chat-ttl" role="radiogroup" aria-label="Durée de vie des messages" data-testid="ttl-menu">
+          <p>Les nouveaux messages disparaissent pour tout le monde après :</p>
+          <div>{TTL_CHOICES.map(h => (
+            <button key={h} role="radio" aria-checked={ttl === h} className={ttl === h ? 'on' : ''} onClick={() => setLife(h)}>{ttlLabel(h)}</button>
+          ))}</div>
+        </div>
+      )}
+      {!!ttl && !ttlOpen && <p className="chat-ttlnote" data-testid="ttl-note">⏳ Messages éphémères : ils disparaissent au bout de {ttlLabel(ttl)}</p>}
       {find && (
         <div className="chat-find" role="search">
           <input className="in" type="search" autoFocus value={find.q} onChange={e => search(e.target.value)} placeholder="Chercher un mot, un lieu, une date…" aria-label="Chercher dans les messages" />
@@ -237,7 +327,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         {more && <button className="more chat-older" onClick={older}>Messages plus anciens</button>}
         {msgs == null ? <p className="chat-empty">Chargement…</p>
           : !msgs.length ? <p className="chat-empty">Pas encore de message. {group ? `Lance la discussion dans « ${conv.title} »` : `Écris le premier à ${partner.name}`} 💌</p>
-          : msgs.map(m => {
+          : msgs.filter(m => !m.expiresAt || Date.parse(m.expiresAt) > Date.now()).map(m => {
             const d = dayLabel(m.at);
             const sep = d !== day ? (day = d) : null;
             const mine = m.from === me.id;
@@ -253,9 +343,13 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                     onPointerDown={() => { if (m.pending || m.queued || m.failed) return; clearTimeout(lp.current); lp.current = setTimeout(() => { pressed.current = true; setActFor(m.id); navigator.vibrate?.(15); }, 450); }}
                     onPointerUp={() => clearTimeout(lp.current)} onPointerLeave={() => clearTimeout(lp.current)} onPointerCancel={() => clearTimeout(lp.current)}
                     onContextMenu={e => { if (m.media) e.preventDefault(); }}>
-                    {m.media?.kind === 'photo' && <MediaPhoto media={m.media} onOpen={setView} />}
-                    {m.media?.kind === 'voice' && <Voice media={m.media} mine={mine} />}
-                    {m.body && <span className="b-text">{m.body}</span>}
+                    {m.once ? <OnceBubble m={m} mine={mine} onOpen={openOnce} />
+                      : m.poll ? <Poll m={m} me={me} names={id => (id === me.id ? 'Toi' : conv.names?.[id] || partner.name)} onVote={vote} />
+                        : (<>
+                          {m.media?.kind === 'photo' && <MediaPhoto media={m.media} onOpen={setView} />}
+                          {m.media?.kind === 'voice' && <Voice media={m.media} mine={mine} />}
+                          {m.body && <span className="b-text">{m.body}</span>}
+                        </>)}
                     <span className="b-time">{m.failed ? 'Non envoyé' : m.queued ? <span data-testid="queued">🕓 Partira avec le réseau</span> : hhmm(m.at)}</span>
                   </div>
                 </div>
@@ -293,8 +387,16 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
           {QUICK.map(q => <button key={q} type="button" className="chip" onClick={() => send(q)}>{q}</button>)}
         </div>
       )}
+      {tray && (
+        <div className="chat-tray" role="group" aria-label="Options du message">
+          <button type="button" onClick={() => { setTray(false); setPollEdit({ q: '', options: ['', ''] }); }}><span>📊</span>Sondage</button>
+          <button type="button" className={once ? 'on' : ''} aria-pressed={once} onClick={() => { setOnce(v => !v); setTray(false); }}><span>👀</span>{once ? 'Vue unique : activée' : 'Vue unique'}</button>
+          <button type="button" onClick={() => { setTray(false); photoIn.current?.click(); }}><span>📷</span>Photo</button>
+        </div>
+      )}
       <form className="chat-in" onSubmit={e => { e.preventDefault(); send(); }}>
-        <textarea ref={input} className="in" rows={1} maxLength={1000} value={text} placeholder={`Message à ${conv.title}`} aria-label={`Message à ${conv.title}`}
+        <button type="button" className={`chat-plus${tray ? ' on' : ''}${once ? ' once' : ''}`} aria-expanded={tray} onClick={() => setTray(v => !v)} aria-label="Plus d'options : sondage, vue unique">{once ? '👀' : '+'}</button>
+        <textarea ref={input} className="in" rows={1} maxLength={1000} value={text} placeholder={once ? 'Vue unique : disparaît après lecture' : `Message à ${conv.title}`} aria-label={`Message à ${conv.title}`}
           onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 110)}px`; }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); send(); } }} />
         <input ref={photoIn} type="file" accept="image/*" hidden onChange={pickPhoto} aria-label="Choisir une photo" />
@@ -313,6 +415,29 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
         )}
       </form>
       {view && <Lightbox url={view} onClose={() => setView(null)} />}
+      {onceView && (
+        <div className="once-view" role="dialog" aria-modal="true" aria-label="Vue unique" data-testid="once-view" onClick={() => setOnceView(null)}>
+          {onceView.url ? <img src={onceView.url} alt="Photo à vue unique" /> : <p>{onceView.body}</p>}
+          <small>👀 Vue unique : disparaît dès que tu fermes</small>
+        </div>
+      )}
+      {pollEdit && (
+        <div className="confirm" role="dialog" aria-modal="true" aria-label="Nouveau sondage">
+          <div className="confirm-box poll-edit" data-testid="poll-edit">
+            <h3>📊 Sondage</h3>
+            <input className="in" autoFocus maxLength={120} placeholder="Ce soir on mange quoi ?" value={pollEdit.q} aria-label="La question" onChange={e => setPollEdit(p => ({ ...p, q: e.target.value }))} />
+            {pollEdit.options.map((o, i) => (
+              <input key={i} className="in" maxLength={40} placeholder={['Sushi 🍣', 'Pizza 🍕', 'Burger 🍔', 'Libanais 🥙'][i]} value={o} aria-label={`Réponse ${i + 1}`}
+                onChange={e => setPollEdit(p => ({ ...p, options: p.options.map((x, k) => (k === i ? e.target.value : x)) }))} />
+            ))}
+            {pollEdit.options.length < 4 && <button className="btn ghost sm" onClick={() => setPollEdit(p => ({ ...p, options: [...p.options, ''] }))}>+ Une réponse</button>}
+            <div className="row">
+              <button className="btn ghost" onClick={() => setPollEdit(null)}>Annuler</button>
+              <button className="btn" disabled={pollEdit.q.trim().length < 2 || pollEdit.options.filter(o => o.trim()).length < 2} onClick={sendPoll}>Envoyer</button>
+            </div>
+          </div>
+        </div>
+      )}
       {report && (
         <div className="confirm" role="dialog" aria-modal="true" aria-label={`Signaler ${report.p.name}`}>
           <div className="confirm-box">

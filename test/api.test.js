@@ -1893,3 +1893,169 @@ test('quêtes, mots cachés, territoires, mi-chemin, saison et planificateur', a
     assert.match(plan.steps[2].title, /^Cocktails : bar à cocktails/);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });
+
+test('sondages, vue unique, à faire ensemble, Montre-moi, lien de suivi', async () => {
+  process.env.MOMENT_AT = 'now';
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})), text: '' }; };
+  const png = 'data:image/png;base64,' + Buffer.from(await (await import('node:fs/promises')).readFile(new URL('./fixtures/lucas.jpg', import.meta.url))).toString('base64');
+  const jpg = png.replace('image/png', 'image/jpeg');
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('pa@p.fr'), b = await reg('pb@p.fr'), x = await reg('px@p.fr');
+    const [ia, ib] = [(await c2('GET', '/api/state', null, a)).body.me.id, (await c2('GET', '/api/state', null, b)).body.me.id];
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+    const conv = `dm:${[ia, ib].sort().join(':')}`;
+
+    // poll
+    assert.equal((await c2('POST', '/api/messages', { conv, poll: { q: 'Ce soir ?', options: ['Sushi'] } }, a)).status, 400);
+    const p = (await c2('POST', '/api/messages', { conv, poll: { q: 'Ce soir ?', options: ['Sushi', 'Pizza'] } }, a)).body;
+    assert.deepEqual(p.poll.options, ['Sushi', 'Pizza']);
+    assert.equal((await c2('POST', `/api/messages/${p.id}/vote`, { choice: 5 }, b)).status, 400);
+    await c2('POST', `/api/messages/${p.id}/vote`, { choice: 1 }, b);
+    const v = (await c2('POST', `/api/messages/${p.id}/vote`, { choice: 0 }, a)).body;
+    assert.deepEqual(v.votes, { [ia]: 0, [ib]: 1 });
+    assert.equal((await c2('POST', `/api/messages/${p.id}/vote`, { choice: 0 }, x)).status, 404);
+    const listed = (await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, b)).body.messages.find(m => m.id === p.id);
+    assert.deepEqual(listed.poll.votes, { [ia]: 0, [ib]: 1 });
+
+    // view once: never in lists, opened once by the other, then gone
+    const o = (await c2('POST', '/api/messages', { conv, body: 'Secret 🤫', once: true }, a)).body;
+    assert.equal(o.body, ''); assert.equal(o.once, true);
+    const l2 = (await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, b)).body.messages.find(m => m.id === o.id);
+    assert.equal(l2.body, ''); assert.equal(l2.openedAt, null);
+    assert.equal((await c2('GET', `/api/messages/search?conv=${encodeURIComponent(conv)}&q=Secret`, null, b)).body.messages.length, 0);
+    assert.equal((await c2('POST', `/api/messages/${o.id}/open`, null, a)).status, 403);
+    const op = await c2('POST', `/api/messages/${o.id}/open`, null, b);
+    assert.equal(op.body.body, 'Secret 🤫');
+    assert.equal((await c2('POST', `/api/messages/${o.id}/open`, null, b)).status, 410);
+    assert.ok((await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, a)).body.messages.find(m => m.id === o.id).openedAt);
+
+    // wishes
+    const w = (await c2('POST', '/api/wishes', { with: ib, title: 'Resto japonais du port', lat: 35.17, lng: 33.36 }, a)).body;
+    assert.equal(w.title, 'Resto japonais du port');
+    assert.equal((await c2('GET', '/api/state', null, b)).body.circle.wishes[0].id, w.id);
+    assert.equal((await c2('PUT', `/api/wishes/${w.id}`, { done: true }, x)).status, 404);
+    assert.ok((await c2('PUT', `/api/wishes/${w.id}`, { done: true }, b)).body.doneAt);
+    assert.equal((await c2('DELETE', `/api/wishes/${w.id}`, null, a)).status, 200);
+    assert.equal((await c2('GET', '/api/state', null, b)).body.circle.wishes.length, 0);
+
+    // Montre-moi: the other's photos hidden until I've shown mine
+    await c2('PUT', '/api/moments', { with: ib, on: true }, a);
+    await new Promise(r => setTimeout(r, 300));
+    await app2.locals.runMoments();
+    let ma = (await c2('GET', `/api/moments?with=${ib}`, null, a)).body;
+    assert.equal(ma.on, true); assert.equal(ma.moments.length, 1);
+    const mid = ma.moments[0].id;
+    assert.equal((await c2('POST', `/api/moments/${mid}/shot`, { back: jpg }, b)).status, 201);
+    assert.equal((await c2('POST', `/api/moments/${mid}/shot`, { back: jpg }, b)).status, 409);
+    ma = (await c2('GET', `/api/moments?with=${ib}`, null, a)).body;
+    assert.equal(ma.moments[0].theirs.hidden, true); assert.equal(ma.moments[0].theirs.back, undefined);
+    await c2('POST', `/api/moments/${mid}/shot`, { back: jpg, front: jpg }, a);
+    ma = (await c2('GET', `/api/moments?with=${ib}`, null, a)).body;
+    assert.ok(ma.moments[0].theirs.back); assert.equal(ma.moments[0].theirs.onTime, true); assert.ok(ma.moments[0].mine.front);
+    assert.equal((await c2('POST', `/api/moments/${mid}/shot`, { back: jpg }, x)).status, 404);
+
+    // tracking link: public, then over at the arrival / when the trip ends
+    await c2('PUT', '/api/location', { lat: 35.10, lng: 33.30, acc: 10 }, a);
+    const trip = (await c2('POST', '/api/trips', { dest: { name: 'Bureau', lat: 35.20, lng: 33.40 }, mode: 'car', people: [ib], circles: [] }, a)).body;
+    assert.equal((await c2('POST', `/api/trips/${trip.id}/link`, null, b)).status, 404);
+    const link = (await c2('POST', `/api/trips/${trip.id}/link`, null, a)).body;
+    const tok = link.url.split('/suivi/')[1];
+    const pub = (await c2('GET', `/api/public/trip/${tok}`)).body;
+    assert.equal(pub.status, 'active'); assert.equal(pub.name, 'pa'); assert.equal(pub.dest.name, 'Bureau');
+    const page = await fetch(`${B}/suivi/${tok}`); assert.equal(page.status, 200); assert.match(await page.text(), /Trajet en direct/);
+    assert.equal((await fetch(`${B}/suivi.js`)).status, 200);
+    assert.equal((await c2('GET', '/api/public/trip/nimportequoi')).body.status, 'expired');
+    await c2('POST', `/api/trips/${trip.id}/cancel`, {}, a);
+    assert.equal((await c2('GET', `/api/public/trip/${tok}`)).body.status, 'ended');
+  } finally { delete process.env.MOMENT_AT; app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('messages éphémères (24 h, 7 j, 30 j) et version anglaise', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t, lang) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(lang ? { 'x-loove-lang': lang } : {}), ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const reg = async e => (await c2('POST', '/api/auth/register', { email: e, name: e.split('@')[0], password: 'motdepasse1' })).body.token;
+    const a = await reg('ea@p.fr'), b = await reg('eb@p.fr'), x = await reg('ex@p.fr');
+    const [ia, ib] = [(await c2('GET', '/api/state', null, a)).body.me.id, (await c2('GET', '/api/state', null, b)).body.me.id];
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
+    const conv = `dm:${[ia, ib].sort().join(':')}`;
+    const list = async t => (await c2('GET', `/api/messages?conv=${encodeURIComponent(conv)}`, null, t)).body;
+    const kept = (await c2('POST', '/api/messages', { conv, body: 'Je reste' }, a)).body;
+    assert.equal(kept.expiresAt, undefined);
+    assert.equal((await c2('PUT', '/api/messages/ttl', { conv, hours: 5 }, a)).status, 400);
+    assert.equal((await c2('PUT', '/api/messages/ttl', { conv, hours: 24 }, x)).status, 404);
+    assert.equal((await c2('PUT', '/api/messages/ttl', { conv, hours: 24 }, a)).body.ttl, 24);
+    assert.equal((await list(b)).ttl, 24); // the other sees the choice
+    const e = (await c2('POST', '/api/messages', { conv, body: 'Je disparais' }, b)).body;
+    const left = Date.parse(e.expiresAt) - Date.now();
+    assert.ok(left > 23.9 * 3600e3 && left <= 24 * 3600e3 + 5000);
+    // its time comes: gone from the list and from the base
+    await db.query(`UPDATE messages SET expires_at = now() - interval '1 minute' WHERE id=$1`, [e.id]);
+    assert.ok(!(await list(a)).messages.some(m => m.id === e.id));
+    await app2.locals.runReminders();
+    assert.equal((await db.query('SELECT 1 FROM messages WHERE id=$1', [e.id])).length, 0);
+    assert.ok((await list(a)).messages.some(m => m.id === kept.id)); // the older ones stay
+    await c2('PUT', '/api/messages/ttl', { conv, hours: 168 }, b);
+    const w = (await c2('POST', '/api/messages', { conv, body: 'Une semaine' }, a)).body;
+    assert.ok(Date.parse(w.expiresAt) - Date.now() > 6.9 * 86400e3);
+    await c2('PUT', '/api/messages/ttl', { conv, hours: 0 }, b);
+    assert.equal((await list(a)).ttl, 0);
+    assert.equal((await c2('POST', '/api/messages', { conv, body: 'Pour toujours' }, a)).body.expiresAt, undefined);
+
+    // English: errors in English for a phone in English, and the language is kept for notifications
+    const r = await c2('PUT', '/api/messages/ttl', { conv, hours: 5 }, a, 'en');
+    assert.equal(r.status, 400); assert.doesNotMatch(r.body.error, /Durée/);
+    assert.equal((await c2('GET', '/api/state', null, b, 'en')).status, 200);
+    assert.equal((await db.query('SELECT lang FROM users WHERE id=$1', [ib]))[0].lang, 'en');
+    assert.equal((await c2('GET', '/api/state', null, b, 'fr')).status, 200);
+    assert.equal((await db.query('SELECT lang FROM users WHERE id=$1', [ib]))[0].lang, 'fr');
+  } finally { srv2.close(); }
+});
+
+test('guidage dans l\'app : itinéraire, étapes en français, erreurs', async () => {
+  // a fake OSRM: one turn right, a roundabout, arrival
+  let asked = null;
+  const osrm = http.createServer((req, res) => {
+    asked = req.url;
+    if (req.url.includes('0,0;')) { res.end(JSON.stringify({ code: 'NoRoute', routes: [] })); return; }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ code: 'Ok', routes: [{ distance: 1234.5, duration: 300.2, geometry: { coordinates: [[33.36, 35.17], [33.361, 35.171], [33.365, 35.175]] },
+      legs: [{ steps: [
+        { distance: 200, duration: 40, name: 'Rue A', maneuver: { type: 'depart', location: [33.36, 35.17] } },
+        { distance: 800, duration: 200, name: 'Avenue B', maneuver: { type: 'turn', modifier: 'right', location: [33.361, 35.171] } },
+        { distance: 230, duration: 60, name: 'D7', maneuver: { type: 'roundabout', modifier: 'right', exit: 2, location: [33.363, 35.173] } },
+        { distance: 0, duration: 0, name: '', maneuver: { type: 'arrive', location: [33.365, 35.175] } },
+      ] }] }] }));
+  });
+  await new Promise(ok => osrm.listen(0, ok));
+  const before = process.env.ROUTER_URL;
+  process.env.ROUTER_URL = `http://127.0.0.1:${osrm.address().port}`;
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const g = async (u, t, lang) => { const r = await fetch(B + u, { headers: { ...(t ? { authorization: `Bearer ${t}` } : {}), ...(lang ? { 'x-loove-lang': lang } : {}) } }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const t = (await (await fetch(B + '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nav@p.fr', name: 'Nav', password: 'motdepasse1' }) })).json()).token;
+    assert.equal((await g('/api/route?from=35.17,33.36&to=35.175,33.365')).status, 401);
+    assert.equal((await g('/api/route?from=abc&to=35.175,33.365', t)).status, 400);
+    assert.equal((await g('/api/route?from=35.17,33.36&to=48.85,2.35', t)).status, 400); // Cyprus → Paris: too far
+    const r = await g('/api/route?from=35.17,33.36&to=35.175,33.365&mode=walking', t);
+    assert.equal(r.status, 200);
+    assert.match(asked, /^\/routed-foot\/route\/v1\/driving\/33\.36,35\.17;33\.365,35\.175\?/);
+    assert.equal(r.body.mode, 'walking'); assert.equal(r.body.distance, 1235); assert.equal(r.body.coords.length, 3);
+    assert.deepEqual(r.body.steps.map(s => s.text), ['Pars sur Rue A', 'Tourne à droite sur Avenue B', 'Au rond-point, prends la 2e sortie sur D7', 'Tu es arrivé·e']);
+    // same trip again: from the cache, the router isn't asked
+    asked = null; await g('/api/route?from=35.17,33.36&to=35.175,33.365&mode=walking', t); assert.equal(asked, null);
+    // car by default
+    await g('/api/route?from=35.17,33.36&to=35.175,33.365&mode=plane', t); assert.match(asked, /^\/routed-car\//);
+    const none = await g('/api/route?from=0,0&to=0.01,0.01', t);
+    assert.equal(none.status, 404); assert.match(none.body.error, /Aucun itinéraire/);
+    assert.equal((await g('/api/route?from=0,0&to=0.01,0.01', t, 'en')).body.error, 'No route found to there');
+  } finally { srv2.close(); osrm.close(); if (before == null) delete process.env.ROUTER_URL; else process.env.ROUTER_URL = before; }
+});

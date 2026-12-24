@@ -61,10 +61,28 @@ function useMarker(mapRef, readyRef) {
  * Vector map (MapLibre GL: drawn by the phone's graphics chip, like navigation apps) with mission markers,
  * my position, my partner's position and a GPS-style route line.
  */
+// the direction of the road ahead: along the stretch of road I'm on, towards its far end
+function bearingTo(p, route) {
+  let seg = 0, bd = Infinity;
+  const k = Math.cos(p.lat * Math.PI / 180);
+  for (let i = 0; i < route.length - 1; i++) {
+    const [ax, ay] = route[i], [bx, by] = route[i + 1], dx = (bx - ax) * k, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, (((p.lng - ax) * k) * dx + (p.lat - ay) * dy) / L)) : 0;
+    const d = ((ax + (bx - ax) * t - p.lng) * k) ** 2 + (ay + (by - ay) * t - p.lat) ** 2;
+    if (d < bd) { bd = d; seg = i; }
+  }
+  const a = route[seg], q = route[seg + 1];
+  if (!q) return null;
+  const y = Math.sin((q[0] - a[0]) * Math.PI / 180) * Math.cos(q[1] * Math.PI / 180);
+  const x = Math.cos(a[1] * Math.PI / 180) * Math.sin(q[1] * Math.PI / 180) - Math.sin(a[1] * Math.PI / 180) * Math.cos(q[1] * Math.PI / 180) * Math.cos((q[0] - a[0]) * Math.PI / 180);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
 export default function MapView({
   missions, slotOf, myPos, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
   showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null, homePos = null, territory = null,
+  navRoute = null, // in-app guidance: the real road route ([lng, lat] points), the camera drives along
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -78,7 +96,7 @@ export default function MapView({
   const pending = useRef([]);
   const latest = useRef({});
   const satHidden = useRef(null), satText = useRef(null);
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos, navRoute };
   const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
@@ -144,11 +162,17 @@ export default function MapView({
   const drawRoute = () => {
     const m = map.current;
     if (!m || !ready.current) return;
-    const { myPos: pos, selected: sel } = latest.current;
-    const coords = pos && sel && sel.status !== 'validated' ? [ll(pos), [sel.lng, sel.lat]] : [];
+    const { myPos: pos, selected: sel, navRoute: nr } = latest.current;
+    const nav = nr?.length > 1;
+    const coords = nav ? nr : pos && sel && sel.status !== 'validated' ? [ll(pos), [sel.lng, sel.lat]] : [];
     m.getSource('route')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} });
-    el.current.dataset.route = coords.length ? '1' : '0'; // lets tests (and debugging) see whether a route is drawn
-    animateRoute(coords.length > 0);
+    el.current.dataset.route = nav ? 'nav' : coords.length ? '1' : '0'; // lets tests (and debugging) see whether a route is drawn
+    animateRoute(coords.length > 0 && !nav);
+    try {
+      m.setPaintProperty('route-line', 'line-width', nav ? 8 : 5);
+      m.setPaintProperty('route-casing', 'line-width', nav ? 13 : 9);
+      if (nav) m.setPaintProperty('route-line', 'line-dasharray', [1, 0]);
+    } catch { /* map going away */ }
   };
   // marching dashes along the route, GPS style (only while a route is shown and the page is visible)
   const anim = useRef(null);
@@ -271,7 +295,7 @@ export default function MapView({
   useEffect(drawMate, [partner, partnerPhoto]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setInterval(drawMate, 60_000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(drawRoute, [myPos, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawRoute, [myPos, selected, navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawPlace, [place]); // eslint-disable-line react-hooks/exhaustive-deps
   function drawFound() {
     const m = map.current;
@@ -380,13 +404,19 @@ export default function MapView({
   useEffect(() => {
     if (!follow) { followed.current = null; return; }
     if (!myPos) return;
+    if (navRoute?.length > 1) { // guidance: close, tilted, turned the way I go, me low on the screen
+      followed.current = myPos;
+      const b = heading ?? bearingTo(myPos, navRoute);
+      whenVisible(m => m.easeTo({ center: ll(myPos), zoom: 17, pitch: view3d ? 55 : 0, bearing: b ?? m.getBearing(), padding: { top: 220, bottom: 40, left: 0, right: 0 }, duration: 900 }));
+      return;
+    }
     const moved = followed.current ? distanceKm(followed.current, myPos) : Infinity;
     if (followed.current && moved < 0.015) return;
     const first = !followed.current;
     followed.current = myPos;
     if (first && fit) return; // the first fix already framed me with my missions
     whenVisible(m => m.easeTo({ center: ll(myPos), duration: 600 }));
-  }, [follow, myPos]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [follow, myPos, !!navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* fly to a point */
   useEffect(() => {

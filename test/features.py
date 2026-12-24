@@ -177,7 +177,7 @@ async def main():
             await toast(moi, "a accepté")
             await tab(moi, "Nous")
             await expect(moi.get_by_test_id("date")).to_contain_text("C'est noté pour vous deux")
-            await moi.get_by_test_id("date").get_by_role("button", name="Itinéraire").click()
+            await moi.get_by_test_id("date").get_by_role("button", name="Taxi, autres applis").click()
             assert len(await moi.get_by_test_id("date").locator(".navapps a").all()) == 3
             await lea.screenshot(path=str(SHOTS / "f5-rdv-brief.png"))
 

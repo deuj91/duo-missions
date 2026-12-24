@@ -25,6 +25,7 @@ const LINES = {
   level: ['Incroyable ! Tu passes niveau {level}. Radio Loove est fière de toi.'],
   note: ['Radio Loove a capté un signal : un mot caché t\'attend tout près d\'ici. Ouvre l\'œil !'],
   step: ['Étape validée ! La suite de la quête vient d\'apparaître sur ta carte.'],
+  moment: ['Flash Radio Loove : c\'est l\'heure du Montre-moi ! Deux minutes, pas une de plus. Go go go !'],
 };
 
 function jingle() {

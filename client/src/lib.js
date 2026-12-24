@@ -33,6 +33,7 @@ export async function api(method, url, body, { signal, timeout } = {}) {
       headers: {
         ...(body ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        'x-loove-lang': document.documentElement.lang || 'fr', // errors and notifications in this language
       },
       body: body ? JSON.stringify(body) : undefined,
     });

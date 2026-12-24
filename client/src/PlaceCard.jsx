@@ -171,7 +171,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
         </div>
       ) : (<>
         <div className="row three">
-          <button className="btn ghost" onClick={() => setStep('nav')}>Itinéraire</button>
+          <button className="btn ghost" data-testid="go-nav" onClick={() => window.dispatchEvent(new CustomEvent('dm-navigate', { detail: { lat: place.lat, lng: place.lng, name: title } }))}>Itinéraire</button>
           {/* photos open inside the app (never a redirection) */}
           <button className="btn ghost" disabled={gp == null} onClick={() => (gp?.photos.length ? setZoom(0) : setNoPhoto(true))}>{gp == null ? 'Photos…' : `Photos${gp.photos.length ? ` (${gp.photos.length})` : ''}`}</button>
           <button className="btn ghost gbtn" onClick={() => setStep('web')}>

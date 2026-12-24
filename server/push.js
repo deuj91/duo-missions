@@ -1,5 +1,6 @@
 // Web Push: notifications on the lock screen (iPhone: app installed on the Home Screen, iOS 16.4+).
 // VAPID keys come from the environment, or are generated once and kept in the database.
+import { en as toEn } from '../shared/translate.js';
 import * as webpush from 'web-push';
 
 // Only the browsers' own push services may be called (protects the server from being used to reach other hosts).
@@ -30,7 +31,10 @@ export async function setupPush(db, { apns = null, subject = process.env.VAPID_S
     return extra.includes(u.hostname) || PUSH_HOSTS.some(h => u.hostname.endsWith(h));
   }
 
-  async function sendTo(userId, payload) {
+  async function sendTo(userId, payload0) {
+    // in English for people whose phone isn't in French
+    const [who] = await db.query('SELECT lang FROM users WHERE id=$1', [userId]).catch(() => []);
+    const payload = who?.lang === 'en' ? { ...payload0, title: toEn(payload0.title || ''), body: toEn(payload0.body || '') } : payload0;
     if (apns) { // the iPhone app
       const toks = await db.query('SELECT token, sandbox FROM native_push WHERE user_id=$1', [userId]).catch(() => []);
       await Promise.all(toks.map(async t => {

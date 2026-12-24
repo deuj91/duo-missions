@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import { LockSetting } from './Lock.jsx';
+import { langChoice, setLang } from './i18n.js';
+import { wxOn, setWxOn } from './Fete.jsx';
+import { feteOn, feteOf, setFeteOn, FETES } from './theme.js';
 import { radio, radioOn, setRadio } from './radio.js';
 import { BirthPick, birthOk } from './BirthPick.jsx';
 import { ACCENTS, setTheme, themeChoice } from './theme.js';
@@ -81,7 +85,11 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <span><b>Sur l'écran verrouillé</b><small>{pushText}</small></span>
           {(push === 'on' || push === 'off') && <button className={`btn sm${push === 'on' ? ' ghost' : ''}`} disabled={pBusy} onClick={togglePush}>{push === 'on' ? 'Désactiver' : 'Activer'}</button>}
         </div>
+        <LockSetting toast={toast} />
         <RadioSetting />
+        <FeteSetting />
+        <WxSetting />
+        <LangSetting />
         {isIOS && !isStandalone() && (
           <div className="hint">
             <b>Installe l'app sur ton iPhone</b>
@@ -116,6 +124,44 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <p className="small"><a className="link" href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
       </section>
     </>
+  );
+}
+
+/* festive themes: on by default, at the right dates */
+function FeteSetting() {
+  const [on, setOn] = useState(feteOn());
+  const f = feteOf();
+  return (
+    <div className="setting">
+      <span><b>🎉 Fêtes et grands jours</b><small>Noël, Pâques, Ramadan, Diwali, Octobre rose, 14 juillet… l'app et la carte changent de couleurs toutes seules{f ? ` (en ce moment : ${FETES[f]})` : ''}.</small></span>
+      <button className={`btn sm${on ? ' ghost' : ''}`} aria-pressed={on} onClick={() => { setFeteOn(!on); setOn(!on); }}>{on ? 'Couper' : 'Allumer'}</button>
+    </div>
+  );
+}
+
+/* rain and snow on the map, from the real weather where you are */
+function WxSetting() {
+  const [on, setOn] = useState(wxOn());
+  return (
+    <div className="setting">
+      <span><b>🌧️ Météo sur la carte</b><small>Pluie et neige sur la carte selon la météo là où tu es.</small></span>
+      <button className={`btn sm${on ? ' ghost' : ''}`} aria-pressed={on} onClick={() => { setWxOn(!on); setOn(!on); }}>{on ? 'Couper' : 'Allumer'}</button>
+    </div>
+  );
+}
+
+/* the app's language: automatic (the phone's), French or English */
+function LangSetting() {
+  const cur = langChoice();
+  return (
+    <div className="setting">
+      <span><b>🌍 Langue</b><small>Automatique suit la langue de ton téléphone.</small></span>
+      <select className="in sm" value={cur} onChange={e => setLang(e.target.value)} aria-label="Langue" data-noi18n>
+        <option value="auto">{document.documentElement.lang === 'en' ? 'Automatic' : 'Automatique'}</option>
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+      </select>
+    </div>
   );
 }
 
