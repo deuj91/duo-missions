@@ -3138,3 +3138,5 @@ Object.assign(EN, {
   for (const [f, e] of Object.entries(names)) { EN[f] = e; for (const i of icons) EN[`${f} ${i}`] = `${e} ${i}`; }
 }
 EN['🚕 Taxi, autres applis'] = '🚕 Taxi, other apps';
+EN['Ta ville devient votre terrain de jeu'] = 'Your city becomes your playground';
+EN['Ta ville devient votre terrain de jeu : des missions, des trajets suivis en direct et des points à gagner, avec ton amour et tes amis.'] = 'Your city becomes your playground: missions, live trips and points to win, with your love and your friends.';

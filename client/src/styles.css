@@ -1770,47 +1770,79 @@ html[data-shell] .f-sign b { font-size: 14px; color: #fff; text-shadow: 0 0 10px
 @media (max-width: 360px) { .compat { flex-direction: column; text-align: center; } }
 
 /* =====================================================================
-   Opening animation (≈ 3 s): sky → sun rising → grid racing → LOOVE flying in → flare → opens onto the app
+   Opening (≈ 3.4 s): a night over a city by the sea → two rings of light meet and lock as the OO of LOOVE
    ===================================================================== */
-.intro { position: fixed; inset: 0; z-index: 6000; overflow: hidden; display: grid; place-items: center; cursor: pointer;
-  background: linear-gradient(180deg, #05041a 0%, #160a3c 45%, #3a0f5e 72%, #12082e 100%); transition: opacity .55s ease, transform .6s cubic-bezier(.6, 0, .4, 1), filter .6s; }
-.intro.out { opacity: 0; transform: scale(1.18); filter: blur(6px); pointer-events: none; }
-.in-stars { position: absolute; inset: 0 0 45% 0; opacity: 0; animation: in-fade .9s .1s both, in-twinkle 2.2s 1s ease-in-out infinite alternate;
+.intro { position: fixed; inset: 0; z-index: 6000; overflow: hidden; cursor: pointer; --hz: 66%;
+  background: linear-gradient(180deg, #03021a 0%, #110838 34%, #3b0f5f 56%, #a1336f 64%, #2a0b45 66%, #0a0420 100%);
+  transition: opacity .55s ease, transform .65s cubic-bezier(.6, 0, .4, 1), filter .6s; }
+.intro.out { opacity: 0; transform: scale(1.12); filter: blur(8px); pointer-events: none; }
+.in-stars { position: absolute; inset: 0 0 45% 0; opacity: 0; animation: in-fade 1s .05s both, in-twinkle 2.4s 1.1s ease-in-out infinite alternate;
   background-image: radial-gradient(1.5px 1.5px at 12% 22%, #fff, transparent), radial-gradient(1px 1px at 28% 8%, #fff, transparent), radial-gradient(1.5px 1.5px at 44% 30%, #ffd6f0, transparent),
     radial-gradient(1px 1px at 62% 12%, #fff, transparent), radial-gradient(2px 2px at 78% 26%, #fff, transparent), radial-gradient(1px 1px at 90% 6%, #cfe0ff, transparent),
     radial-gradient(1px 1px at 8% 44%, #fff, transparent), radial-gradient(1.5px 1.5px at 54% 4%, #fff, transparent), radial-gradient(1px 1px at 36% 48%, #ffe9ff, transparent),
     radial-gradient(1px 1px at 86% 46%, #fff, transparent), radial-gradient(1.5px 1.5px at 70% 40%, #fff, transparent), radial-gradient(1px 1px at 20% 36%, #fff, transparent); }
 @keyframes in-twinkle { to { opacity: .55; } }
 @keyframes in-fade { from { opacity: 0; } to { opacity: 1; } }
-/* the sun: striped, rising, breathing */
-.in-sun { position: absolute; left: 50%; top: 50%; width: min(64vw, 300px); aspect-ratio: 1; margin-left: calc(min(64vw, 300px) / -2); transform: translateY(-62%);
-  border-radius: 50%; filter: drop-shadow(0 0 50px rgb(255 92 138 / .8)) drop-shadow(0 0 110px rgb(192 64 224 / .5)); animation: in-rise 1.5s .15s cubic-bezier(.16, .9, .3, 1) both; }
-.in-sun i { position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(180deg, #fff3a6 0%, #ffc04d 28%, #ff6a8a 60%, #c23fe0 100%);
-  -webkit-mask-image: linear-gradient(180deg, #000 50%, transparent 50%, transparent 55%, #000 55%, #000 63%, transparent 63%, transparent 68%, #000 68%, #000 75%, transparent 75%, transparent 81%, #000 81%, #000 86%, transparent 86%, transparent 92%, #000 92%);
-  mask-image: linear-gradient(180deg, #000 50%, transparent 50%, transparent 55%, #000 55%, #000 63%, transparent 63%, transparent 68%, #000 68%, #000 75%, transparent 75%, transparent 81%, #000 81%, #000 86%, transparent 86%, transparent 92%, #000 92%); }
-@keyframes in-rise { from { transform: translateY(10%) scale(.85); opacity: 0; } 40% { opacity: 1; } }
-/* the neon grid racing towards us */
-.in-grid { position: absolute; left: -60%; right: -60%; bottom: 0; height: 46%; transform: perspective(260px) rotateX(62deg); transform-origin: 50% 100%;
-  background: repeating-linear-gradient(90deg, rgb(255 61 139 / .85) 0 2px, transparent 2px 60px), repeating-linear-gradient(0deg, rgb(150 110 255 / .8) 0 2px, transparent 2px 38px);
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 35%); mask-image: linear-gradient(180deg, transparent, #000 35%);
-  animation: in-fade .6s .2s both, in-race .5s linear infinite; }
-@keyframes in-race { to { background-position: 0 0, 0 38px; } }
-.in-glow { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: 4%; background: linear-gradient(90deg, transparent, #ff9ad0, #fff, #ff9ad0, transparent);
-  filter: blur(2px); box-shadow: 0 0 40px 10px rgb(255 61 139 / .7); transform: scaleX(0); animation: in-line .9s .35s cubic-bezier(.2, .9, .3, 1) both; }
-@keyframes in-line { to { transform: scaleX(1); } }
-/* LOOVE: letters fly in from the depth, one after the other */
-.in-word { position: relative; z-index: 2; display: flex; gap: .02em; font-family: var(--cond, 'Oswald', sans-serif); font-weight: 700; font-size: min(24vw, 128px); line-height: 1; letter-spacing: .04em; transform: translateY(-6%); }
-.in-word span { display: inline-block; background: linear-gradient(180deg, #ffffff 0%, #ffe4f2 38%, #ff8fc0 62%, #ff3d8b 78%, #b13ce0 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 4px 0 #3a0b4f) drop-shadow(0 0 22px rgb(255 61 139 / .75)); animation: in-letter .75s calc(.75s + var(--i) * .11s) cubic-bezier(.2, 1.35, .35, 1) both; }
-@keyframes in-letter { from { opacity: 0; transform: translateZ(0) scale(3.2) translateY(-18%); filter: blur(14px) drop-shadow(0 0 0 transparent); } 60% { opacity: 1; } }
-/* a flash of light running across the word */
-.in-flare { position: absolute; top: -10%; bottom: -10%; left: -30%; width: 26%; transform: skewX(-18deg); pointer-events: none; mix-blend-mode: screen;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .9), transparent); filter: blur(4px); opacity: 0; animation: in-flare .8s 1.75s ease-in-out both; }
+/* the sun going down behind the city: striped, warm */
+.in-sun { position: absolute; left: 50%; top: var(--hz); width: min(78vw, 360px); aspect-ratio: 1; transform: translate(-50%, -78%);
+  filter: drop-shadow(0 0 60px rgb(255 92 138 / .75)) drop-shadow(0 0 130px rgb(192 64 224 / .45)); animation: in-set 1.6s .05s cubic-bezier(.16, .9, .3, 1) both; }
+.in-sun i { position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(180deg, #fff6b0 0%, #ffc04d 30%, #ff6a8a 62%, #c23fe0 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 52%, transparent 52%, transparent 56%, #000 56%, #000 64%, transparent 64%, transparent 69%, #000 69%, #000 75%, transparent 75%, transparent 81%, #000 81%, #000 86%, transparent 86%);
+  mask-image: linear-gradient(180deg, #000 52%, transparent 52%, transparent 56%, #000 56%, #000 64%, transparent 64%, transparent 69%, #000 69%, #000 75%, transparent 75%, transparent 81%, #000 81%, #000 86%, transparent 86%); }
+@keyframes in-set { from { transform: translate(-50%, -40%) scale(.9); opacity: 0; } 45% { opacity: 1; } }
+/* the city: far towers in the haze, near buildings whose windows light up one by one */
+.in-city { position: absolute; left: 0; right: 0; bottom: calc(100% - var(--hz)); width: 100%; height: 34%; animation: in-city 1.3s .2s cubic-bezier(.2, .85, .3, 1) both; }
+.in-far { opacity: .85; }
+.in-win { opacity: 0; animation: in-win .35s ease-out both; }
+@keyframes in-win { 0% { opacity: 0; } 60% { opacity: 1; } 100% { opacity: .85; } }
+.in-beacon { fill: #ff4f6d; animation: in-beacon 1.1s 1s steps(1) infinite; }
+@keyframes in-beacon { 50% { fill: #3a0b30; } }
+@keyframes in-city { from { transform: translateY(18%); opacity: 0; } }
+/* the sea: the sun lies on the water and shimmers */
+.in-sea { position: absolute; left: 0; right: 0; top: var(--hz); bottom: 0; overflow: hidden;
+  background: linear-gradient(180deg, #2c0d4a 0%, #13072e 30%, #060313 100%); animation: in-fade .9s .15s both; }
+.in-sea::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, #ff9fd0 30%, #fff 50%, #ff9fd0 70%, transparent); box-shadow: 0 0 24px 4px rgb(255 79 154 / .6); }
+.in-shine { position: absolute; left: 50%; top: 2%; width: min(60vw, 280px); height: 70%; transform: translateX(-50%);
+  background: repeating-linear-gradient(180deg, rgb(255 170 120 / .75) 0 3px, transparent 3px 11px);
+  -webkit-mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 30%, transparent 75%); mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 30%, transparent 75%);
+  filter: blur(1.2px); animation: in-fade 1s .5s both, in-shimmer 2.2s .5s ease-in-out infinite alternate; }
+.in-shine.b { width: min(36vw, 170px); background: repeating-linear-gradient(180deg, rgb(255 120 190 / .7) 0 2px, transparent 2px 7px); animation-delay: .6s, .9s; animation-direction: normal, alternate-reverse; }
+@keyframes in-shimmer { to { transform: translateX(-50%) scaleX(1.18); opacity: .7; } }
+/* palm trees on each side, swaying a little */
+.in-palm { position: absolute; bottom: calc(100% - var(--hz) - 3%); width: min(30vw, 150px); height: auto; animation: in-palm 1.2s .3s cubic-bezier(.2, .85, .3, 1) both; filter: drop-shadow(0 0 14px rgb(255 79 154 / .25)); }
+.in-palm.l { left: -4%; } .in-palm.r { right: -4%; }
+.in-fronds { transform-origin: 80px 70px; animation: in-sway 3s ease-in-out infinite alternate; }
+@keyframes in-sway { to { transform: rotate(3deg); } }
+@keyframes in-palm { from { transform: translateY(30%); opacity: 0; } }
+.in-palm.r { transform: scaleX(-1); animation-name: in-palm-r; }
+@keyframes in-palm-r { from { transform: scaleX(-1) translateY(30%); opacity: 0; } to { transform: scaleX(-1); } }
+/* the mark: two rings fly in along arcs, lock together, a burst, then L and VE come out of the light */
+.in-mark { position: absolute; left: 50%; top: 31%; width: min(88vw, 440px); transform: translate(-50%, -50%); }
+.in-mark svg { display: block; width: 100%; height: auto; overflow: visible; }
+.in-mark text { font-family: var(--cond, 'Oswald', sans-serif); font-weight: 700; font-size: 128px; filter: drop-shadow(0 4px 0 #3a0b4f) drop-shadow(0 0 18px rgb(255 61 139 / .6)); }
+.in-fly, .in-arc { transform-box: view-box; }
+.in-fly.a { animation: in-fx-a 1.05s .55s cubic-bezier(.3, .1, .3, 1) both; }
+.in-fly.b { animation: in-fx-b 1.05s .55s cubic-bezier(.3, .1, .3, 1) both; }
+.in-arc { animation: in-fy 1.05s .55s cubic-bezier(.2, .9, .4, 1) both; }
+.in-arc.a { filter: drop-shadow(0 0 10px rgb(255 79 154 / .9)); } .in-arc.b { filter: drop-shadow(0 0 10px rgb(61 194 255 / .9)); }
+@keyframes in-fx-a { from { transform: translateX(-340px); } 88% { transform: translateX(6px); } to { transform: translateX(0); } }
+@keyframes in-fx-b { from { transform: translateX(340px); } 88% { transform: translateX(-6px); } to { transform: translateX(0); } }
+@keyframes in-fy { from { transform: translateY(190px) scale(.55); } 70% { transform: translateY(-14px) scale(1.04); } to { transform: none; } }
+.in-trail { filter: blur(7px); opacity: 0; animation: in-trail 1.05s .55s ease-out both; }
+@keyframes in-trail { 0% { opacity: 0; } 20% { opacity: .9; } 85% { opacity: .6; } 100% { opacity: 0; } }
+.in-burst { opacity: 0; transform-box: fill-box; transform-origin: center; animation: in-burst .7s 1.55s ease-out both; }
+@keyframes in-burst { 0% { opacity: 0; transform: scale(.1); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(2.4); } }
+.in-l, .in-ve { opacity: 0; }
+.in-l { animation: in-l .6s 1.7s cubic-bezier(.2, 1.2, .35, 1) both; }
+.in-ve { animation: in-ve .6s 1.76s cubic-bezier(.2, 1.2, .35, 1) both; }
+@keyframes in-l { from { opacity: 0; transform: translateX(60px); filter: blur(10px); } to { opacity: 1; } }
+@keyframes in-ve { from { opacity: 0; transform: translateX(-60px); filter: blur(10px); } to { opacity: 1; } }
+.in-flare { position: absolute; top: 0; bottom: 0; left: -30%; width: 24%; transform: skewX(-18deg); pointer-events: none; mix-blend-mode: screen;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .85), transparent); filter: blur(4px); opacity: 0; animation: in-flare .8s 2.35s ease-in-out both; }
 @keyframes in-flare { 0% { left: -30%; opacity: 0; } 15% { opacity: 1; } 100% { left: 110%; opacity: 0; } }
-.in-tag { position: absolute; left: 0; right: 0; top: calc(50% + min(16vw, 86px)); margin: 0; text-align: center; color: #ffd3ea; font-size: 15px; font-weight: 650; letter-spacing: .32em; text-transform: uppercase;
-  text-shadow: 0 0 14px rgb(255 61 139 / .8); animation: in-tag .7s 2s both; }
-@keyframes in-tag { from { opacity: 0; letter-spacing: .7em; } }
-.in-grid { height: 58%; transform: perspective(180px) rotateX(60deg); }
+.in-tag { position: absolute; left: 24px; right: 24px; top: 84%; margin: 0; text-align: center; color: #ffe3f1; font-size: 16px; font-weight: 600; letter-spacing: .01em;
+  text-shadow: 0 0 16px rgb(255 61 139 / .7), 0 1px 2px rgb(0 0 0 / .5); animation: in-tag .8s 2.15s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes in-tag { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } }
 
 /* ---------- create: for whom ---------- */
 .forwho { margin: 4px 0 10px; }
@@ -2281,3 +2313,6 @@ html[data-theme=light] .navi-eta b { color: #0b9a5c; }
 html.navigating .askshare, html.navigating .map-wx-tag, html.navigating .tabbar, html.navigating .mapview .searchpill, html.navigating .mapview .empty, html.navigating .mapview .ctl.layers, html.navigating .mapview .ctl.locate, html.navigating .mapview .ctl.mate-btn, html.navigating .fab, html.navigating .mapview .layers-pop, html.navigating .peoplebtn { opacity: 0; pointer-events: none; transition: opacity .25s; }
 @media (prefers-reduced-motion: reduce) { .navi-spin { animation: none; } }
 html.i18n-wait body { visibility: hidden; }
+
+.horizon .city { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 104px; }
+.horizon .city + * { display: none; }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, store } from './lib.js';
 import { BirthPick, birthOk } from './BirthPick.jsx';
+import { Skyline } from './Intro.jsx';
 import { isNative, appleSignIn } from './native.js';
 
 export default function Auth({ onToken }) {
@@ -58,11 +59,11 @@ export default function Auth({ onToken }) {
 
   return (
     <main className="gate">
-      <div className="horizon" aria-hidden="true"><span className="sun" /><span className="grid" /></div>
+      <div className="horizon" aria-hidden="true"><span className="sun" /><Skyline className="city" /></div>
       <form className="card" onSubmit={submit}>
         <div className="brand big">LOOVE</div>
         {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Loove</p>}
-        <p className="lead">Le jeu de ton duo, sur la vraie carte de ta ville : ton amour, tes amis. Des missions, des trajets suivis en direct, des points à gagner ensemble.</p>
+        <p className="lead">Ta ville devient votre terrain de jeu : des missions, des trajets suivis en direct et des points à gagner, avec ton amour et tes amis.</p>
         {isNative() && (<>
           <button type="button" className="btn apple wide" disabled={busy} onClick={async () => {
             setErr(''); setBusy(true);
