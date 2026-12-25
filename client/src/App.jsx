@@ -21,7 +21,7 @@ import { radio } from './radio.js';
 import { victoryFx } from './victory.js';
 import { useFeedback } from './ui.jsx';
 import { EffectLayer } from './Games.jsx';
-import { WelcomeGift, TransferClaim, AssistantHost } from './Extras.jsx';
+import { WelcomeGift, TransferClaim, AssistantHost, PaidReturn } from './Extras.jsx';
 
 const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
 
@@ -289,6 +289,7 @@ export default function App() {
           window.dispatchEvent(new Event('dm-moment'));
           if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
         }
+        if (ev.kind === 'coins') { window.dispatchEvent(new Event('dm-coins')); return; }
         if (ev.kind === 'trade') { window.dispatchEvent(new Event('dm-trades')); window.dispatchEvent(new Event('dm-collect')); return; }
         if (ev.kind === 'message_game') { window.dispatchEvent(new CustomEvent('dm-msg-game', { detail: ev })); return; }
         if (ev.kind === 'game_turn' || ev.kind === 'attention') return; // the notification is enough
@@ -567,6 +568,7 @@ export default function App() {
       {state && <LockScreen onForgot={logout} />}
       {state && <EffectLayer />}
       {state && <AssistantHost />}
+      {state && <PaidReturn />}
       {state && <WelcomeGift me={state.me} k={(state.partner ? 1 : 0) + (state.circle?.friends?.length || 0)} />}
       {thinkEv && <ThinkReceived key={thinkEv.at} ev={thinkEv} onClose={() => setThinkEv(null)} onBack={() => { const e = thinkEv; setThinkEv(null); sendThink({ id: e.by }).then(() => toast(`💓 Renvoyé à ${e.name}`), err => toast(err.message, '', 'bad')); }} />}
       {state && offline ? (

@@ -552,6 +552,9 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS boosters_extra INT NOT NULL DEFAULT 0
 ALTER TABLE users ADD COLUMN IF NOT EXISTS title TEXT;
 CREATE TABLE IF NOT EXISTS card_trades (id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_user TEXT NOT NULL, give TEXT NOT NULL, want TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', at TIMESTAMPTZ NOT NULL DEFAULT now(), done_at TIMESTAMPTZ);
 CREATE INDEX IF NOT EXISTS card_trades_to ON card_trades(to_user, status);
+-- V52: coin purchases (Stripe Checkout): one row per payment session, credited once
+CREATE TABLE IF NOT EXISTS coin_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, pack TEXT NOT NULL, coins INT NOT NULL, bonus INT NOT NULL DEFAULT 0, amount INT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', at TIMESTAMPTZ NOT NULL DEFAULT now(), paid_at TIMESTAMPTZ);
+CREATE INDEX IF NOT EXISTS coin_orders_user ON coin_orders(user_id);
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -57,3 +57,15 @@ export function calendarOf(local) {
   if (m === 2 && d <= 14) return { kind: 'valentin', name: 'Calendrier de la Saint-Valentin', days: 14, today: d, year: y };
   return null;
 }
+
+// coins to buy (real money, web only): the more you take, the more you get per euro
+export const COIN_PACKS = [
+  { id: 'p300', coins: 300, price: 99, t: 'Une poignée' },
+  { id: 'p700', coins: 700, price: 199, t: 'Une bourse' },
+  { id: 'p1600', coins: 1600, price: 399, t: 'Un sac', tag: 'Populaire' },
+  { id: 'p3500', coins: 3500, price: 799, t: 'Un coffret' },
+  { id: 'p7500', coins: 7500, price: 1499, t: 'Un coffre', tag: 'Meilleure offre' },
+  { id: 'p16000', coins: 16000, price: 2999, t: 'Le trésor' },
+];
+export const coinPack = id => COIN_PACKS.find(p => p.id === id) || null;
+export const euros = c => `${(c / 100).toFixed(2).replace('.', ',')} €`;

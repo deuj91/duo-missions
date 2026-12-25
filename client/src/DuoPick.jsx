@@ -159,6 +159,14 @@ export function NoDuo({ me }) {
         <button className="btn" onClick={() => go('dm-people', { pane: 'invite' })}>Inviter un proche</button>
         <button className="btn ghost" onClick={() => go('dm-pair')}>Former mon couple</button>
       </section>
+      <div className="nous-tiles">
+        <WheelRow />
+        <ShopRow />
+        <ThemesRow hasCouple={false} />
+        <TitlesRow />
+        <ProfileRow me={me} />
+        <AssistantRow />
+      </div>
     </div>
   );
 }

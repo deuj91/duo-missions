@@ -2774,3 +2774,61 @@ test('v15 : booster du jour, récompense 7 jours, cartes éphémères, échanges
     assert.equal(fr.title, 'Fidèle au poste');
   } finally { srv2.close(); }
 });
+
+test('achat de pièces : offres, Stripe Checkout (faux Stripe), webhook signé, crédit une seule fois, 1re recharge doublée, moins de 16 ans', async () => {
+  const crypto = await import('node:crypto');
+  const sessions = new Map();
+  const fake = http.createServer((q, r) => {
+    let body = ''; q.on('data', c => { body += c; }); q.on('end', () => {
+      r.setHeader('content-type', 'application/json');
+      if (q.method === 'POST' && q.url === '/v1/checkout/sessions') {
+        const f = new URLSearchParams(body), id = `cs_test_${sessions.size + 1}`;
+        sessions.set(id, { id, payment_status: 'unpaid', amount: f.get('line_items[0][price_data][unit_amount]'), name: f.get('line_items[0][price_data][product_data][name]') });
+        return r.end(JSON.stringify({ id, url: `https://checkout.stripe.test/${id}` }));
+      }
+      const m = /^\/v1\/checkout\/sessions\/(.+)$/.exec(q.url);
+      if (m && sessions.has(decodeURIComponent(m[1]))) return r.end(JSON.stringify(sessions.get(decodeURIComponent(m[1]))));
+      r.statusCode = 404; r.end('{}');
+    });
+  });
+  await new Promise(ok => fake.listen(0, ok));
+  process.env.STRIPE_API = `http://127.0.0.1:${fake.address().port}`;
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t, h = {}) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...h, ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'pay@pay.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1994 })).body.token;
+    const k = (await c2('POST', '/api/auth/register', { email: 'paykid@pay.fr', name: 'Kid', password: 'motdepasse1', birthYear: new Date().getFullYear() - 14, birthDate: '01-01' })).body.token;
+    delete process.env.STRIPE_SECRET_KEY;
+    let pk = (await c2('GET', '/api/coins/packs', null, a)).body;
+    assert.equal(pk.available, false); assert.equal(pk.packs.length, 6); assert.equal(pk.packs[0].label, '0,99 €'); assert.equal(pk.firstBonus, true);
+    // more coins per euro for the bigger packs
+    for (let i = 1; i < pk.packs.length; i++) assert.ok(pk.packs[i].coins / pk.packs[i].price > pk.packs[i - 1].coins / pk.packs[i - 1].price);
+    assert.equal((await c2('POST', '/api/coins/checkout', { pack: 'p700', consent: true }, a)).status, 503);
+    process.env.STRIPE_SECRET_KEY = 'sk_test_x'; process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    assert.equal((await c2('POST', '/api/coins/checkout', { pack: 'p700', consent: true }, k)).status, 403);
+    assert.equal((await c2('POST', '/api/coins/checkout', { pack: 'p700' }, a)).status, 400);
+    const co = (await c2('POST', '/api/coins/checkout', { pack: 'p700', consent: true }, a)).body;
+    assert.match(co.url, /^https:\/\/checkout\.stripe\.test\/cs_test_1$/);
+    assert.equal(sessions.get('cs_test_1').amount, '199'); assert.equal(sessions.get('cs_test_1').name, '1 400 pièces Loove'.replace(' ', '\u202f'));
+    const before = (await c2('GET', '/api/coins', null, a)).body.coins;
+    assert.equal((await c2('GET', '/api/coins/order/cs_test_1', null, a)).body.status, 'pending');
+    // the webhook: a bad signature is refused; a good one credits once
+    const ev = JSON.stringify({ type: 'checkout.session.completed', data: { object: { id: 'cs_test_1', payment_status: 'paid' } } });
+    assert.equal((await c2('POST', '/api/stripe/webhook', ev, null, { 'stripe-signature': 't=1,v1=00' })).status, 400);
+    const t = Math.floor(Date.now() / 1000), v1 = crypto.createHmac('sha256', 'whsec_test').update(`${t}.${ev}`).digest('hex');
+    assert.equal((await c2('POST', '/api/stripe/webhook', ev, null, { 'stripe-signature': `t=${t},v1=${v1}` })).status, 200);
+    assert.equal((await c2('POST', '/api/stripe/webhook', ev, null, { 'stripe-signature': `t=${t},v1=${v1}` })).status, 200);
+    const after = (await c2('GET', '/api/coins', null, a)).body.coins;
+    assert.equal(after - before, 1400); // 700 + the first top-up bonus
+    assert.equal((await c2('GET', '/api/coins/order/cs_test_1', null, a)).body.status, 'paid');
+    // the second purchase: no bonus; credited when coming back to the app (Stripe says paid)
+    const co2 = (await c2('POST', '/api/coins/checkout', { pack: 'p300', consent: true }, a)).body;
+    assert.equal((await c2('GET', '/api/coins/packs', null, a)).body.firstBonus, false);
+    sessions.get('cs_test_2').payment_status = 'paid';
+    const o2 = (await c2('GET', `/api/coins/order/${co2.url.split('/').pop()}`, null, a)).body;
+    assert.equal(o2.status, 'paid'); assert.equal(o2.coins, 300); assert.equal(o2.total, after + 300);
+    assert.equal((await c2('GET', '/api/coins/order/cs_test_1', null, k)).status, 404);
+  } finally { srv2.close(); fake.close(); delete process.env.STRIPE_SECRET_KEY; delete process.env.STRIPE_WEBHOOK_SECRET; delete process.env.STRIPE_API; }
+});

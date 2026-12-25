@@ -1,5 +1,32 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "Recharger des pièces": "Top up coins",
+  "🎁 Ta première recharge est doublée !": "🎁 Your first top-up is doubled!",
+  "Une poignée": "A handful",
+  "Une bourse": "A purse",
+  "Un sac": "A bag",
+  "Un coffret": "A box",
+  "Un coffre": "A chest",
+  "Le trésor": "The treasure",
+  "Populaire": "Popular",
+  "Meilleure offre": "Best value",
+  "Je veux recevoir mes pièces tout de suite et je renonce à mon droit de rétractation de 14 jours pour cet achat.": "I want my coins right away and I waive my 14-day right of withdrawal for this purchase.",
+  "Paiement sécurisé par Stripe (carte, Apple Pay, Google Pay). Les pièces servent uniquement dans Loove et n'ont pas de valeur en argent.": "Secure payment by Stripe (card, Apple Pay, Google Pay). Coins are only for use in Loove and have no cash value.",
+  "🪙 Bientôt disponible": "🪙 Coming soon",
+  "L'achat de pièces arrive très vite": "Buying coins is coming very soon",
+  "Coche la case juste en dessous": "Tick the box just below",
+  "Pour recevoir tes pièces tout de suite": "To get your coins right away",
+  "Paiement annulé": "Payment cancelled",
+  "Aucun montant n'a été débité": "Nothing was charged",
+  "Paiement en cours de validation": "Payment being confirmed",
+  "Tes pièces arrivent dans quelques instants": "Your coins arrive in a moment",
+  "Les achats sont réservés aux 16 ans et plus": "Purchases are for people aged 16 and over",
+  "L'achat de pièces arrive très bientôt": "Buying coins is coming very soon",
+  "Coche la case pour recevoir tes pièces tout de suite": "Tick the box to get your coins right away",
+  "Offre introuvable": "Offer not found",
+  "Commande introuvable": "Order not found",
+  "Le paiement n'a pas pu démarrer, réessaie dans un instant": "The payment couldn't start, try again in a moment",
+  "Merci ! Elles sont dans ta boutique.": "Thank you! They're in your shop.",
   "Booster": "Booster",
   "À ouvrir !": "Ready to open!",
   "À récupérer": "To collect",
@@ -1708,6 +1735,10 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["🪙 +{} pièces Loove", "🪙 +{} Loove coins"],
+  ["Merci ! Tu as maintenant {} pièces", "Thank you! You now have {} coins"],
+  ["{} pièces pour {}", "{} coins for {}"],
+
   ["Booster · {} cartes", "Booster · {} cards"],
   ["{} à ouvrir", "{} to open"],
   ["Jour {}/7", "Day {}/7"],

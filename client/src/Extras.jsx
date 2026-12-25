@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, setToken, store } from './lib.js';
 import { appLang } from './i18n.js';
+import { isNative } from './native.js';
 import { Sheet } from './ui.jsx';
 import QR from './QR.jsx';
 import { later } from './lazy.jsx';
@@ -385,6 +386,7 @@ function ShopSheet({ onClose }) {
       <div className="shop" data-testid="shop">
         {!d ? <p className="muted">Chargement…</p> : (<>
           <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="coins">{d.coins}</b><small>pièces Loove</small></div>
+          {!isNative() && <CoinPacks />}
           <details className="shop-how"><summary>Comment gagner des pièces ?</summary>
             <ul>{d.rules.map(r => <li key={r.k}><span>{r.t}</span><b>+{r.n}</b></li>)}</ul>
           </details>
@@ -419,4 +421,58 @@ export function VaultRow({ scope, me, names, title }) {
         <Album scope={scope} title={title} me={me} names={names} toast={toast} vaultOnly onClose={() => setOpen(false)} />
       </Sheet>, document.body)}
   </>;
+}
+
+/* ---------- buying coins (web, Stripe) ---------- */
+function CoinPacks() {
+  const [d, setD] = useState(null);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(null);
+  useEffect(() => { api('GET', '/coins/packs').then(setD).catch(() => {}); }, []);
+  if (!d || d.minor) return null;
+  async function buy(p) {
+    if (!d.available) { toast('🪙 Bientôt disponible', 'L\'achat de pièces arrive très vite'); return; }
+    if (!consent) { toast('Coche la case juste en dessous', 'Pour recevoir tes pièces tout de suite', 'bad'); return; }
+    setBusy(p.id);
+    try { const r = await api('POST', '/coins/checkout', { pack: p.id, consent: true }); location.href = r.url; }
+    catch (e) { toast(e.message, '', 'bad'); setBusy(null); }
+  }
+  return (
+    <section className="cp" data-testid="coin-packs">
+      <h4>Recharger des pièces</h4>
+      {d.firstBonus && <p className="cp-bonus">🎁 Ta première recharge est doublée !</p>}
+      <div className="cp-grid">
+        {d.packs.map((p, i) => (
+          <button key={p.id} type="button" className={`cp-pack${p.tag ? ' tag' : ''}`} disabled={!!busy} onClick={() => buy(p)} data-testid={`pack-${p.id}`}
+            aria-label={`${p.coins} pièces pour ${p.label}${d.firstBonus ? `, doublées : ${p.coins * 2}` : ''}`}>
+            {p.tag && <i className="cp-tag">{p.tag}</i>}
+            <span className={`cp-pile n${i}`} aria-hidden="true">{Array.from({ length: Math.min(6, i + 1) }, (_, k) => <span key={k} className="coin" />)}</span>
+            <b>{d.firstBonus ? <><s>{p.coins.toLocaleString('fr-FR')}</s> {(p.coins * 2).toLocaleString('fr-FR')}</> : p.coins.toLocaleString('fr-FR')}</b>
+            <small>{p.t}</small>
+            <span className="cp-price">{busy === p.id ? '…' : p.label}</span>
+          </button>
+        ))}
+      </div>
+      <label className="cp-consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} data-testid="coin-consent" />
+        <span>Je veux recevoir mes pièces tout de suite et je renonce à mon droit de rétractation de 14 jours pour cet achat.</span></label>
+      <p className="muted small">Paiement sécurisé par Stripe (carte, Apple Pay, Google Pay). Les pièces servent uniquement dans Loove et n'ont pas de valeur en argent.</p>
+    </section>
+  );
+}
+/** Back from the payment page (?paid=…): the coins are counted, then the shop opens. */
+export function PaidReturn() {
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('paid');
+    if (!id) return;
+    history.replaceState(null, '', location.pathname);
+    if (id === 'cancel') { setTimeout(() => toast('Paiement annulé', 'Aucun montant n\'a été débité'), 900); return; } // once the app is on screen
+    let n = 0;
+    const look = () => api('GET', `/coins/order/${encodeURIComponent(id)}`).then(o => {
+      if (o.status === 'paid') { toast(`🪙 +${o.coins} pièces Loove`, `Merci ! Tu as maintenant ${o.total} pièces`); window.dispatchEvent(new Event('dm-shop-open')); }
+      else if (++n < 6) setTimeout(look, 2000);
+      else toast('Paiement en cours de validation', 'Tes pièces arrivent dans quelques instants');
+    }).catch(e => toast(e.message, '', 'bad'));
+    look();
+  }, []);
+  return null;
 }

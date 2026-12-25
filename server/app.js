@@ -19,7 +19,7 @@ import { profilePage, profileMissing } from './pages/profile.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf } from '../shared/cards.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
-import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf } from '../shared/extras.js';
+import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf, COIN_PACKS, coinPack, euros } from '../shared/extras.js';
 import { HELP, findHelp } from '../shared/help.js';
 import { joinPage, joinScript } from './pages/join.js';
 import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
@@ -296,6 +296,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     next();
   });
+  // Stripe calls this with a signed raw body: it must be read before the JSON parsers
+  app.post('/api/stripe/webhook', express.raw({ type: () => true, limit: '300kb' }), (req, res, next) => stripeWebhook(req, res).catch(next));
   app.use('/api/images', express.json({ limit: '2mb' }));
   app.use(['/api/messages', '/api/memories'], express.json({ limit: '2200kb' })); // a photo or a voice message
   app.use('/api/moments', express.json({ limit: '4500kb' })); // « Montre-moi »: two photos
@@ -4567,6 +4569,72 @@ ${helpText}`;
     });
     res.json({ ok: true, coins: left, item });
   });
+
+  /* ---------- buying coins (Stripe Checkout, web): the coins arrive when Stripe confirms the payment ---------- */
+  const STRIPE = () => process.env.STRIPE_SECRET_KEY;
+  const stripeApi = async (path, form) => {
+    const r = await fetchImpl(`${process.env.STRIPE_API || 'https://api.stripe.com'}/v1/${path}`, {
+      method: form ? 'POST' : 'GET', signal: AbortSignal.timeout(15000),
+      headers: { authorization: `Bearer ${STRIPE()}`, ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+      body: form ? new URLSearchParams(form).toString() : undefined,
+    });
+    const d = await r.json();
+    if (!r.ok) { logger.warn?.(`stripe: ${r.status} ${d?.error?.message || ''}`); fail(502, 'Le paiement n\'a pas pu démarrer, réessaie dans un instant'); }
+    return d;
+  };
+  // credit an order once (webhook or return to the app, whichever comes first)
+  async function creditOrder(id) {
+    const [o] = await db.query(`UPDATE coin_orders SET status='paid', paid_at=now() WHERE id=$1 AND status='pending' RETURNING *`, [id]);
+    if (!o) return null;
+    await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [o.user_id, `buy-coins:${o.id}`, o.coins + o.bonus]);
+    notifyUsers([o.user_id], { kind: 'coins', by: null }, { title: `🪙 +${o.coins + o.bonus} pièces Loove`, body: 'Merci ! Elles sont dans ta boutique.' });
+    return o;
+  }
+  app.get('/api/coins/packs', auth, async (req, res) => {
+    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM coin_orders WHERE user_id=$1 AND status='paid'`, [req.user.id]);
+    res.json({ available: !!STRIPE() && !minorOf(req.user), minor: minorOf(req.user), firstBonus: n === 0, packs: COIN_PACKS.map(p => ({ ...p, label: euros(p.price) })) });
+  });
+  app.post('/api/coins/checkout', auth, async (req, res) => {
+    if (minorOf(req.user)) fail(403, 'Les achats sont réservés aux 16 ans et plus');
+    if (!STRIPE()) fail(503, 'L\'achat de pièces arrive très bientôt');
+    if (req.body?.consent !== true) fail(400, 'Coche la case pour recevoir tes pièces tout de suite');
+    const p = coinPack(String(req.body?.pack || ''));
+    if (!p) fail(404, 'Offre introuvable');
+    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM coin_orders WHERE user_id=$1 AND status='paid'`, [req.user.id]);
+    const bonus = n === 0 ? p.coins : 0; // the first top-up is doubled
+    const origin = process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+    const s2 = await stripeApi('checkout/sessions', {
+      mode: 'payment', client_reference_id: req.user.id, locale: ['fr', 'en', 'es', 'el'].includes(req.user.lang) ? req.user.lang : 'auto',
+      'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': 'eur', 'line_items[0][price_data][unit_amount]': String(p.price),
+      'line_items[0][price_data][product_data][name]': `${(p.coins + bonus).toLocaleString('fr-FR')} pièces Loove`,
+      'metadata[user]': req.user.id, 'metadata[pack]': p.id,
+      success_url: `${origin}/?paid={CHECKOUT_SESSION_ID}`, cancel_url: `${origin}/?paid=cancel`,
+    });
+    await db.query('INSERT INTO coin_orders(id, user_id, pack, coins, bonus, amount) VALUES($1,$2,$3,$4,$5,$6)', [s2.id, req.user.id, p.id, p.coins, bonus, p.price]);
+    res.json({ url: s2.url });
+  });
+  app.get('/api/coins/order/:id', auth, async (req, res) => {
+    const [o] = await db.query('SELECT * FROM coin_orders WHERE id=$1 AND user_id=$2', [String(req.params.id), req.user.id]);
+    if (!o) fail(404, 'Commande introuvable');
+    if (o.status === 'pending' && STRIPE()) {
+      const s2 = await stripeApi(`checkout/sessions/${encodeURIComponent(o.id)}`);
+      if (s2.payment_status === 'paid') await creditOrder(o.id);
+    }
+    const [n] = await db.query('SELECT status, coins, bonus FROM coin_orders WHERE id=$1', [o.id]);
+    res.json({ status: n.status, coins: n.coins + n.bonus, total: await coinsOf(req.user) });
+  });
+  async function stripeWebhook(req, res) {
+    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+    const sig = String(req.get('stripe-signature') || '');
+    const t = /t=(\d+)/.exec(sig)?.[1], v1s = [...sig.matchAll(/v1=([a-f0-9]+)/g)].map(m => m[1]);
+    const want = secret && t ? crypto.createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex') : '';
+    const okSig = want && v1s.some(v => v.length === want.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(want)));
+    if (!okSig || Math.abs(Date.now() / 1000 - Number(t)) > 600) return res.status(400).json({ error: 'signature' });
+    const ev = JSON.parse(raw);
+    if (ev.type === 'checkout.session.completed' && ev.data?.object?.payment_status === 'paid') await creditOrder(ev.data.object.id);
+    res.json({ received: true });
+  }
 
   /* ---------- the calendars: Advent (1–24 Dec) and Valentine (1–14 Feb), one box a day ---------- */
   app.get('/api/calendar', auth, async (req, res) => {
