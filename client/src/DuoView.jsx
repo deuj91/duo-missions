@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BirthPick, birthOk } from './BirthPick.jsx';
 import { signOf } from './zodiac.js';
-import { Compat } from './Compat.jsx';
 import { ThinkButton, useThinkPress } from './Think.jsx';
 import { money, complicity, rankOf, COLORS, initial, streaks, weekStartLocal, weekScore, store, seenLabel, lookOf, TITLES } from './lib.js';
 import { useAvatar } from './ui.jsx';
@@ -178,22 +177,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Dat
     <div className="view duo" tabIndex={-1}>
       <StoriesBar me={me} toast={toast} />
       <TogetherCard couple={state.couple} partner={state.partner} reload={() => window.dispatchEvent(new Event('dm-reload'))} toast={toast} />
-      <LevelCard />
-      <AvatarCard me={me} partner={state.partner} />
-      <LoyaltyCard />
-      <CalendarRow />
-      <PlaylistCard duo={partner} conv={state.couple?.id ? `couple:${state.couple.id}` : null} toast={toast} />
-      <div className="nous-tiles">
-        <WheelRow />
-        <OurDatesRow duo={partner} />
-        <SouvenirsRow />
-        <VaultRow scope={state.couple?.id ? `couple:${state.couple.id}` : null} me={me} names={{ [me.id]: me.name, [partner.id]: partner.name }} title={partner.name} />
-        <ShopRow />
-        <PersonalizeRow me={me} hasCouple={true} />
-        <ProfileRow me={me} />
-        <TitlesRow />
-        <AssistantRow />
-      </div>
       <section className="stage hero" aria-label="Votre duo">
         <div className="portraits fighters">
           <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} onThink={thought} mood={state.moods?.[left.id]} birthday={left.id === me.id ? me.birthDate : left.birthday} />
@@ -218,7 +201,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Dat
       {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div></div>}
 
       {recap}
-      <Compat a={me.birthDate} b={partner.birthday} nameA={me.name} nameB={partner.name} />
       <section className="nowcard" aria-label="Aujourd'hui">
         <h3>Aujourd'hui</h3>
         {bdays.map(b => (
@@ -234,6 +216,23 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Dat
       </section>
       {!me.birthDate && onBirth && <BirthAsk busy={busy} onBirth={onBirth} />}
       {brief}
+      {/* the duo's progression, avatars and every shortcut, once today's essentials are seen */}
+      <LevelCard />
+      <AvatarCard me={me} partner={state.partner} />
+      <LoyaltyCard />
+      <CalendarRow />
+      <PlaylistCard duo={partner} conv={state.couple?.id ? `couple:${state.couple.id}` : null} toast={toast} />
+      <div className="nous-tiles">
+        <WheelRow />
+        <OurDatesRow duo={partner} />
+        <SouvenirsRow />
+        <VaultRow scope={state.couple?.id ? `couple:${state.couple.id}` : null} me={me} names={{ [me.id]: me.name, [partner.id]: partner.name }} title={partner.name} />
+        <ShopRow />
+        <PersonalizeRow me={me} hasCouple={true} />
+        <ProfileRow me={me} />
+        <TitlesRow />
+        <AssistantRow />
+      </div>
       <div className="panel card goalcard">
         <div className="panel-head">
           <h3>Objectif du duo</h3>

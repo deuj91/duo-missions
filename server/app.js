@@ -619,13 +619,28 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       let todo = list.filter(id => !have.has(id) || old.has(id));
       // the free service answers 402 when it is busy: wait a good while, and come back later for the cards it refused
       const busy = e => /402|429/.test(e.message);
-      for (let pass = 0; pass < 6 && todo.length; pass++) {
+      // 402 again and again: the free daily allowance is spent; wait for it to come back (the service says when), then go on
+      let in402 = 0;
+      const waitRefill = async () => {
+        let until = Date.now() + 60 * 60_000;
+        try {
+          const r = await fetchImpl('https://gen.pollinations.ai/account/profile', { headers: { authorization: `Bearer ${process.env.ART_KEY}` }, signal: AbortSignal.timeout(20_000) });
+          const t = r.ok ? Date.parse((await r.json()).nextResetAt) : NaN;
+          if (t > Date.now()) until = Math.min(t + 60_000, Date.now() + 24 * 3600_000);
+        } catch { /* keep the hour */ }
+        art.paused = new Date(until).toISOString();
+        logger.log?.(`illustrations : crédit gratuit épuisé, reprise vers ${art.paused}`);
+        await new Promise(w => setTimeout(w, until - Date.now()));
+        art.paused = null; in402 = 0;
+      };
+      for (let pass = 0; pass < 40 && todo.length; pass++) {
         const missed = [];
         for (const id of todo) {
           let ok = false;
           for (let k = 0; k < 2 && !ok; k++) {
-            try { ok = await paintOne(id); art.done++; art.last = id; } catch (e) {
+            try { ok = await paintOne(id); art.done++; art.last = id; in402 = 0; } catch (e) {
               art.error = `${id}: ${e.message}`; logger.warn?.(`illustration ratée : ${art.error}`);
+              if (/402/.test(e.message) && ++in402 >= 6 && process.env.ART_KEY) { await waitRefill(); continue; }
               await new Promise(w => setTimeout(w, busy(e) ? Math.max(delay * 5, 30_000) * (k + 1) : delay * (k + 2)));
             }
           }
@@ -657,7 +672,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     res.set('cache-control', 'public, max-age=31536000, immutable').type(mime).send(out);
   });
-  app.get('/api/admin/art', auth, adminOnly, async (req, res) => res.json({ have: (await artIds()).size, total: ALL_PIECES.length, running: art.running, done: art.done, failed: art.failed, last: art.last, error: art.error }));
+  app.get('/api/admin/art', auth, adminOnly, async (req, res) => res.json({ have: (await artIds()).size, total: ALL_PIECES.length, running: art.running, paused: art.paused || null, done: art.done, failed: art.failed, last: art.last, error: art.error }));
   app.post('/api/admin/art/start', auth, adminOnly, async (req, res) => {
     const only = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(id => artPrompt(id)).slice(0, 600) : null;
     artJob({ only }).catch(e => logger.warn?.(`illustrations : ${e.message}`));

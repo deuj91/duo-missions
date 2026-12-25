@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { store } from './lib.js';
 import { MOODS } from '../../shared/moods.js';
 import { signOf } from './zodiac.js';
-import { Compat } from './Compat.jsx';
 import { ThinkButton } from './Think.jsx';
 import StoriesBar from './Stories.jsx';
 import LoyaltyCard from './Loyalty.jsx';
@@ -128,7 +127,6 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
       </div>
       <div className="think-row"><div className="think-btns"><ThinkButton user={duo} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div>
       {recap}
-      <Compat a={me.birthDate} b={duo.birthday} nameA={me.name} nameB={duo.name} />
       <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>
         <h3>{duo.name}</h3>
         <p className="fd-row"><span>Anniversaire</span><b>{bday ? `${bday}${signOf(duo.birthday) ? ` · ${signOf(duo.birthday).sym} ${signOf(duo.birthday).name}` : ''}` : 'pas encore renseigné'}</b></p>
