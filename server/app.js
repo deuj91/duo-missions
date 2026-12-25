@@ -627,7 +627,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       }
     } finally { art.running = false; logger.log?.(`illustrations : ${art.done} peintes, ${art.failed} ratées`); }
   }
-  if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? process.env.ART_ONLY.split(',').map(x => x.trim()).filter(Boolean) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
+  // ART_ONLY: ids separated by commas; « f-glitch-* » means every card of that saga, « sagas » every saga card
+  const expandIds = txt => txt.split(',').map(x => x.trim()).filter(Boolean).flatMap(x => {
+    const all = [...ALL_PIECES.filter(p => p.futur), ...ALL_PIECES.filter(p => !p.futur)].map(p => p.id);
+    if (x === 'sagas') return all.filter(id => id.startsWith('f-'));
+    return x.endsWith('*') ? all.filter(id => id.startsWith(x.slice(0, -1))) : [x];
+  });
+  if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? expandIds(process.env.ART_ONLY) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
   app.get('/api/card-art', async (req, res) => { res.set('cache-control', 'public, max-age=300'); const ids = [...(await artIds())]; res.json({ ids, v: Object.fromEntries(ids.map(id => [id, art.ver.get(id) || '0'])) }); });
   app.get('/api/card-art/:id', async (req, res) => {
     const [r] = await db.query('SELECT mime, data, at FROM card_art WHERE id=$1', [String(req.params.id)]);
