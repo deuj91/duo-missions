@@ -2898,5 +2898,13 @@ test('v16 : emotes, cadres de story, traînée, avatar, boutique des récompense
     const { effectOf } = await import('../shared/extras.js');
     assert.ok(effectOf('calin').emote && !effectOf('calin').price);
     assert.ok(effectOf('danse').price);
+    // admins can put every card in their binder; others can't
+    assert.equal((await c2('POST', '/api/admin/unlock-cards', {}, b)).status, 404);
+    process.env.ADMIN_EMAILS = 'v16a@v16.fr';
+    try {
+      assert.equal((await c2('POST', '/api/admin/unlock-cards', {}, a)).body.total, 494);
+      const col = (await c2('GET', '/api/collection', null, a)).body;
+      assert.equal(col.found, 494); assert.ok(col.series.every(s => s.items.every(p => p.have && !p.isNew)));
+    } finally { delete process.env.ADMIN_EMAILS; }
   } finally { srv2.close(); }
 });

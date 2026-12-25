@@ -56,6 +56,7 @@ function useMarker(mapRef, readyRef) {
       if (opts.label) ref.current.el.setAttribute('aria-label', opts.label);
     },
     clear() { ref.current?.marker.remove(); ref.current = null; },
+    el: () => ref.current?.el || null,
   };
 }
 
@@ -154,6 +155,17 @@ export default function MapView({
   const drawMe = () => {
     const { myPos: pos, heading: h, meUser: u, myPhoto } = latest.current;
     me.set(pos, meMarkerHtml({ photo: myPhoto, name: u?.name, color: COLORS[u?.slot] || '#2f8bff', heading: h }), { className: 'me-wrap' });
+    turnBeam();
+  };
+  // the beam points where I face, whatever the map's own rotation; the angle keeps turning the short way
+  const beamAngle = useRef(null);
+  const turnBeam = () => {
+    const d = me.el()?.querySelector('.me-dir'), h = latest.current.heading;
+    if (!d || h == null) return;
+    const target = h - (map.current?.getBearing() || 0), prev = beamAngle.current;
+    const a = prev == null ? target : prev + ((((target - prev) % 360) + 540) % 360) - 180;
+    beamAngle.current = a;
+    d.style.transform = `rotate(${a.toFixed(1)}deg)`;
   };
   const drawMate = () => {
     const { partner: pt, partnerPhoto: photo } = latest.current;
@@ -289,6 +301,7 @@ export default function MapView({
       });
       m.on('moveend', () => { const c = m.getCenter(); cb.current.onMove?.({ lat: c.lat, lng: c.lng, zoom: m.getZoom() }); });
       m.on('dragstart', () => cb.current.onUserMove?.()); // the user takes the camera: stop following
+      m.on('rotate', () => turnBeam());
       m.on('error', e => console.warn('carte :', e?.error?.message || e?.message || 'erreur de chargement'));
     })();
     const ro = new ResizeObserver(() => { if (map.current && el.current?.clientWidth) { map.current.resize(); flush(); } });

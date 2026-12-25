@@ -160,6 +160,12 @@ export default function Collection() {
           <small className="muted">Joue, sors, ouvre des boosters, échange tes doubles… et complète chaque série.</small>
         </div>
       </header>
+      {window.__looveAdmin && d.found < d.total && (
+        <button type="button" className="btn ghost sm col-admin" data-testid="admin-unlock"
+          onClick={() => api('POST', '/admin/unlock-cards', {}).then(() => load(false)).catch(e => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t: e.message, k: 'bad' } })))}>
+          Admin : débloquer toutes les cartes
+        </button>
+      )}
       <CardActions onChange={() => load(false)} />
       <LimitedBanner data={d} onClaimed={() => load(false)} />
       <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">

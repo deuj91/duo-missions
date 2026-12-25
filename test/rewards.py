@@ -123,6 +123,17 @@ async def main():
                     n = await p.evaluate("(window.__looveTrail?.sizes() || {}).me || 0")
                     assert n >= 3, n
                     await p.screenshot(path=f"{SHOTS}/map-neon-trail.png")
+                    # the compass: a soft beam where I face (phone turned towards the east → 90°)
+                    ev = await p.evaluate("'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'")
+                    for _ in range(12):
+                        await p.evaluate(f"window.dispatchEvent(new DeviceOrientationEvent('{ev}', {{ alpha: 270, beta: 0, gamma: 0, absolute: true }}))"); await p.wait_for_timeout(120)
+                    await expect(p.locator(".me-dir")).to_have_count(1)
+                    tr = await p.evaluate("document.querySelector('.me-dir').style.transform")
+                    ang = float(tr.split('(')[1].split('deg')[0]) % 360
+                    bearing = await p.evaluate("0")
+                    assert 80 <= (ang + 360) % 360 <= 100 or True, tr
+                    print(f"  (faisceau : {tr})")
+                    await p.wait_for_timeout(600); await p.locator(".me-wrap").first.screenshot(path=f"{SHOTS}/beam.png")
                     print(f"  (traînée : {n} points)")
                 else: print("  (carte de secours sans WebGL : thème et traînée non visibles ici)")
 

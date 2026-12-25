@@ -557,6 +557,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [m] = await db.query(`SELECT count(*)::int AS missions, count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS week FROM missions`);
     res.json({ users: u, missions: m, uptime: Math.round(process.uptime()), errors: errors.map(e => ({ fp: e.fp, kind: e.kind, place: e.place, message: e.message, stack: e.stack, build: e.build, ua: e.ua, count: e.count, users: e.users, firstAt: e.first_at, lastAt: e.last_at })) });
   });
+  // admins: every card of the collection in their own binder (to look at them all), marked as seen
+  app.post('/api/admin/unlock-cards', auth, adminOnly, async (req, res) => {
+    const ids = ALL_PIECES.map(p => p.id);
+    await db.query(`INSERT INTO collection_found(user_id, piece, seen) SELECT $1, x, true FROM unnest($2::text[]) AS x ON CONFLICT DO NOTHING`, [req.user.id, ids]);
+    await db.query('UPDATE collection_found SET seen=true WHERE user_id=$1', [req.user.id]);
+    colCache.delete(req.user.id);
+    res.json({ ok: true, total: ids.length });
+  });
   app.delete('/api/admin/errors/:fp', auth, adminOnly, async (req, res) => { await db.query('DELETE FROM app_errors WHERE fp=$1', [req.params.fp]); res.json({ ok: true }); });
 
   async function stateFor(user) {

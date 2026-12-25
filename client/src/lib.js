@@ -428,10 +428,11 @@ export function recapLine(a, b, score) {
 }
 
 /** My position on the map: my photo (or initial) in my colour; a small arrow turns around it when I move. */
-export function meMarkerHtml({ photo, name, color, heading }) {
+export function meMarkerHtml({ photo, name, color, heading, turn = false }) {
   const e = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const face = photo ? `<img src="${e(photo)}" alt="">` : `<b>${e(initial(name || '?'))}</b>`;
-  const dir = heading == null ? '' : `<div class="me-dir" style="transform:rotate(${Math.round(heading)}deg)"><svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><path d="M27 1 34 11H20z" fill="${e(color)}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div>`;
+  // the way I'm facing: a soft beam of light, like in Plans (turned by the map, see MapView)
+  const dir = heading == null ? '' : `<div class="me-dir"${turn ? ` style="transform:rotate(${Math.round(heading)}deg)"` : ''}><svg width="120" height="120" viewBox="-60 -60 120 120" aria-hidden="true"><defs><radialGradient id="me-beam" cx="0" cy="0" r="56" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="${e(color)}" stop-opacity=".55"/><stop offset="1" stop-color="${e(color)}" stop-opacity="0"/></radialGradient></defs><path d="M0 0L-28 -48A56 56 0 0 1 28 -48Z" fill="url(#me-beam)"/></svg></div>`;
   return `<div class="me-av" style="--c:${e(color)}">${dir}<div class="me-face">${face}</div></div>`;
 }
 

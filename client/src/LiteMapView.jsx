@@ -254,7 +254,7 @@ export default function MapView({
     g.clearLayers();
     if (!myPos) return;
     if (accuracy && accuracy < 2000) L.circle([myPos.lat, myPos.lng], { radius: accuracy, color: '#4fb3ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(g);
-    const html = meMarkerHtml({ photo: myPhoto, name: meUser?.name, color: COLORS[meUser?.slot] || '#2f8bff', heading });
+    const html = meMarkerHtml({ photo: myPhoto, name: meUser?.name, color: COLORS[meUser?.slot] || '#2f8bff', heading, turn: true });
     L.marker([myPos.lat, myPos.lng], {
       icon: L.divIcon({ className: 'me-wrap', html, iconSize: [54, 54], iconAnchor: [27, 27] }), interactive: false, keyboard: false, zIndexOffset: 500,
     }).addTo(g);

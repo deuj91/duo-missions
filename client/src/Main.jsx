@@ -33,6 +33,7 @@ import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
 const CreateMission = later(() => import('./CreateMission.jsx'));
 import DuoView from './DuoView.jsx';
+import { useCompass, askCompass } from './compass.js';
 import { MapThemesSheet } from './Rewards.jsx';
 const Shop = later(() => import('./Shop.jsx'));
 import BriefView from './BriefView.jsx';
@@ -231,6 +232,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const partnerPhoto = useAvatar(partner.avatarId);
   const myPhoto = useAvatar(me.avatarId);
   const geo = useGeo();
+  const compass = useCompass(); // where I face (the phone's compass); else the direction I'm moving in
 
   useEffect(() => { store.set('dm_tab', tab); }, [tab]);
   // phone's time zone, so the Sunday-evening recap arrives at the right local time
@@ -627,12 +629,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
       <SosBars state={state} reload={reload} toast={toast} />
       <TripBar state={state} reload={reload} toast={toast} />
       <main className="views" ref={viewsRef}>
-        <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'}>
+        <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'} onPointerUp={askCompass}>
           <MapBoundary key={engine} onError={mapFailed}>
           <Suspense fallback={<div className="map" aria-label="Chargement de la carte" />}>
           <Engine
             tiles={{ provider: 'osm' }} onFail={mapFailed}
-            missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
+            missions={visible} slotOf={slotOf} myPos={geo.pos} heading={compass ?? geo.heading}
             partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={engine === 'gl' && themeOn ? mapTheme : mapStyle}
             follow={(follow && !sel && !picking) || (!!navTo && follow)} navRoute={navTo ? navRoute : null}
             picking={picking || svPick || !!pointPick || notePick || wishPick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : place?.story ? { lat: place.lat, lng: place.lng } : null}
