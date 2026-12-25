@@ -564,6 +564,12 @@ CREATE TABLE IF NOT EXISTS loot_claims (user_id TEXT NOT NULL, gid TEXT NOT NULL
 CREATE INDEX IF NOT EXISTS loot_claims_user ON loot_claims(user_id, at);
 -- V55: the painted illustration of each card (made by an image AI on the server, kept forever)
 CREATE TABLE IF NOT EXISTS card_art (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, prompt TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now());
+-- V56: 48-hour events (cards that can never be found again afterwards), and the 3 cards of one's showcase
+CREATE TABLE IF NOT EXISTS event_cards (user_id TEXT NOT NULL, piece TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, piece));
+CREATE TABLE IF NOT EXISTS event_packs (user_id TEXT NOT NULL, event TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (user_id, event, day));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS showcase TEXT;
+-- the small copy of each painting (binder pages), made once
+ALTER TABLE card_art ADD COLUMN IF NOT EXISTS small BYTEA;
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

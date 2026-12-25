@@ -18,6 +18,7 @@ import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } 
 import { profilePage, profileMissing } from './pages/profile.js';
 import { cardPage } from './pages/card.js';
 import { sagaCard } from '../shared/sagas.js';
+import { EVENTS, EVENT_PACK_PRICE, EVENT_ODDS, liveEvent, nextEvent, eventCard } from '../shared/cardEvents.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack } from '../shared/cards.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
@@ -581,7 +582,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error(`type ${mime}`);
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 8000 || buf.length > 3_000_000) throw new Error(`taille ${buf.length}`);
-    await db.query('INSERT INTO card_art(id, mime, data, prompt) VALUES($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, at=now()', [id, mime, buf, ap.prompt]);
+    const small = mime === 'image/jpeg' ? thumbOf(buf) : null;
+    await db.query('INSERT INTO card_art(id, mime, data, prompt, small) VALUES($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, small=EXCLUDED.small, at=now()', [id, mime, buf, ap.prompt, small]);
+    artMem.delete(id);
     (await artIds()).add(id); art.ver.set(id, Math.floor(Date.now() / 1000).toString(36));
     logger.log?.(`illustration peinte : ${id} (${Math.round(buf.length / 1024)} Ko)`);
     if (process.env.ART_DUMP === '1') dumpArt(id, buf);
@@ -589,8 +592,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   }
   // to look at the paintings from the team's tools: the image written in the logs, in pieces (only when ART_DUMP=1)
   // a small copy of a painting (half size, lighter jpeg) for the binder pages and the logs
-  const thumbs = new Map();
-  function thumbOf(buf, f = 2, q = 72) {
+  function thumbOf(buf, f = 2, q = 68) {
     try {
       const im = jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 64 });
       const w = Math.floor(im.width / f), h = Math.floor(im.height / f), out = Buffer.alloc(w * h * 4), n = f * f;
@@ -664,17 +666,33 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
   if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? expandIds(process.env.ART_ONLY) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
   app.get('/api/card-art', async (req, res) => { res.set('cache-control', 'public, max-age=300'); const ids = [...(await artIds())]; res.json({ ids, v: Object.fromEntries(ids.map(id => [id, art.ver.get(id) || '0'])) }); });
+  // the paintings are served from memory once read (the binder asks for many at once), the small copy for the little cards
+  const artMem = new Map(); let artMemSize = 0;
+  const memGet = async (id, small) => {
+    const k = `${id}${small ? '@s' : ''}`;
+    if (artMem.has(k)) { const v = artMem.get(k); artMem.delete(k); artMem.set(k, v); return v; }
+    const [r] = await db.query(`SELECT mime, ${small ? 'COALESCE(small, data) AS data, small IS NOT NULL AS sm' : 'data'} FROM card_art WHERE id=$1`, [id]);
+    if (!r) return null;
+    let data = r.data, mime = r.mime;
+    if (small && !r.sm && mime === 'image/jpeg') { const t = thumbOf(r.data); if (t) { data = t; db.query('UPDATE card_art SET small=$2 WHERE id=$1', [id, t]).catch(() => {}); } }
+    const v = { mime, data: Buffer.from(data) };
+    artMem.set(k, v); artMemSize += v.data.length;
+    for (const key of artMem.keys()) { if (artMemSize < 60e6) break; artMemSize -= artMem.get(key).data.length; artMem.delete(key); }
+    return v;
+  };
   app.get('/api/card-art/:id', async (req, res) => {
-    const [r] = await db.query('SELECT mime, data, at FROM card_art WHERE id=$1', [String(req.params.id)]);
-    if (!r) return res.status(404).json({ error: 'Pas encore peinte' });
-    let out = r.data, mime = r.mime;
-    if (req.query.s === '1' && mime === 'image/jpeg') {
-      const k = `${req.params.id}@${+new Date(r.at)}`;
-      if (!thumbs.has(k)) { if (thumbs.size > 600) thumbs.clear(); thumbs.set(k, thumbOf(r.data)); }
-      if (thumbs.get(k)) out = thumbs.get(k);
-    }
-    res.set('cache-control', 'public, max-age=31536000, immutable').type(mime).send(out);
+    const v = await memGet(String(req.params.id), req.query.s === '1');
+    if (!v) return res.status(404).json({ error: 'Pas encore peinte' });
+    res.set('cache-control', 'public, max-age=31536000, immutable').type(v.mime).send(v.data);
   });
+  // the small copies made once for the paintings made before them (in the background, gently)
+  setTimeout(async () => {
+    try {
+      const rows = await db.query("SELECT id FROM card_art WHERE small IS NULL AND mime='image/jpeg'");
+      for (const { id } of rows) { await memGet(id, true); artMem.delete(`${id}@s`); await new Promise(w => setTimeout(w, 50)); }
+      if (rows.length) logger.log?.(`illustrations : ${rows.length} petites copies faites`);
+    } catch (e) { logger.warn?.(`petites copies : ${e.message}`); }
+  }, 20_000).unref?.();
   app.get('/api/admin/art', auth, adminOnly, async (req, res) => res.json({ have: (await artIds()).size, total: ALL_PIECES.length, running: art.running, paused: art.paused || null, done: art.done, failed: art.failed, last: art.last, error: art.error }));
   app.post('/api/admin/art/start', auth, adminOnly, async (req, res) => {
     const only = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(id => artPrompt(id)).slice(0, 600) : null;
@@ -3348,10 +3366,19 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const themes = UNLOCKS.filter(u => owned.has(u.id)).length;
     return { done, gave, msgs, voices, stories, friends, spins, pins, quests, notes, cats, trips, circles, dates, thinks, moments, rarewin, public: pub, streak, together, since: c?.s ? 1 : 0, visits, themes, marks };
   }
-  const colCache = new Map();
+  // the binder of each person, kept a minute; a change made while it was being computed must not be covered by an old copy
+  const colStore = new Map(), colVer = new Map();
+  const colCache = {
+    get: id => colStore.get(id),
+    set: (id, v) => { if ((colVer.get(id) || 0) === v.ver) colStore.set(id, v); },
+    delete: id => { colVer.set(id, (colVer.get(id) || 0) + 1); colStore.delete(id); },
+    clear: () => colStore.clear(),
+    get size() { return colStore.size; },
+  };
   async function collectionOf(user, fresh = false) {
     const hit = colCache.get(user.id);
     if (!fresh && hit && Date.now() - hit.at < 60_000) return hit.data;
+    const ver0 = colVer.get(user.id) || 0;
     const st = await collectionStats(user);
     const have = new Map((await db.query('SELECT piece, at, seen FROM collection_found WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
     const fresh2 = [];
@@ -3393,7 +3420,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies, ...(h || k.startsWith('mark:') || k === 'since' ? {} : { progress: { cur, goal: n } }) };
     }) }));
     const data = { series, found: have.size, total, fresh: fresh2 };
-    colCache.set(user.id, { at: Date.now(), data });
+    colCache.set(user.id, { at: Date.now(), data, ver: ver0 });
     if (colCache.size > 3000) colCache.clear();
     return data;
   }
@@ -3473,6 +3500,55 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     });
     const cards = await openPack(req.user, key, pk.n, pk.min, pk.pool, pk.shiny || 1);
     res.json({ cards, coins: left, pack: pk.id });
+  });
+  /* ---------- 48-hour events: 8 cards that can only be found while the event lasts (never again afterwards) ---------- */
+  const evNow = () => Number(process.env.EVENT_NOW_OFFSET_MS || 0) + Date.now();
+  async function eventView(user, ev) {
+    const mine = new Set((await db.query('SELECT piece FROM event_cards WHERE user_id=$1 AND piece LIKE $2', [user.id, `e-${ev.id}-%`])).map(r => r.piece));
+    const nos = new Map((await db.query(`SELECT piece, no, owners FROM (SELECT piece, user_id, ROW_NUMBER() OVER (PARTITION BY piece ORDER BY at, user_id)::int AS no, COUNT(*) OVER (PARTITION BY piece)::int AS owners
+      FROM event_cards WHERE piece LIKE $2) x WHERE user_id=$1`, [user.id, `e-${ev.id}-%`])).map(r => [r.piece, r]));
+    return { id: ev.id, name: ev.name, icon: ev.icon, color: ev.color, synopsis: ev.synopsis, start: ev.start, end: ev.end,
+      cards: ev.cards.map(c => ({ id: c.id, n: c.n, name: c.name, r: c.r, text: c.text, have: mine.has(c.id), ...(nos.get(c.id) ? { no: nos.get(c.id).no, owners: nos.get(c.id).owners } : {}) })), found: mine.size };
+  }
+  app.get('/api/event', auth, async (req, res) => {
+    const now = evNow(), live = liveEvent(now), next = nextEvent(now);
+    const day = dayOfTz(req.user.tz);
+    const free = live ? !(await db.query('SELECT 1 FROM event_packs WHERE user_id=$1 AND event=$2 AND day=$3', [req.user.id, live.id, day])).length : false;
+    // the events gone by: only what was found (the rest can never be found again)
+    const past = [];
+    for (const ev of EVENTS.filter(e => Date.parse(e.end) <= now)) { const v = await eventView(req.user, ev); if (v.found) past.push({ ...v, cards: v.cards.filter(c => c.have) }); }
+    res.json({ live: live ? { ...(await eventView(req.user, live)), free, price: EVENT_PACK_PRICE } : null, next: next ? { id: next.id, name: next.name, icon: next.icon, start: next.start } : null, past, now: new Date(now).toISOString() });
+  });
+  app.post('/api/event/open', auth, async (req, res) => {
+    const live = liveEvent(evNow());
+    if (!live) fail(409, 'Aucun événement en cours : reviens au prochain !');
+    const day = dayOfTz(req.user.tz);
+    const [freeOk] = await db.query('INSERT INTO event_packs(user_id, event, day) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1', [req.user.id, live.id, day]);
+    let coins = null;
+    if (!freeOk) {
+      if (!req.body?.pay) fail(409, 'Booster gratuit déjà ouvert aujourd\'hui : un autre coûte des pièces');
+      await coinsOf(req.user);
+      coins = await db.tx(async q => {
+        await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+        const [s2] = await q('SELECT COALESCE(SUM(amount),0) AS n FROM coin_log WHERE user_id=$1', [req.user.id]);
+        if (Number(s2.n) < EVENT_PACK_PRICE) fail(402, `Il te manque ${EVENT_PACK_PRICE - Number(s2.n)} pièces`);
+        await q('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3)', [req.user.id, `buy:event:${live.id}:${crypto.randomUUID()}`, -EVENT_PACK_PRICE]);
+        return Number(s2.n) - EVENT_PACK_PRICE;
+      });
+    }
+    const roll = () => { let x = crypto.randomInt(100); for (const [r, w] of EVENT_ODDS) { if (x < w) return r; x -= w; } return 'rare'; };
+    const cards = [];
+    let back = 0;
+    for (let i = 0; i < 3; i++) {
+      const r = roll(), pool = live.cards.filter(c => c.r === r);
+      const c = pool[crypto.randomInt(pool.length)];
+      const [n] = await db.query('INSERT INTO event_cards(user_id, piece) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [req.user.id, c.id]);
+      if (!n) back += 10;
+      cards.push({ id: c.id, name: c.name, r: c.r, e: live.icon, series: 'event', event: live.id, isNew: !!n });
+    }
+    // a double turns into coins: nothing is lost
+    if (back) { await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3)', [req.user.id, `event-double:${crypto.randomUUID()}`, back]); }
+    res.json({ cards, back, ...(coins != null ? { coins: coins + back } : {}), event: live.id });
   });
   app.post('/api/booster/open', auth, async (req, res) => {
     const day = dayOfTz(req.user.tz);

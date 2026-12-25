@@ -3024,3 +3024,38 @@ test('parrainage : un booster pour le nouveau et pour le parrain, une légendair
   assert.ok(board.list.slice(1).every(x => !x.me && x.found === 0));
   } finally { srv2.close(); }
 });
+
+test('événements de 48 h : 8 cartes, un booster gratuit par jour, puis plus jamais', async () => {
+  const { EVENTS } = await import('../shared/cardEvents.js');
+  const ev = EVENTS[0];
+  assert.equal(ev.cards.length, 8); assert.equal(Date.parse(ev.end) - Date.parse(ev.start), 48 * 3600e3);
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const call = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const t = (await call('POST', '/api/auth/register', { email: 'ev@ev.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1995 })).body.token;
+    // during the event
+    process.env.EVENT_NOW_OFFSET_MS = String(Date.parse(ev.start) + 3600e3 - Date.now());
+    let g = (await call('GET', '/api/event', null, t)).body;
+    assert.equal(g.live.id, ev.id); assert.equal(g.live.free, true); assert.equal(g.live.cards.length, 8); assert.equal(g.live.found, 0);
+    const o = (await call('POST', '/api/event/open', {}, t)).body;
+    assert.equal(o.cards.length, 3); assert.ok(o.cards.every(c => c.id.startsWith(`e-${ev.id}-`) && c.r !== 'commune'));
+    g = (await call('GET', '/api/event', null, t)).body;
+    assert.equal(g.live.free, false); assert.ok(g.live.found >= 1);
+    assert.ok(g.live.cards.filter(c => c.have).every(c => c.no === 1 && c.owners === 1));
+    // a second pack today costs coins (and says so if not asked to pay)
+    assert.equal((await call('POST', '/api/event/open', {}, t)).status, 409);
+    const paid = await call('POST', '/api/event/open', { pay: true }, t);
+    assert.ok(paid.status === 200 || paid.status === 402);
+    // after the event: nothing to open, only what was found stays
+    process.env.EVENT_NOW_OFFSET_MS = String(Date.parse(ev.end) + 60e3 - Date.now());
+    g = (await call('GET', '/api/event', null, t)).body;
+    assert.notEqual(g.live?.id, ev.id);
+    const past = g.past.find(p => p.id === ev.id);
+    assert.ok(past && past.cards.length >= 1 && past.cards.every(c => c.have));
+    assert.equal((await call('POST', '/api/event/open', {}, t)).status, g.live ? 200 : 409);
+    // the binder's count is untouched
+    assert.equal((await call('GET', '/api/collection', null, t)).body.total, 494);
+  } finally { delete process.env.EVENT_NOW_OFFSET_MS; srv2.close(); }
+});

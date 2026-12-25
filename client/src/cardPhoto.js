@@ -24,3 +24,19 @@ export function usePhotos() {
   useEffect(() => { const f = () => set(n => n + 1); subs.add(f); refresh(); return () => subs.delete(f); }, []);
   return ids;
 }
+
+// the binder asks for the paintings of the pages around the open one before they are turned: they show at once
+const warm = new Map();
+export function preloadPhotos(list, big = false) {
+  for (const id of list) {
+    if (!ids.has(id)) continue;
+    const src = photoUrl(id, big);
+    if (warm.has(src)) continue;
+    const im = new Image();
+    im.decoding = 'async';
+    im.src = src;
+    im.decode?.().catch(() => {});
+    warm.set(src, im);
+    if (warm.size > 700) warm.delete(warm.keys().next().value);
+  }
+}

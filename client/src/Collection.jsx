@@ -6,6 +6,7 @@ import { CardArt, hasArt, isScene } from './cardArt.jsx';
 import { CardActions, LimitedBanner, LootBanner } from './Cards.jsx';
 import { futurOf } from '../../shared/futur.js';
 import { ShareBtn } from './ShareBtn.jsx';
+import { preloadPhotos, usePhotos } from './cardPhoto.js';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
@@ -218,6 +219,15 @@ export default function Collection() {
   useEffect(() => { onScroll(); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const pages = d ? pagesOf(d) : [];
   const curSeries = pages[page]?.si ?? 0;
+  const photos = usePhotos();
+  // the paintings of the nearby pages first, then the whole open series, then the next one: turning a page shows them at once
+  useEffect(() => {
+    if (!pages.length || !photos.size) return undefined;
+    const idsOf = list => list.flatMap(pg => pg.slots.filter(x => !x.cover && !x.secret).map(x => x.id));
+    preloadPhotos(idsOf(pages.slice(Math.max(0, page - 2), page + 3)));
+    const t = setTimeout(() => preloadPhotos(idsOf(pages.filter(pg => pg.si === curSeries || pg.si === curSeries + 1))), 400);
+    return () => clearTimeout(t);
+  }, [page, curSeries, photos.size, d]); // eslint-disable-line react-hooks/exhaustive-deps
   // the chip of the open series stays in view
   useEffect(() => {
     const c = chips.current?.querySelector('[aria-current="true"]');
@@ -265,7 +275,7 @@ export default function Collection() {
         <span className="bd-rings" aria-hidden="true"><i /><i /><i /></span>
         <div className="bd-book" ref={book} onScroll={onScroll} data-noswipe role="region" aria-roledescription="classeur" aria-label="Classeur, glisse pour tourner les pages" data-testid="binder">
           {pages.map((pg, i) => {
-            const { s } = pg, got = s.items.filter(p => p.have).length, full = got === s.items.length, live = Math.abs(i - page) <= 1;
+            const { s } = pg, got = s.items.filter(p => p.have).length, full = got === s.items.length, live = Math.abs(i - page) <= 2;
             return (
               <section key={`${s.id}-${pg.part}`} className={`bd-page col-sec s-${s.id}${full ? ' full' : ''}${i === page ? ' cur' : ''}${s.futur ? ' fx' : ''}`} aria-label={`${s.name}, page ${pg.part + 1} sur ${pg.parts}`} aria-hidden={i === page ? undefined : 'true'} data-testid="binder-page">
                 <div className="bd-grid">

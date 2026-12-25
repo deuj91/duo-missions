@@ -1,6 +1,9 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v16.0.0';
+const CACHE = 'duo-missions-v17.0.0';
+// the card paintings: their address changes when a card is painted again, so a copy on the phone is always right
+const ART_CACHE = 'loove-art-1';
+const ART_MAX = 1500;
 // the map, kept on the phone so it still shows without internet (kept across app updates, trimmed when it grows)
 const MAP_CACHE = 'loove-map-1';
 const MAP_MAX = 6000;
@@ -14,7 +17,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== MAP_CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== MAP_CACHE && k !== ART_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -59,10 +62,28 @@ function mapFetch(e, url) {
     .catch(() => caches.match(req, { cacheName: MAP_CACHE }).then(hit => hit || net));
 }
 
+// a painting: from the phone at once when it is there, else from the server (then kept)
+let artCount = 0;
+async function artFetch(e, req) {
+  const c = await caches.open(ART_CACHE);
+  const hit = await c.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) {
+    e.waitUntil(c.put(req, res.clone()).then(async () => {
+      if (++artCount % 100) return;
+      const keys = await c.keys();
+      for (const k of keys.slice(0, Math.max(0, keys.length - ART_MAX))) await c.delete(k);
+    }).catch(() => {}));
+  }
+  return res;
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method === 'GET' && MAP_HOSTS.has(url.hostname)) { e.respondWith(mapFetch(e, url)); return; }
+  if (req.method === 'GET' && url.origin === self.location.origin && url.pathname.startsWith('/api/card-art/') && url.searchParams.has('v')) { e.respondWith(artFetch(e, req)); return; }
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (req.mode === 'navigate') {
