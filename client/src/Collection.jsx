@@ -42,7 +42,7 @@ function Card({ p, n, total, series, big = false, onOpen }) {
         <span className="tc-face" aria-hidden="true">
           {p.futur && <span className="tc-ch">{`Chapitre ${futurOf(p.id)?.chapter || ''}`}</span>}
           <span className="tc-top"><b>{p.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[p.r])}</i></span>
-          <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className={`tc-ill${isScene(p.id) ? ' scene' : ''}`}><CardArt id={p.id} /></span> : <span className="tc-e">{p.e}</span>}</span>
+          <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className={`tc-ill${isScene(p.id) ? ' scene' : ''}`}><CardArt id={p.id} big={!!big} /></span> : <span className="tc-e">{p.e}</span>}</span>
           {big && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.futur ? futurOf(p.id)?.text : p.how}</span>}
           <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'LOOVE'}</span></span>
           {p.r !== 'commune' && <span className="tc-holo" />}

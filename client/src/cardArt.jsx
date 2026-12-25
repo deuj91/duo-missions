@@ -217,11 +217,11 @@ export const hasArt = id => !!ART[id] || (isFutur(id) && !!sagaArt(id));
 export const isScene = id => SCENES.has(id) || isFutur(id);
 
 /** The illustration of a card (or null when it has none yet: the card then shows its emoji). */
-export function CardArt({ id, still = false, sil = false }) {
+export function CardArt({ id, still = false, sil = false, big = false }) {
   const raw = useId().replace(/:/g, '');
   const photos = usePhotos();
   // the painted illustration, when the server has it: it lives (slow camera, light) and stays veiled until found
-  if (photos.has(id)) return <span className={`card-photo${sil ? ' sil' : ''}${still ? ' still' : ''}`} aria-hidden="true"><img src={photoUrl(id)} alt="" loading="lazy" decoding="async" draggable="false" /><i className="cp-light" /></span>;
+  if (photos.has(id)) return <span className={`card-photo${sil ? ' sil' : ''}${still ? ' still' : ''}`} aria-hidden="true"><img src={photoUrl(id, big)} alt="" loading="lazy" decoding="async" draggable="false" /><i className="cp-light" /></span>;
   const fx = isFutur(id);
   const draw = fx ? sagaArt(id) : ART[id];
   if (!draw) return null;

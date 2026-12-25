@@ -19,7 +19,7 @@ export function MiniCard({ c, flip = false, small = false }) {
       <span className="tc-face" aria-hidden="true">
         {fx && <span className="tc-ch">{`Chapitre ${futurOf(c.id)?.chapter || ''}`}</span>}
         <span className="tc-top"><b>{c.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[c.r])}</i></span>
-        <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} /></span> : <span className="tc-e">{c.e}</span>}</span>
+        <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} big={!small} /></span> : <span className="tc-e">{c.e}</span>}</span>
         {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.shiny ? ' · brillante' : ''}</small>{fx ? futurOf(c.id)?.text : c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
         <span className="tc-foot"><span>{c.shiny ? '✦ SHINY' : ''}</span><span>{c.isNew ? 'NOUVELLE' : 'LOOVE'}</span></span>
         {c.r !== 'commune' && <span className="tc-holo" />}<span className="tc-glare" />

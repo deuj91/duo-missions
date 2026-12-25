@@ -21,6 +21,7 @@ import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_O
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
 import { artPrompt } from '../shared/artPrompts.js';
+import jpeg from 'jpeg-js';
 import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf, COIN_PACKS, coinPack, euros } from '../shared/extras.js';
 import { HELP, findHelp } from '../shared/help.js';
 import { joinPage, joinScript } from './pages/join.js';
@@ -561,7 +562,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* ---------- painted card illustrations: an image AI (Pollinations, free, no key) paints each card once, on the server ---------- */
   const ART_URL = process.env.ART_URL || 'https://image.pollinations.ai/prompt/';
   const art = { ids: null, running: false, done: 0, failed: 0, last: null, error: null };
-  const artIds = async () => { if (!art.ids) art.ids = new Set((await db.query('SELECT id FROM card_art')).map(r => r.id)); return art.ids; };
+  const artIds = async () => {
+    if (!art.ids) { const rows = await db.query('SELECT id, at FROM card_art'); art.ids = new Set(rows.map(r => r.id)); art.ver = new Map(rows.map(r => [r.id, Math.floor(+new Date(r.at) / 1000).toString(36)])); }
+    return art.ids;
+  };
   async function paintOne(id) {
     const ap = artPrompt(id);
     if (!ap) return false;
@@ -576,13 +580,27 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 8000 || buf.length > 3_000_000) throw new Error(`taille ${buf.length}`);
     await db.query('INSERT INTO card_art(id, mime, data, prompt) VALUES($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, at=now()', [id, mime, buf, ap.prompt]);
-    (await artIds()).add(id);
+    (await artIds()).add(id); art.ver.set(id, Math.floor(Date.now() / 1000).toString(36));
     logger.log?.(`illustration peinte : ${id} (${Math.round(buf.length / 1024)} Ko)`);
     if (process.env.ART_DUMP === '1') dumpArt(id, buf);
     return true;
   }
   // to look at the paintings from the team's tools: the image written in the logs, in pieces (only when ART_DUMP=1)
-  function dumpArt(id, buf) {
+  // a small copy of a painting (half size, lighter jpeg) for the binder pages and the logs
+  const thumbs = new Map();
+  function thumbOf(buf, f = 2, q = 72) {
+    try {
+      const im = jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 64 });
+      const w = Math.floor(im.width / f), h = Math.floor(im.height / f), out = Buffer.alloc(w * h * 4), n = f * f;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) {
+        let t = 0; for (let j = 0; j < f; j++) for (let i = 0; i < f; i++) t += im.data[((y * f + j) * im.width + x * f + i) * 4 + c];
+        out[(y * w + x) * 4 + c] = t / n;
+      }
+      return jpeg.encode({ data: out, width: w, height: h }, q).data;
+    } catch { return null; }
+  }
+  function dumpArt(id, full) {
+    const buf = process.env.ART_DUMP_SMALL === '1' ? (thumbOf(full) || full) : full;
     const b = buf.toString('base64'), n = Math.ceil(b.length / 3500);
     for (let i = 0; i < n; i++) logger.log?.(`ARTDUMP ${id} ${i + 1}/${n} ${b.slice(i * 3500, (i + 1) * 3500)}`);
   }
@@ -610,11 +628,17 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     } finally { art.running = false; logger.log?.(`illustrations : ${art.done} peintes, ${art.failed} ratées`); }
   }
   if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? process.env.ART_ONLY.split(',').map(x => x.trim()).filter(Boolean) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
-  app.get('/api/card-art', async (req, res) => { res.set('cache-control', 'public, max-age=300'); res.json({ ids: [...(await artIds())] }); });
+  app.get('/api/card-art', async (req, res) => { res.set('cache-control', 'public, max-age=300'); const ids = [...(await artIds())]; res.json({ ids, v: Object.fromEntries(ids.map(id => [id, art.ver.get(id) || '0'])) }); });
   app.get('/api/card-art/:id', async (req, res) => {
     const [r] = await db.query('SELECT mime, data, at FROM card_art WHERE id=$1', [String(req.params.id)]);
     if (!r) return res.status(404).json({ error: 'Pas encore peinte' });
-    res.set('cache-control', 'public, max-age=31536000, immutable').type(r.mime).send(r.data);
+    let out = r.data, mime = r.mime;
+    if (req.query.s === '1' && mime === 'image/jpeg') {
+      const k = `${req.params.id}@${+new Date(r.at)}`;
+      if (!thumbs.has(k)) { if (thumbs.size > 600) thumbs.clear(); thumbs.set(k, thumbOf(r.data)); }
+      if (thumbs.get(k)) out = thumbs.get(k);
+    }
+    res.set('cache-control', 'public, max-age=31536000, immutable').type(mime).send(out);
   });
   app.get('/api/admin/art', auth, adminOnly, async (req, res) => res.json({ have: (await artIds()).size, total: ALL_PIECES.length, running: art.running, done: art.done, failed: art.failed, last: art.last, error: art.error }));
   app.post('/api/admin/art/start', auth, adminOnly, async (req, res) => {

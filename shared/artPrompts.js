@@ -42,6 +42,9 @@ const subjectOf = (fam, v) => {
   if (!s) return `a ${fam}`;
   return typeof s === 'string' ? s : s[v] || Object.values(s)[0];
 };
+// more imagination: each card also gets its own camera and one wondrous detail (picked from the card's id, so it never changes)
+const CAMERA = ['dramatic low angle hero shot', 'sweeping wide cinematic panorama', 'intimate close-up with shallow depth of field', 'seen from above, bird eye view', 'silhouette against a huge glowing light', 'framed by foreground leaves and glowing particles', 'dynamic diagonal composition full of motion', 'symmetrical, iconic and majestic composition', 'reflection in still water below', 'tilt-shift miniature world feeling'];
+const WONDER = ['floating islands drifting in the background', 'giant glowing moons in the sky', 'ribbons of magical light swirling around', 'tiny luminous creatures watching from afar', 'ancient glowing runes hovering in the air', 'a waterfall falling upward into the sky', 'petals turning into butterflies', 'stars reflected like jewels on every surface', 'a rainbow of liquid light', 'crystal shards orbiting slowly', 'lanterns rising into the night', 'a hidden smaller creature peeking playfully', 'clouds shaped like spirals of gold', 'glowing footprints on the ground'];
 const hash = s => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 
 /** The prompt and seed of a card's illustration (null if the card isn't known). */
@@ -52,6 +55,7 @@ export function artPrompt(id) {
     const [time, land, part] = c.scene.split(' ');
     const rare = c.r === 'legendaire' ? ', legendary golden glow, masterpiece' : c.r === 'epique' ? ', epic glow' : '';
     const prompt = [subjectOf(fam, v), LAND[land] && land !== 'espace' ? `in ${LAND[land]}` : '', TIME[time] || '', PART[part] ? `with ${PART[part]}` : '',
+      c.saga.id === 'vaisseaux' ? '' : `${CAMERA[hash(id + 'c') % CAMERA.length]}, ${WONDER[hash(id + 'w') % WONDER.length]}`,
       `color palette of ${TINT[c.saga.id]}`, STYLE[c.saga.id] + rare, NO].filter(Boolean).join(', ');
     return { prompt, seed: hash(id) % 1000000 };
   }
