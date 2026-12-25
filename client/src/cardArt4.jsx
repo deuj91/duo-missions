@@ -310,4 +310,133 @@ export const ART4 = {
     </g>
     <Spark pts={[[20, 20, 2.6], [82, 22, 2.6]]} />
   </>),
+
+  /* ---------------- Éphémères (limited editions) ---------------- */
+  renne: u => (<>
+    <defs>
+      {lg(u, 'f', [[0, '#d9a070'], [0.6, '#a0602a'], [1, '#5a3010']], [0, 0, 1, 1])}
+      {lg(u, 'ant', [[0, '#fff3c0'], [1, '#c48a1a']])}
+      {rg(u, 'nose', [[0, '#ffd0d0'], [0.4, '#ff2a3a'], [1, '#a0001a']])}
+    </defs>
+    <g className="art-bg">{BG.saisons(u)}<path d="M-5 84q30-8 55-3t55 0v30H-5z" fill="#eaf2ff" /></g>
+    {Array.from({ length: 12 }, (_, i) => <circle key={i} className="art-snow" style={{ animationDelay: `${(i * 0.41) % 4}s`, ['--x']: `${(i * 3) % 5 - 2}px` }} cx={(i * 17 + 5) % 100} cy={(i * 11) % 40} r={i % 3 ? 0.8 : 1.2} fill="#fff" />)}
+    <Shadow y={86} rx={20} />
+    <g className="art-float">
+      <path d="M38 30c-6-6-8-14-4-20M38 22c-6-2-10 0-12 4M62 30c6-6 8-14 4-20M62 22c6-2 10 0 12 4" stroke={F(u, 'ant')} strokeWidth="2.6" strokeLinecap="round" fill="none" />
+      <path d="M50 30c-12 0-16 10-14 20 2 12 8 20 14 20s12-8 14-20c2-10-2-20-14-20z" fill={F(u, 'f')} />
+      <path d="M36 38c-6-2-10 2-8 6 4 0 6-2 8-6zM64 38c6-2 10 2 8 6-4 0-6-2-8-6z" fill="#a0602a" />
+      <ellipse cx="50" cy="62" rx="9" ry="7" fill="#e8c0a0" />
+      <circle cx="44" cy="46" r="2.6" fill="#1a0a00" /><circle cx="56" cy="46" r="2.6" fill="#1a0a00" /><circle cx="45" cy="45" r=".9" fill="#fff" /><circle cx="57" cy="45" r=".9" fill="#fff" />
+      <circle className="art-core" cx="50" cy="60" r="4.5" fill={F(u, 'nose')} />
+      <circle cx="48.6" cy="58.6" r="1.2" fill="#fff" opacity=".8" />
+      <path d="M38 72q12 6 24 0" stroke="#e0183a" strokeWidth="3" fill="none" /><circle cx="50" cy="75" r="2.6" fill="#ffd84a" className="art-gem" />
+    </g>
+    <Spark pts={[[20, 22, 2.6], [82, 26, 2.4], [80, 70, 1.8]]} />
+  </>),
+
+  fusee: u => (<>
+    <defs>
+      {lg(u, 'b', [[0, '#ffffff'], [0.5, '#dfe4f4'], [1, '#9aa4c8']], [0, 0, 1, 0])}
+      {lg(u, 'fl', [[0, '#fff6b0'], [0.5, '#ffb02e'], [1, '#ff3d2e', 0]])}
+      {lg(u, 'r', [[0, '#ff6a8a'], [1, '#b0103a']])}
+    </defs>
+    <g className="art-bg">{BG.secrets(u)}</g>
+    {Array.from({ length: 4 }, (_, i) => <g key={i} transform={`translate(${[18, 82, 26, 76][i]} ${[24, 20, 56, 52][i]})`}><g className="art-firework" style={{ animationDelay: `${i * 0.8}s` }}>
+      {Array.from({ length: 10 }, (_, k) => <path key={k} d={`M0 0L${Math.cos(k * Math.PI / 5) * 8} ${Math.sin(k * Math.PI / 5) * 8}`} stroke={['#ffd84a', '#ff5f98', '#3ee6ff', '#3ee08f'][i]} strokeWidth="1.2" strokeLinecap="round" />)}
+    </g></g>)}
+    <g className="art-float">
+      <g className="art-shoot">
+        <path className="art-flame" d="M44 70c0 10 6 20 6 20s6-10 6-20z" fill={F(u, 'fl')} />
+        <path d="M50 12c-8 8-10 22-10 34v24h20V46c0-12-2-26-10-34z" fill={F(u, 'b')} />
+        <path d="M50 12c-4 4-7 10-8 16h16c-1-6-4-12-8-16z" fill={F(u, 'r')} />
+        <circle cx="50" cy="40" r="5.4" fill="#2a5ac0" stroke="#9aa4c8" strokeWidth="1.6" /><circle cx="48.4" cy="38.4" r="1.6" fill="#fff" opacity=".8" />
+        <path d="M40 56l-8 14h8zM60 56l8 14h-8z" fill={F(u, 'r')} />
+        <path d="M44 22v44" stroke="#fff" strokeOpacity=".6" strokeWidth="1.4" />
+      </g>
+      <text x="50" y="98" textAnchor="middle" fontSize="7" fontWeight="700" fill="#ffd84a" fontFamily="Oswald, sans-serif" letterSpacing="1">BONNE ANNÉE</text>
+    </g>
+    <Spark pts={[[50, 8, 2.6], [88, 70, 2]]} c="#fff6c8" />
+  </>),
+
+  colombes: u => (<>
+    <defs>
+      {lg(u, 'w', [[0, '#ffffff'], [1, '#d8dcf4']], [0, 0, 1, 1])}
+      {rg(u, 'h', [[0, '#ffd0e0', 0.8], [1, '#ff8fae', 0]])}
+    </defs>
+    {bg('coeur', u)}
+    <circle className="art-glow" cx="50" cy="50" r="38" fill={F(u, 'h')} />
+    <g className="art-float">
+      <path className="art-pulse" d="M50 62c-8-12-26-8-22 4 2 8 22 18 22 18s20-10 22-18c4-12-14-16-22-4z" fill="#ff3d6a" opacity=".9" />
+      <g className="art-wing"><path d="M30 44c-10-8-16-20-12-24 8 2 14 10 16 20zM34 42c0-10 4-20 10-22 2 8 0 16-6 22z" fill={F(u, 'w')} /></g>
+      <path d="M24 46c4-6 14-8 22-4 4 2 6 6 4 10-6 2-18 2-26-6z" fill={F(u, 'w')} /><circle cx="44" cy="44" r="1.2" fill="#1a1a3a" /><path d="M48 45l4 1-4 1z" fill="#ffb02e" />
+      <g className="art-wing" style={{ animationDelay: '.3s' }}><path d="M70 44c10-8 16-20 12-24-8 2-14 10-16 20zM66 42c0-10-4-20-10-22-2 8 0 16 6 22z" fill={F(u, 'w')} /></g>
+      <path d="M76 46c-4-6-14-8-22-4-4 2-6 6-4 10 6 2 18 2 26-6z" fill={F(u, 'w')} /><circle cx="56" cy="44" r="1.2" fill="#1a1a3a" /><path d="M52 45l-4 1 4 1z" fill="#ffb02e" />
+      <path d="M46 52c2 4 6 4 8 0" stroke="#3ee08f" strokeWidth="1.6" fill="none" /><circle cx="50" cy="54" r="1.6" fill="#ff3d6a" />
+    </g>
+    <Spark pts={[[20, 20, 2.6], [80, 22, 2.4], [50, 14, 2]]} c="#ffe0ec" />
+  </>),
+
+  vinyle: u => (<>
+    <defs>
+      {rg(u, 'd', [[0, '#3a3a4a'], [0.6, '#16161e'], [1, '#05050a']])}
+      {lg(u, 'gold', [[0, '#fff3c0'], [0.5, '#e5a823'], [1, '#8a5200']], [0, 0, 1, 1])}
+      {lg(u, 'shine', [[0, '#fff', 0], [0.5, '#fff', 0.5], [1, '#fff', 0]], [0, 0, 1, 1])}
+    </defs>
+    {sky(u, ['#1a0a3a', '#5a1a7a', '#c0307a', '#ff8a5a'])}
+    {[[14, 30, '#3ee6ff'], [86, 34, '#ff5f98'], [20, 74, '#ffd84a'], [82, 76, '#3ee08f']].map(([x, y, c], i) => <path key={i} d={`M${x} ${y - 30}L${x - 6} ${y + 30}L${x + 6} ${y + 30}z`} fill={c} opacity=".14" className="art-twinkle" style={{ animationDelay: `${i * 0.5}s` }} />)}
+    <Shadow y={88} rx={26} />
+    <g className="art-float">
+      <g className="art-spin">
+        <circle cx="50" cy="50" r="30" fill={F(u, 'd')} />
+        {[26, 22, 18].map(r => <circle key={r} cx="50" cy="50" r={r} fill="none" stroke="#fff" strokeOpacity=".08" strokeWidth=".6" />)}
+        <circle cx="50" cy="50" r="11" fill={F(u, 'gold')} /><circle cx="50" cy="50" r="2" fill="#16161e" />
+        <path d="M32 30a28 28 0 0 1 18-8" stroke={F(u, 'shine')} strokeWidth="5" fill="none" strokeLinecap="round" />
+        <text x="50" y="48" textAnchor="middle" fontSize="3.6" fontWeight="700" fill="#5a3000" fontFamily="Oswald, sans-serif">LOOVE</text>
+      </g>
+      <path d="M84 14l-4 30-10 10" stroke="#c8ccdc" strokeWidth="2.6" strokeLinecap="round" fill="none" /><circle cx="84" cy="14" r="4" fill="#9aa4c8" /><rect x="66" y="52" width="6" height="4" rx="1" fill="#c8ccdc" transform="rotate(-40 69 54)" />
+      {[[16, 22, 0], [22, 50, 0.9]].map(([x, y, d], i) => <text key={i} className="art-note" style={{ animationDelay: `${d}s` }} x={x} y={y} fontSize="9" fill="#fff6c8">{i ? '♫' : '♪'}</text>)}
+    </g>
+    <Spark pts={[[80, 84, 2.4], [24, 86, 2]]} c="#fff6c8" />
+  </>),
+
+  feuille: u => (<>
+    <defs>
+      {lg(u, 'l', [[0, '#ffd84a'], [0.5, '#ff7a2e'], [1, '#c0281a']], [0, 0, 1, 1])}
+    </defs>
+    {sky(u, ['#2a3a6a', '#6a5a9a', '#e08a5a', '#ffd38a'])}
+    <g className="art-mid"><path d="M-5 84q30-8 55-3t55 0v30H-5z" fill="#7a3a1a" />{[[16, 86, '#ff7a2e'], [30, 90, '#ffd84a'], [70, 88, '#c0281a'], [84, 86, '#ff9a3d']].map(([x, y, c], i) => <ellipse key={i} cx={x} cy={y} rx="3.4" ry="1.6" fill={c} transform={`rotate(${i * 40} ${x} ${y})`} />)}</g>
+    {Array.from({ length: 6 }, (_, i) => <path key={i} className="art-snow" style={{ animationDelay: `${i * 0.7}s`, ['--x']: `${i % 2 ? 6 : -6}px` }} d={`M${(i * 19 + 8) % 100} ${(i * 7) % 20}l2 -2 2 2 -2 3z`} fill={['#ffd84a', '#ff7a2e', '#c0281a'][i % 3]} />)}
+    <Shadow y={86} rx={18} />
+    <g className="art-float">
+      <g className="art-sway">
+        <path d="M50 18l5 12 9-6-2 12 12-2-6 10 10 6-12 4 4 10-12-4-2 14-6-10-6 10-2-14-12 4 4-10-12-4 10-6-6-10 12 2-2-12 9 6z" fill={F(u, 'l')} />
+        <path d="M50 22v56M50 40l12-8M50 40l-12-8M50 54l14-4M50 54l-14-4M50 66l10 2M50 66l-10 2" stroke="#8a1a0a" strokeOpacity=".55" strokeWidth="1" fill="none" />
+        <path d="M50 78v10" stroke="#7a3a1a" strokeWidth="2" strokeLinecap="round" />
+        <path d="M40 30c2-4 5-6 8-6" stroke="#fff" strokeOpacity=".45" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+      </g>
+    </g>
+    <Spark pts={[[20, 26, 2.4], [82, 30, 2.4]]} c="#fff3c4" />
+  </>),
+
+  chauvesouris: u => (<>
+    <defs>
+      {lg(u, 'b', [[0, '#5a3a8a'], [1, '#1a0a3a']], [0, 0, 1, 1])}
+      {rg(u, 'm', [[0, '#fffdf0'], [0.7, '#ffe9a0'], [1, '#e0a840']], '40%', '35%', '70%')}
+    </defs>
+    {sky(u, ['#0a0620', '#2a1050', '#6a2a6a', '#c0502a'])}
+    <circle cx="50" cy="38" r="26" fill={F(u, 'm')} className="art-moon" />
+    <g className="art-mid"><path d="M-5 86l8-10 6 6 6-14 8 12 6-8 8 12 10-6 10 10 8-10 10 8 10-6 10 10v20H-5z" fill="#0a0418" />
+      <path d="M70 86v-20h12v20M74 70h4v4h-4z" fill="#0a0418" /><rect x="75" y="71" width="2" height="2" fill="#ffd84a" className="art-twinkle" /></g>
+    <g className="art-float">
+      <g className="art-bat">
+        <path d="M50 40c-4 0-6 3-6 7 0 6 3 9 6 9s6-3 6-9c0-4-2-7-6-7z" fill={F(u, 'b')} />
+        <path d="M46 41l-2-5 4 3zM54 41l2-5-4 3z" fill={F(u, 'b')} />
+        <g className="art-wing"><path d="M44 46c-8-6-18-6-26 0 4 1 6 4 6 6 3-2 6-1 8 1 2-3 6-3 8-2 0-2 2-4 4-5z" fill={F(u, 'b')} /></g>
+        <g className="art-wing" style={{ animationDelay: '.15s' }}><path d="M56 46c8-6 18-6 26 0-4 1-6 4-6 6-3-2-6-1-8 1-2-3-6-3-8-2 0-2-2-4-4-5z" fill={F(u, 'b')} /></g>
+        <circle cx="48" cy="45" r="1.2" fill="#ffd84a" /><circle cx="52" cy="45" r="1.2" fill="#ffd84a" />
+        <path d="M48.6 50l.6 1.6.6-1.6M50.4 50l.6 1.6.6-1.6" stroke="#fff" strokeWidth=".5" fill="none" />
+      </g>
+    </g>
+    <Spark pts={[[16, 20, 2], [86, 22, 2.2]]} c="#ffe9a8" />
+  </>),
 };

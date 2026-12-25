@@ -17,6 +17,7 @@ import { stickerOf, STICKERS } from '../shared/stickers.js';
 import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } from '../shared/unlocks.js';
 import { profilePage, profileMissing } from './pages/profile.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
+import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf } from '../shared/cards.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf } from '../shared/extras.js';
 import { HELP, findHelp } from '../shared/help.js';
@@ -583,7 +584,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cid = user.couple_id;
     const [[couple], members, mine, rewards, purchases, txs] = await Promise.all([
       db.query("SELECT id, code, goal_title, goal_target, accent, to_char(together_since, 'YYYY-MM-DD') AS together_since FROM couples WHERE id=$1", [cid]),
-      db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date, paused_until, status_emoji, status_text, status_until FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date, paused_until, status_emoji, status_text, status_until, title FROM users WHERE couple_id=$1', [cid]),
       myMissions(),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
@@ -600,7 +601,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const pub = m => (m ? {
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, tier: m.tier || 'bronze', sharing: !!m.share_loc,
       location: m.share_loc && !pausedNow(m) && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
-      battery: batteryOf(m), status: statusOf(m),
+      battery: batteryOf(m), status: statusOf(m), ...(titleOf(m.title) ? { title: titleOf(m.title).name } : {}),
       ...(m.share_loc && !pausedNow(m) && isDriving(m) ? { driving: true } : {}),
       pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
       online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
@@ -2700,14 +2701,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   // everything about the people around someone: partner, friends, circles, and every conversation with its unread count
   async function circleFor(user, partner) {
-    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, u.paused_until, u.status_emoji, u.status_text, u.status_until, f.created_at AS since FROM friendships f
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, u.paused_until, u.status_emoji, u.status_text, u.status_until, u.title, f.created_at AS since FROM friendships f
       JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE (f.user_a=$1 OR f.user_b=$1) ORDER BY u.name`, [user.id]);
     const circles = await db.query(`SELECT c.id, c.name, c.emoji, c.created_at, cm.joined_at, cm.last_read_at FROM circles c JOIN circle_members cm ON cm.circle_id=c.id AND cm.user_id=$1 ORDER BY c.created_at`, [user.id]);
-    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, u.status_emoji, u.status_text, u.status_until FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
+    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, u.status_emoji, u.status_text, u.status_until, u.title FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
     const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [user.id])).map(r => [r.target, r.name]));
     for (const u of [...friends, ...members]) if (nicks.has(u.id) && !u.realName) { u.realName = u.name; u.name = nicks.get(u.id); }
     const person = (u, relation) => ({ id: u.id, name: u.name, ...(u.realName ? { realName: u.realName } : {}), avatarId: u.avatar_id || null, tier: u.tier || 'bronze', relation, online: isOnline(u.id),
-      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(statusOf(u) ? { status: statusOf(u) } : {}), ...(u.share_loc && !pausedNow(u) && isDriving(u) ? { driving: true } : {}) });
+      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(statusOf(u) ? { status: statusOf(u) } : {}), ...(titleOf(u.title) ? { title: titleOf(u.title).name } : {}), ...(u.share_loc && !pausedNow(u) && isDriving(u) ? { driving: true } : {}) });
     const friendIds = new Set(friends.map(f => f.id));
     const rel = id => (partner && id === partner.id ? 'couple' : friendIds.has(id) ? 'friend' : 'circle');
     const convs = [];
@@ -3130,7 +3131,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const owned = await ownedOf(u.id);
     const look = JSON.parse(u.look || '{}');
     const badges = UNLOCKS.filter(x2 => owned.has(x2.id)).map(x2 => x2.name);
-    res.type('html').send(profilePage({ name: u.name, handle: u.handle, tier, frame: look.frame || null, since: iso(u.created_at),
+    res.type('html').send(profilePage({ name: u.name, handle: u.handle, tier, frame: look.frame || null, since: iso(u.created_at), title: titleOf(u.title)?.name || null,
       stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}` }));
   });
 
@@ -3199,7 +3200,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const fresh2 = [];
     const val = ([k]) => (k.startsWith('mark:') ? (st.marks.has(k.slice(5)) ? 1 : 0) : k === 'since' ? st.since : Number(st[k]) || 0);
     for (const p of ALL_PIECES) {
-      if (have.has(p.id)) continue;
+      if (have.has(p.id) || p.limited) continue;
       const [k, n] = p.rule;
       const ok = k === 'since' ? st.since > 0 : val(p.rule) >= n;
       if (!ok) continue;
@@ -3208,15 +3209,24 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     if (fresh2.length) {
       const best = fresh2.map(id => ALL_PIECES.find(p => p.id === id)).sort((a, b) => Object.keys(RARITY).indexOf(b.r) - Object.keys(RARITY).indexOf(a.r))[0];
-      notifyUsers([user.id], { kind: 'collect', by: null, ids: fresh2 }, { title: `${best.e} Nouvelle pièce : ${best.name}`, body: fresh2.length > 1 ? `Et ${fresh2.length - 1} autre${fresh2.length > 2 ? 's' : ''} dans ta collection !` : `${RARITY[best.r].name} · ta collection grandit` });
+      notifyUsers([user.id], { kind: 'collect', by: null, ids: fresh2 }, { title: `${best.e} Nouvelle carte : ${best.name}`, body: fresh2.length > 1 ? `Et ${fresh2.length - 1} autre${fresh2.length > 2 ? 's' : ''} dans ta collection !` : `${RARITY[best.r].name} · ton classeur grandit` });
     }
     const total = ALL_PIECES.length;
+    const inv = new Map((await db.query('SELECT piece, extra, shiny FROM card_inv WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
+    const local = localNow(user.tz);
     const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, items: sr.items.map(p => {
       const h = have.get(p.id);
+      const iv = inv.get(p.id);
+      const copies = { ...(iv?.extra ? { extra: iv.extra } : {}), ...(iv?.shiny ? { shiny: iv.shiny } : {}) };
+      if (p.limited) {
+        const ev = eventDates(p.limited, local);
+        return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies,
+          limited: { active: ev.active, ...(ev.ends ? { ends: ev.ends.toISOString() } : {}), ...(ev.opens ? { opens: ev.opens.toISOString() } : {}) }, ...(h ? { edition: new Date(h.at).getFullYear() } : {}) };
+      }
       const [k, n] = p.rule;
       const cur = Math.min(val(p.rule), n);
       if (!h && p.secret) return { id: p.id, r: p.r, secret: true, have: false };
-      return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...(h || k.startsWith('mark:') || k === 'since' ? {} : { progress: { cur, goal: n } }) };
+      return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies, ...(h || k.startsWith('mark:') || k === 'since' ? {} : { progress: { cur, goal: n } }) };
     }) }));
     const data = { series, found: have.size, total, fresh: fresh2 };
     colCache.set(user.id, { at: Date.now(), data });
@@ -3228,6 +3238,179 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     await db.query('UPDATE collection_found SET seen=true WHERE user_id=$1 AND NOT seen', [req.user.id]);
     colCache.delete(req.user.id);
     res.json({ ok: true });
+  });
+
+  /* ==================== v15: daily booster, 7-day reward, limited cards, trades, titles ==================== */
+  const BASE_PIECES = ALL_PIECES.filter(p => !p.limited);
+  const BOOSTER_POOL = BASE_PIECES.filter(p => !p.secret);
+  const rollRarity = () => { let x = crypto.randomInt(100); for (const [r, w] of BOOSTER_ODDS) { if (x < w) return r; x -= w; } return 'commune'; };
+  // give a card: the first copy goes in the binder, the next ones are doubles (shiny ones counted too)
+  async function giveCard(uid, piece, shiny = false, q = db.query.bind(db)) {
+    const [first] = await q('INSERT INTO collection_found(user_id, piece, seen) VALUES($1,$2,true) ON CONFLICT DO NOTHING RETURNING at', [uid, piece]);
+    await q(`INSERT INTO card_inv(user_id, piece, extra, shiny) VALUES($1,$2,$3,$4) ON CONFLICT (user_id, piece) DO UPDATE SET extra=card_inv.extra+EXCLUDED.extra, shiny=card_inv.shiny+EXCLUDED.shiny`,
+      [uid, piece, first ? 0 : 1, shiny ? 1 : 0]);
+    colCache.delete(uid);
+    return !!first;
+  }
+  function drawCard(minRarity = null) {
+    const order = Object.keys(RARITY);
+    let r = rollRarity();
+    if (minRarity && order.indexOf(r) < order.indexOf(minRarity)) r = minRarity;
+    const pool = BOOSTER_POOL.filter(p => p.r === r);
+    return pool[crypto.randomInt(pool.length)];
+  }
+  async function openPack(user, key, n = BOOSTER_SIZE, minRarity = null) {
+    const cards = [];
+    for (let i = 0; i < n; i++) {
+      const p = drawCard(i === n - 1 ? minRarity : null);
+      const shiny = crypto.randomInt(100) < SHINY_ODDS;
+      const isNew = await giveCard(user.id, p.id, shiny);
+      cards.push({ id: p.id, name: p.name, e: p.e, r: p.r, shiny, isNew });
+    }
+    await db.query('INSERT INTO boosters(user_id, key, cards) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [user.id, key, JSON.stringify(cards)]);
+    return cards;
+  }
+  app.get('/api/booster', auth, async (req, res) => {
+    const day = dayOfTz(req.user.tz);
+    const [b] = await db.query('SELECT 1 FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, `day:${day}`]);
+    const [u] = await db.query('SELECT boosters_extra FROM users WHERE id=$1', [req.user.id]);
+    const [{ n }] = await db.query('SELECT count(*)::int AS n FROM boosters WHERE user_id=$1', [req.user.id]);
+    res.json({ daily: !b, extra: u.boosters_extra, opened: n, odds: BOOSTER_ODDS, shiny: SHINY_ODDS });
+  });
+  app.post('/api/booster/open', auth, async (req, res) => {
+    const day = dayOfTz(req.user.tz);
+    let key = `day:${day}`;
+    const [ins] = await db.query(`INSERT INTO boosters(user_id, key, cards) VALUES($1,$2,'[]') ON CONFLICT DO NOTHING RETURNING key`, [req.user.id, key]);
+    if (!ins) {
+      const [x] = await db.query('UPDATE users SET boosters_extra=boosters_extra-1 WHERE id=$1 AND boosters_extra>0 RETURNING boosters_extra', [req.user.id]);
+      if (!x) fail(409, 'Booster du jour déjà ouvert : reviens demain !');
+      key = `extra:${Date.now()}:${crypto.randomInt(1e6)}`;
+    } else await db.query('DELETE FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, key]);
+    const cards = await openPack(req.user, key);
+    res.json({ cards });
+  });
+
+  // the 7-day reward
+  async function loginState(user) {
+    const [u] = await db.query(`SELECT to_char(login_day, 'YYYY-MM-DD') AS d, login_streak, login_best FROM users WHERE id=$1`, [user.id]);
+    const today = dayOfTz(user.tz);
+    const claimed = u.d === today;
+    const cont = u.d === prevDay(today);
+    const day = claimed ? ((u.login_streak - 1) % 7) + 1 : cont ? (u.login_streak % 7) + 1 : 1;
+    return { day, claimed, streak: claimed || cont ? u.login_streak : 0, best: u.login_best, today };
+  }
+  app.get('/api/daily', auth, async (req, res) => {
+    const st = await loginState(req.user);
+    res.json({ ...st, track: LOGIN_TRACK });
+  });
+  app.post('/api/daily/claim', auth, async (req, res) => {
+    const st = await loginState(req.user);
+    if (st.claimed) fail(409, 'Déjà récupérée aujourd\'hui : reviens demain !');
+    const [ok] = await db.query(`UPDATE users SET login_day=$2::date, login_streak=$3, login_best=GREATEST(login_best,$3) WHERE id=$1 AND (login_day IS NULL OR login_day <> $2::date) RETURNING id`, [req.user.id, st.today, st.streak + 1]);
+    if (!ok) fail(409, 'Déjà récupérée aujourd\'hui : reviens demain !');
+    const r = LOGIN_TRACK[st.day - 1], won = { day: st.day };
+    if (r.coins) { await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [req.user.id, `login:${st.today}`, r.coins]); won.coins = r.coins; }
+    if (r.sticker) {
+      const owned = await ownedOf(req.user.id);
+      const left = STICKERS.filter(x => x.rare && !owned.has(`sticker-${x.id}`));
+      if (left.length) { const x = left[crypto.randomInt(left.length)]; await addOwned(req.user.id, [`sticker-${x.id}`]); won.sticker = { id: x.id, e: x.e, t: x.t }; }
+      else { await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,50) ON CONFLICT DO NOTHING', [req.user.id, `login:${st.today}`]); won.coins = 50; }
+    }
+    if (r.booster) { await db.query('UPDATE users SET boosters_extra=boosters_extra+1 WHERE id=$1', [req.user.id]); won.booster = 1; }
+    if (r.card) won.cards = await openPack(req.user, `chest:${st.today}`, 1, r.card);
+    res.json({ won, ...(await loginState(req.user)) });
+  });
+
+  // limited cards: claimed once during their 48 hours
+  app.post('/api/collection/claim', auth, async (req, res) => {
+    const ev = EPHEMERAL.find(x => x.id === String(req.body?.id || ''));
+    if (!ev) fail(404, 'Carte introuvable');
+    if (!eventActive(ev, localNow(req.user.tz))) fail(409, 'Cette carte éphémère n\'est pas disponible en ce moment');
+    const [r] = await db.query('INSERT INTO collection_found(user_id, piece, seen) VALUES($1,$2,true) ON CONFLICT DO NOTHING RETURNING at', [req.user.id, ev.id]);
+    if (!r) fail(409, 'Tu l\'as déjà dans ton classeur');
+    colCache.delete(req.user.id);
+    res.json({ ok: true, card: { id: ev.id, name: ev.name, e: ev.e, r: ev.r, edition: new Date(r.at).getFullYear() } });
+  });
+
+  // card trades between friends: a double of mine against a double of theirs
+  const dupsOf = async uid => (await db.query('SELECT piece, extra FROM card_inv WHERE user_id=$1 AND extra>0', [uid])).map(r => ({ id: r.piece, n: r.extra }));
+  const cardInfo = id => { const p = ALL_PIECES.find(x => x.id === id); return p ? { id, name: p.secret ? p.name : p.name, e: p.e, r: p.r } : null; };
+  app.get('/api/trades', auth, async (req, res) => {
+    const rows = await db.query(`SELECT t.*, a.name AS from_name, b.name AS to_name FROM card_trades t JOIN users a ON a.id=t.from_user JOIN users b ON b.id=t.to_user
+      WHERE (t.from_user=$1 OR t.to_user=$1) AND (t.status='pending' OR t.done_at > now() - interval '7 days') ORDER BY t.at DESC LIMIT 40`, [req.user.id]);
+    res.json({ trades: rows.map(t => ({ id: t.id, from: { id: t.from_user, name: t.from_name }, to: { id: t.to_user, name: t.to_name }, give: cardInfo(t.give), want: cardInfo(t.want), status: t.status, at: iso(t.at) })), mine: (await dupsOf(req.user.id)).map(d => ({ ...cardInfo(d.id), n: d.n })) });
+  });
+  app.get('/api/trades/with/:id', auth, async (req, res) => {
+    const o = String(req.params.id);
+    if (!(await peopleOf(req.user)).includes(o)) fail(403, 'Tu ne peux échanger qu\'avec tes proches');
+    const haveMine = new Set((await db.query('SELECT piece FROM collection_found WHERE user_id=$1', [req.user.id])).map(r => r.piece));
+    res.json({ mine: (await dupsOf(req.user.id)).map(d => ({ ...cardInfo(d.id), n: d.n })), theirs: (await dupsOf(o)).map(d => ({ ...cardInfo(d.id), n: d.n, missing: !haveMine.has(d.id) })) });
+  });
+  app.post('/api/trades', auth, async (req, res) => {
+    const to = String(req.body?.to || ''), give = String(req.body?.give || ''), want = String(req.body?.want || '');
+    if (!(await peopleOf(req.user)).includes(to)) fail(403, 'Tu ne peux échanger qu\'avec tes proches');
+    if (!cardInfo(give) || !cardInfo(want) || give === want) fail(400, 'Choisis deux cartes différentes');
+    const [a] = await db.query('SELECT extra FROM card_inv WHERE user_id=$1 AND piece=$2', [req.user.id, give]);
+    if (!a || a.extra < 1) fail(409, 'Tu ne peux proposer qu\'un doublon');
+    const [b] = await db.query('SELECT extra FROM card_inv WHERE user_id=$1 AND piece=$2', [to, want]);
+    if (!b || b.extra < 1) fail(409, 'Cette personne n\'a plus ce doublon');
+    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM card_trades WHERE from_user=$1 AND status='pending'`, [req.user.id]);
+    if (n >= 10) fail(409, '10 propositions en attente au maximum');
+    const id = crypto.randomUUID();
+    await db.query('INSERT INTO card_trades(id, from_user, to_user, give, want) VALUES($1,$2,$3,$4,$5)', [id, req.user.id, to, give, want]);
+    const g = cardInfo(give), w = cardInfo(want);
+    notifyUsers([to], { kind: 'trade', by: req.user.id }, { title: `🔁 ${req.user.name} te propose un échange`, body: `${g.e} ${g.name} contre ton ${w.e} ${w.name}` });
+    res.status(201).json({ id });
+  });
+  app.post('/api/trades/:id/:act', auth, async (req, res) => {
+    const act = req.params.act;
+    if (!['accept', 'decline', 'cancel'].includes(act)) fail(404, 'Action inconnue');
+    const [t] = await db.query(`SELECT * FROM card_trades WHERE id=$1 AND status='pending'`, [String(req.params.id)]);
+    if (!t) fail(404, 'Échange introuvable ou déjà terminé');
+    if (act === 'cancel' ? t.from_user !== req.user.id : t.to_user !== req.user.id) fail(403, 'Ce n\'est pas à toi de décider');
+    if (act !== 'accept') {
+      await db.query(`UPDATE card_trades SET status=$2, done_at=now() WHERE id=$1`, [t.id, act === 'cancel' ? 'cancelled' : 'declined']);
+      if (act === 'decline') notifyUsers([t.from_user], { kind: 'trade', by: req.user.id });
+      return res.json({ ok: true });
+    }
+    await db.tx(async q => {
+      const [a] = await q('SELECT extra FROM card_inv WHERE user_id=$1 AND piece=$2 FOR UPDATE', [t.from_user, t.give]);
+      const [b] = await q('SELECT extra FROM card_inv WHERE user_id=$1 AND piece=$2 FOR UPDATE', [t.to_user, t.want]);
+      if (!a || a.extra < 1 || !b || b.extra < 1) fail(409, 'Un des doublons n\'est plus disponible');
+      await q('UPDATE card_inv SET extra=extra-1, shiny=LEAST(shiny, extra) WHERE user_id=$1 AND piece=$2', [t.from_user, t.give]);
+      await q('UPDATE card_inv SET extra=extra-1, shiny=LEAST(shiny, extra) WHERE user_id=$1 AND piece=$2', [t.to_user, t.want]);
+      await giveCard(t.to_user, t.give, false, q);
+      await giveCard(t.from_user, t.want, false, q);
+      const [done] = await q(`UPDATE card_trades SET status='done', done_at=now() WHERE id=$1 AND status='pending' RETURNING id`, [t.id]);
+      if (!done) fail(409, 'Échange déjà terminé');
+    });
+    colCache.delete(t.from_user); colCache.delete(t.to_user);
+    const g = cardInfo(t.give), w = cardInfo(t.want);
+    notifyUsers([t.from_user], { kind: 'trade', by: req.user.id }, { title: `🔁 Échange accepté par ${req.user.name}`, body: `Tu reçois ${w.e} ${w.name}` });
+    res.json({ ok: true });
+  });
+
+  // titles under one's name
+  async function titlesOf(user) {
+    const st = await collectionStats(user);
+    const found = new Set((await db.query('SELECT piece FROM collection_found WHERE user_id=$1', [user.id])).map(r => r.piece));
+    const [{ shiny }] = await db.query('SELECT COALESCE(sum(shiny),0)::int AS shiny FROM card_inv WHERE user_id=$1', [user.id]);
+    const [{ trades }] = await db.query(`SELECT count(*)::int AS trades FROM card_trades WHERE (from_user=$1 OR to_user=$1) AND status='done'`, [user.id]);
+    const [u] = await db.query('SELECT login_best, title, owned FROM users WHERE id=$1', [user.id]);
+    const owned = new Set(JSON.parse(u.owned || '[]'));
+    const base = BASE_PIECES.filter(p => found.has(p.id)).length, eph = EPHEMERAL.filter(p => found.has(p.id)).length;
+    const ok = { recrue: true, aventurier: st.done >= 25, collectionneur: base >= 24, maitre: base >= BASE_PIECES.length, chanceux: shiny > 0, negociant: trades >= 3,
+      fidele: u.login_best >= 7, chasseur: eph >= 3, nocturne: found.has('hibou'), levetot: found.has('coq'), ami: st.streak >= 30, romantique: st.dates >= 10,
+      agent: owned.has('title-agent'), legende: owned.has('title-legend') };
+    return { titles: TITLES.map(t => ({ ...t, earned: !!ok[t.id] })), current: u.title && ok[u.title] ? u.title : null };
+  }
+  app.get('/api/titles', auth, async (req, res) => res.json(await titlesOf(req.user)));
+  app.put('/api/title', auth, async (req, res) => {
+    const id = req.body?.id ? String(req.body.id) : null;
+    if (id) { const t = (await titlesOf(req.user)).titles.find(x => x.id === id); if (!t) fail(404, 'Titre inconnu'); if (!t.earned) fail(403, 'Titre pas encore gagné'); }
+    await db.query('UPDATE users SET title=$2 WHERE id=$1', [req.user.id, id]);
+    notifyUsers(await peopleOf(req.user), { kind: 'status', by: req.user.id });
+    res.json({ current: id });
   });
 
   /* ---------- the season pass: one per season (3 months), 10 tiers, the cosmetics won stay forever ---------- */

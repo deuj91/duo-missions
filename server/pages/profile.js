@@ -13,7 +13,7 @@ const STYLE = `
 main{width:100%;max-width:440px;padding:calc(env(safe-area-inset-top) + 34px) 22px 40px;text-align:center}
 .av{width:124px;height:124px;margin:0 auto 16px;border-radius:50%;padding:5px;box-shadow:0 0 40px rgba(255,61,139,.35)}
 .av span{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;border:4px solid #0b0d24;background:linear-gradient(135deg,#ff3d8b,#7c5cff);font:800 52px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;color:#fff}
-h1{margin:0;font-size:30px;letter-spacing:-.02em}.at{margin:2px 0 12px;color:#ff8ab8;font-weight:700}
+h1{margin:0;font-size:30px;letter-spacing:-.02em}.ttl{margin:2px 0 0;color:#ffd23f;font-weight:700;font-size:14px}.at{margin:2px 0 12px;color:#ff8ab8;font-weight:700}
 .tier{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font-weight:700;font-size:14px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:22px 0}
 .stats div{padding:14px 6px;border-radius:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
@@ -30,13 +30,13 @@ const head = (title, desc, url) => `<!DOCTYPE html><html lang="fr"><head><meta c
 <meta property="og:type" content="profile"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">${url ? `<meta property="og:url" content="${esc(url)}">` : ''}
 <meta name="robots" content="noindex"><style>${STYLE}</style></head><body>`;
 
-export function profilePage({ name, handle, tier, frame, since, stats, badges, add, origin }) {
+export function profilePage({ name, handle, tier, frame, since, stats, badges, add, origin, title: badge = null }) {
   const d = since ? new Date(since) : null;
   const title = `${name} (@${handle}) sur Loove`;
   const desc = `${name} est ${tier.icon} ${tier.name} sur Loove : ${stats.did} missions réussies. Ajoute-le·la et jouez ensemble dans votre ville.`;
   return `${head(title, desc, `${origin}/u/${handle}`)}<main>
 <div class="av" style="background:${RINGS[frame] || 'conic-gradient(#ff3d8b,#7c5cff,#2ee6ff,#ff3d8b)'}"><span>${esc((name || '?').trim().charAt(0).toUpperCase())}</span></div>
-<h1>${esc(name)}</h1><p class="at">@${esc(handle)}</p>
+<h1>${esc(name)}</h1>${badge ? `<p class="ttl">« ${esc(badge)} »</p>` : ''}<p class="at">@${esc(handle)}</p>
 <span class="tier">${tier.icon} ${esc(tier.name)}</span>
 <div class="stats"><div><b>${stats.did}</b><small>missions réussies</small></div><div><b>${stats.gave}</b><small>missions données</small></div><div><b>${stats.streak}</b><small>jours de meilleure série</small></div></div>
 ${badges.length ? `<div class="badges" aria-label="Thèmes gagnés">${badges.map(b => `<span>🎨 ${esc(b)}</span>`).join('')}</div>` : ''}

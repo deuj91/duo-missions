@@ -2458,7 +2458,7 @@ test('collection : pièces trouvées en jouant, aux bons moments (marques à l\'
     const f = (await c2('POST', '/api/auth/register', { email: 'col2@v13.fr', name: 'Col2', password: 'motdepasse1', birthYear: 1995 })).body.token;
     const me = (await c2('GET', '/api/state', null, t)).body.me;
     let c = (await c2('GET', '/api/collection', null, t)).body;
-    assert.equal(c.total, 48); assert.equal(c.found, 0);
+    assert.equal(c.total, 54); // 48 + 6 limited editions assert.equal(c.found, 0);
     const piece = id => c.series.flatMap(s => s.items).find(p => p.id === id);
     assert.deepEqual(piece('graine').progress, { cur: 0, goal: 1 });
     assert.ok(piece('hibou').secret && !piece('hibou').name, 'secret stays hidden');
@@ -2687,5 +2687,90 @@ test('v14 : statut, pause, assistant, pièces et boutique, calendrier, niveau de
     await c2('PUT', '/api/location', { lat: 35.17, lng: 33.36 }, k);
     assert.equal((await c2('POST', '/api/join-link', {}, k)).status, 403);
     assert.equal((await c2('PUT', '/api/profile', { handle: 'kidd', public: true }, k)).status, 403);
+  } finally { srv2.close(); }
+});
+
+test('v15 : booster du jour, récompense 7 jours, cartes éphémères, échanges, titres', async () => {
+  const { EPHEMERAL, eventActive } = await import('../shared/cards.js');
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'v15a@v15.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1998 })).body.token;
+    const b = (await c2('POST', '/api/auth/register', { email: 'v15b@v15.fr', name: 'Oujdi', password: 'motdepasse1', birthYear: 1999 })).body.token;
+    const x = (await c2('POST', '/api/auth/register', { email: 'v15x@v15.fr', name: 'Inconnu', password: 'motdepasse1', birthYear: 1999 })).body.token;
+    const ia = (await c2('GET', '/api/state', null, a)).body.me.id, ib = (await c2('GET', '/api/state', null, b)).body.me.id;
+    const inv = (await c2('GET', '/api/invite', null, a)).body.code;
+    assert.equal((await c2('POST', '/api/friends', { code: inv }, b)).status, 201);
+
+    // ---- booster: 3 cards a day, in the binder; a second one waits for tomorrow
+    let bs = (await c2('GET', '/api/booster', null, a)).body;
+    assert.equal(bs.daily, true); assert.equal(bs.extra, 0);
+    const op = (await c2('POST', '/api/booster/open', {}, a)).body;
+    assert.equal(op.cards.length, 3);
+    assert.ok(op.cards.every(cd => cd.id && cd.name && ['commune', 'rare', 'epique', 'legendaire'].includes(cd.r)));
+    assert.equal((await c2('POST', '/api/booster/open', {}, a)).status, 409);
+    const col = (await c2('GET', '/api/collection?fresh=1', null, a)).body;
+    for (const cd of op.cards) assert.ok(col.series.flatMap(s => s.items).find(p => p.id === cd.id).have);
+    assert.equal(col.total, 54);
+
+    // ---- the 7-day reward: day 1, then day 5 gives a booster, day 7 the chest (a rare card at least); a missed day starts again
+    let d = (await c2('GET', '/api/daily', null, a)).body;
+    assert.equal(d.day, 1); assert.equal(d.claimed, false); assert.equal(d.track.length, 7);
+    assert.equal((await c2('POST', '/api/daily/claim', {}, a)).body.won.coins, 20);
+    assert.equal((await c2('POST', '/api/daily/claim', {}, a)).status, 409);
+    await db.query(`UPDATE users SET login_day = current_date - 1, login_streak = 4 WHERE id=$1`, [ia]);
+    await db.query(`UPDATE users SET tz='UTC' WHERE id=$1`, [ia]);
+    let w = (await c2('POST', '/api/daily/claim', {}, a)).body;
+    assert.equal(w.won.day, 5); assert.equal(w.won.booster, 1);
+    assert.equal((await c2('GET', '/api/booster', null, a)).body.extra, 1);
+    assert.equal((await c2('POST', '/api/booster/open', {}, a)).body.cards.length, 3);
+    assert.equal((await c2('POST', '/api/booster/open', {}, a)).status, 409);
+    await db.query(`UPDATE users SET login_day = current_date - 1, login_streak = 6 WHERE id=$1`, [ia]);
+    w = (await c2('POST', '/api/daily/claim', {}, a)).body;
+    assert.equal(w.won.day, 7); assert.equal(w.won.coins, 150); assert.ok(['rare', 'epique', 'legendaire'].includes(w.won.cards[0].r));
+    await db.query(`UPDATE users SET login_day = current_date - 3 WHERE id=$1`, [ia]);
+    assert.equal((await c2('GET', '/api/daily', null, a)).body.day, 1);
+
+    // ---- limited cards: only during their 48 hours, once
+    const now = new Date(), act = EPHEMERAL.find(e => eventActive(e, now)), off = EPHEMERAL.find(e => !eventActive(e, now));
+    assert.equal((await c2('POST', '/api/collection/claim', { id: off.id }, a)).status, 409);
+    if (act) {
+      const cl = (await c2('POST', '/api/collection/claim', { id: act.id }, a)).body;
+      assert.equal(cl.card.edition, now.getFullYear());
+      assert.equal((await c2('POST', '/api/collection/claim', { id: act.id }, a)).status, 409);
+      const it = (await c2('GET', '/api/collection', null, a)).body.series.find(s => s.id === 'ephemeres').items.find(p => p.id === act.id);
+      assert.ok(it.have && it.limited.active && it.limited.ends);
+    }
+    const eph = (await c2('GET', '/api/collection', null, a)).body.series.find(s => s.id === 'ephemeres');
+    assert.equal(eph.items.length, 6); assert.ok(eph.items.find(p => p.id === off.id).limited.opens);
+
+    // ---- trades: a double of mine for a double of theirs, between friends only
+    await db.query(`INSERT INTO collection_found(user_id, piece) VALUES($1,'graine'),($2,'plume') ON CONFLICT DO NOTHING`, [ia, ib]);
+    await db.query(`INSERT INTO card_inv(user_id, piece, extra) VALUES($1,'graine',1),($2,'plume',2) ON CONFLICT (user_id, piece) DO UPDATE SET extra=EXCLUDED.extra`, [ia, ib]);
+    const wi = (await c2('GET', `/api/trades/with/${ib}`, null, a)).body;
+    assert.ok(wi.mine.some(c => c.id === 'graine')); assert.ok(wi.theirs.some(c => c.id === 'plume'));
+    assert.equal((await c2('GET', `/api/trades/with/${ib}`, null, x)).status, 403);
+    assert.equal((await c2('POST', '/api/trades', { to: ib, give: 'lanterne', want: 'plume' }, a)).status, 409);
+    const tr = (await c2('POST', '/api/trades', { to: ib, give: 'graine', want: 'plume' }, a)).body;
+    assert.equal((await c2('GET', '/api/trades', null, b)).body.trades[0].status, 'pending');
+    assert.equal((await c2('POST', `/api/trades/${tr.id}/accept`, {}, a)).status, 403);
+    assert.equal((await c2('POST', `/api/trades/${tr.id}/accept`, {}, b)).status, 200);
+    const [ga] = await db.query(`SELECT extra FROM card_inv WHERE user_id=$1 AND piece='graine'`, [ia]);
+    assert.equal(ga.extra, 0);
+    assert.ok((await db.query(`SELECT 1 FROM collection_found WHERE user_id=$1 AND piece='graine'`, [ib])).length);
+    assert.ok((await db.query(`SELECT 1 FROM collection_found WHERE user_id=$1 AND piece='plume'`, [ia])).length);
+    assert.equal((await c2('POST', `/api/trades/${tr.id}/accept`, {}, b)).status, 404);
+    const tr2 = (await c2('POST', '/api/trades', { to: ia, give: 'plume', want: 'graine' }, b));
+    assert.equal(tr2.status, 409); // Deuj has no double of the Graine any more
+
+    // ---- titles: earned ones only; shown to friends
+    const ti = (await c2('GET', '/api/titles', null, a)).body;
+    assert.ok(ti.titles.find(t => t.id === 'recrue').earned); assert.equal(ti.titles.find(t => t.id === 'maitre').earned, false);
+    assert.equal((await c2('PUT', '/api/title', { id: 'maitre' }, a)).status, 403);
+    assert.equal((await c2('PUT', '/api/title', { id: 'fidele' }, a)).status, 200); // 7 days in a row above
+    const fr = (await c2('GET', '/api/state', null, b)).body.circle.friends.find(f => f.id === ia);
+    assert.equal(fr.title, 'Fidèle au poste');
   } finally { srv2.close(); }
 });

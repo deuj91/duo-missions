@@ -1,3 +1,4 @@
+import { EPHEMERAL } from './cards.js';
 /* The Loove collection: original pieces to find, in 6 series. Each one is unlocked in its own way (playing, friends,
    love, the calendar, secrets). Secret ones show « ??? » until found. Rarity: commune, rare, epique, legendaire.
    rule: [stat, at least] — the stats are counted by the server (collectionStats). */
@@ -69,5 +70,7 @@ export const SERIES = [
     { id: 'star', name: 'La Star', e: '🌟', r: 'rare', how: 'Rendre ton profil public', secret: true, rule: ['public', 1] },
   ] },
 ];
+// limited editions: claimed only during their 48 hours (see cards.js)
+SERIES.push({ id: 'ephemeres', name: 'Éphémères', icon: '⏳', items: EPHEMERAL.map(({ from, to, ...x }) => ({ ...x, limited: { from, to }, rule: ['event', 1] })) });
 export const ALL_PIECES = SERIES.flatMap(s => s.items.map(i => ({ ...i, series: s.id })));
 export const pieceOf = id => ALL_PIECES.find(p => p.id === id) || null;

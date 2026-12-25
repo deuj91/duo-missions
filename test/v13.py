@@ -167,7 +167,7 @@ async def main():
             await expect(rv).to_have_count(0)
             col = p.get_by_test_id("collection")
             await expect(col.locator(".pc.have").first).to_be_visible()
-            assert await col.locator(".pc").count() == 48
+            assert await col.locator(".pc").count() == 54
             await expect(p.locator(".tabs .nav-collection .badge")).to_have_count(0)
             await col.locator(".pc.have").first.click()
             await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Trouvée le")

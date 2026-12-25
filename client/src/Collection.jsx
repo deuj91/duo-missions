@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt, isScene } from './cardArt.jsx';
+import { CardActions, LimitedBanner } from './Cards.jsx';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
@@ -26,13 +27,14 @@ function Card({ p, n, total, series, big = false, onOpen }) {
   const Tag = big ? 'div' : 'button';
   return (
     <Tag ref={ref} {...(big ? { role: 'img' } : { type: 'button', onClick: () => onOpen?.(p) })} aria-label={label} data-testid="piece"
-      className={`pc tcard ${p.r} s-${series}${p.have ? ' have' : ' locked'}${p.secret ? ' secret' : ''}${p.isNew ? ' new' : ''}${big ? ' big' : ''}`}
+      className={`pc tcard ${p.r} s-${series}${p.have ? ' have' : ' locked'}${p.secret ? ' secret' : ''}${p.isNew ? ' new' : ''}${big ? ' big' : ''}${p.shiny ? ' shiny' : ''}${p.limited ? ' limited' : ''}`}
       style={{ '--rc': RARITY[p.r].color }} onPointerMove={tilt} onPointerLeave={rest} onPointerUp={rest}>
       {hidden ? (
         <span className="tc-back" aria-hidden="true">
           <span className={`tc-sil${!p.secret && hasArt(p.id) ? ' art' : ''}`}>{p.secret ? '?' : hasArt(p.id) ? <CardArt id={p.id} sil /> : p.e}</span>
           {!big && <span className="tc-bname">{p.secret ? '???' : p.name}</span>}
           {!p.secret && p.progress && <span className="pc-bar"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span>}
+          {p.limited && <span className="tc-when">{p.limited.active ? 'Disponible !' : `Revient le ${new Date(p.limited.opens).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'short' })}`}</span>}
           <span className="tc-no">{pad(n)}/{total}</span>
         </span>
       ) : (
@@ -40,12 +42,14 @@ function Card({ p, n, total, series, big = false, onOpen }) {
           <span className="tc-top"><b>{p.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[p.r])}</i></span>
           <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className={`tc-ill${isScene(p.id) ? ' scene' : ''}`}><CardArt id={p.id} /></span> : <span className="tc-e">{p.e}</span>}</span>
           {big && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.how}</span>}
-          <span className="tc-foot"><span>{pad(n)}/{total}</span><span>LOOVE</span></span>
+          <span className="tc-foot"><span>{pad(n)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'LOOVE'}</span></span>
           {p.r !== 'commune' && <span className="tc-holo" />}
           <span className="tc-glare" />
         </span>
       )}
       {p.isNew && <b className="pc-new">Nouveau</b>}
+      {!big && p.have && (p.extra > 0 || p.shiny > 0) && <b className={`pc-dup${p.shiny ? ' shiny' : ''}`} aria-hidden="true">{p.shiny ? '✦' : ''}{p.extra > 0 ? `×${p.extra + 1}` : ''}</b>}
+      {p.limited && !big && <b className="pc-lim" aria-hidden="true">⏳</b>}
     </Tag>
   );
 }
@@ -59,6 +63,7 @@ function PieceSheet({ c, onClose }) {
         <h3>{p.secret ? 'Carte secrète' : p.name}</h3>
         <span className="pc-rar" style={{ color: RARITY[p.r].color }}>{RARITY[p.r].name}</span>
         <p>{p.secret ? 'Elle se dévoile quand tu la trouves. Explore Loove à des moments inattendus…' : p.have ? `Trouvée le ${fmt(p.at)}` : p.how}</p>
+        {p.have && (p.extra > 0 || p.shiny > 0) && <p className="muted small">{[p.extra > 0 ? `${p.extra} doublon${p.extra > 1 ? 's' : ''} à échanger` : '', p.shiny > 0 ? `${p.shiny} brillante${p.shiny > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>}
         {!p.have && p.progress && <div className="pc-prog"><span className="pc-bar big"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span><small>{p.progress.cur} / {p.progress.goal}</small></div>}
         <button className="btn" onClick={onClose}>Fermer</button>
       </div>
@@ -128,6 +133,8 @@ export default function Collection() {
           <small className="muted">Joue, sors, parle à tes proches, ouvre Loove aux bons moments… et complète chaque page.</small>
         </div>
       </header>
+      <CardActions onChange={() => load(false)} />
+      <LimitedBanner data={d} onClaimed={() => load(false)} />
       <div className="binder">
         <span className="bd-rings" aria-hidden="true"><i /><i /><i /></span>
         <div className="bd-book" ref={book} onScroll={onScroll} data-noswipe role="region" aria-roledescription="classeur" aria-label="Classeur, glisse pour tourner les pages" data-testid="binder">

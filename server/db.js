@@ -542,6 +542,16 @@ CREATE INDEX IF NOT EXISTS pair_dates_pair ON pair_dates(pair_id);
 CREATE TABLE IF NOT EXISTS join_links (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, until TIMESTAMPTZ NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS transfer_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, until TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS assistant_uses (user_id TEXT NOT NULL, day DATE NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day));
+-- V51: card copies (doubles, shiny ones), the daily booster, the 7-day reward, card trades, the title under one's name
+CREATE TABLE IF NOT EXISTS card_inv (user_id TEXT NOT NULL, piece TEXT NOT NULL, extra INT NOT NULL DEFAULT 0, shiny INT NOT NULL DEFAULT 0, PRIMARY KEY (user_id, piece));
+CREATE TABLE IF NOT EXISTS boosters (user_id TEXT NOT NULL, key TEXT NOT NULL, cards TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, key));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS login_day DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS login_streak INT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS login_best INT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS boosters_extra INT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS title TEXT;
+CREATE TABLE IF NOT EXISTS card_trades (id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_user TEXT NOT NULL, give TEXT NOT NULL, want TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', at TIMESTAMPTZ NOT NULL DEFAULT now(), done_at TIMESTAMPTZ);
+CREATE INDEX IF NOT EXISTS card_trades_to ON card_trades(to_user, status);
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

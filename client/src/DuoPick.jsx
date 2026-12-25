@@ -10,6 +10,7 @@ import { SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
 import { PlaylistCard } from './Music.jsx';
 import { ThemesRow, ProfileRow } from './Themes.jsx';
+import { TitlesRow } from './Cards.jsx';
 import { AssistantRow, CalendarRow, OurDatesRow, ShopRow, VaultRow } from './Extras.jsx';
 import { Avatar, useAvatar } from './ui.jsx';
 
@@ -104,6 +105,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
         <ShopRow />
         <ThemesRow hasCouple={false} />
         <ProfileRow me={me} />
+        <TitlesRow />
         <AssistantRow />
       </div>
       <section className="stage hero" aria-label={`Votre duo : ${me.name} et ${duo.name}`}>

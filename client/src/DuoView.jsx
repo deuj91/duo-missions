@@ -13,6 +13,7 @@ import { TogetherCard, SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
 import { PlaylistCard } from './Music.jsx';
 import { ThemesRow, ProfileRow } from './Themes.jsx';
+import { TitlesRow } from './Cards.jsx';
 import { AssistantRow, CalendarRow, LevelCard, OurDatesRow, ShopRow, VaultRow } from './Extras.jsx';
 import { dayKey } from '../../shared/challenges.js';
 
@@ -188,6 +189,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         <ShopRow />
         <ThemesRow hasCouple={true} />
         <ProfileRow me={me} />
+        <TitlesRow />
         <AssistantRow />
       </div>
       <section className="stage hero" aria-label="Votre duo">

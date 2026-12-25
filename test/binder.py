@@ -1,4 +1,4 @@
-"""Le classeur de cartes (onglet Collection) : 6 pages, une par série, tournées d'un glissement de droite à gauche ;
+"""Le classeur de cartes (onglet Collection) : 7 pages, une par série, tournées d'un glissement de droite à gauche ;
 cartes trouvées (toutes les raretés), à trouver (dos de carte + silhouette), secrètes ; détail en grand ; dévoilement.
 Run after `npm run build`:  python3 test/binder.py   (captures dans /tmp/binder)"""
 import asyncio, os, subprocess, time, json, urllib.request, tempfile, sys
@@ -61,10 +61,10 @@ async def main():
                         if not await rv.count(): break
                         await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(300)
                     await expect(rv).to_have_count(0)
-                print(f"• [{theme}] Classeur : 6 pages, 9 pochettes par page (la couverture + 8 cartes)")
+                print(f"• [{theme}] Classeur : 7 pages, 9 pochettes par page (la couverture + 8 cartes)")
                 bk = col.get_by_test_id("binder")
-                await expect(bk.get_by_test_id("binder-page")).to_have_count(6)
-                assert await col.locator(".pc").count() == 48
+                await expect(bk.get_by_test_id("binder-page")).to_have_count(7)
+                assert await col.locator(".pc").count() == 54
                 assert await bk.get_by_test_id("binder-page").first.locator(".tcard").count() == 9
                 await expect(bk.get_by_test_id("binder-page").first.locator(".cv-done")).to_contain_text("Complète")
                 await expect(col.locator(".bd-title")).to_have_text("Premiers pas")
@@ -93,8 +93,11 @@ async def main():
                 await expect(col.locator(".bd-title")).to_have_text("Premiers pas")
                 await col.get_by_role("button", name="Secrets, 1 sur 8").click(); await p.wait_for_timeout(900)
                 await expect(col.locator(".bd-title")).to_have_text("Secrets")
-                await expect(col.get_by_role("button", name="Page suivante")).to_be_disabled()
                 await p.screenshot(path=f"{SHOTS}/{theme}-secrets.png")
+                await col.get_by_role("button", name="Page suivante").click(); await p.wait_for_timeout(900)
+                await expect(col.locator(".bd-title")).to_have_text("Éphémères")
+                await expect(col.get_by_role("button", name="Page suivante")).to_be_disabled()
+                await col.get_by_role("button", name="Page précédente").click(); await p.wait_for_timeout(900)
                 await col.get_by_role("button", name="Page précédente").click(); await p.wait_for_timeout(900)
                 await expect(col.locator(".bd-title")).to_have_text("Fêtes et saisons")
 

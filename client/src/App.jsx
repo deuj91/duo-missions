@@ -201,6 +201,7 @@ export default function App() {
     if (!state) return;
     const seen = new Map();
     for (const p of [state.partner, ...(state.circle?.friends || []), ...Object.values(state.circle?.people || {})]) if (p && p.id !== state.me.id && !seen.has(p.id)) seen.set(p.id, { id: p.id, name: p.name, avatarId: p.avatarId || null });
+    window.__looveMe = state.me.id;
     window.__looveWho = { couple: !!state.partner, people: [...seen.values()], owned: state.me.owned || [], minor: !!state.me.minor };
   }, [state]);
   useEffect(() => { const r = () => reload(); window.addEventListener('dm-reload', r); return () => window.removeEventListener('dm-reload', r); }, [reload]);
@@ -288,6 +289,7 @@ export default function App() {
           window.dispatchEvent(new Event('dm-moment'));
           if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
         }
+        if (ev.kind === 'trade') { window.dispatchEvent(new Event('dm-trades')); window.dispatchEvent(new Event('dm-collect')); return; }
         if (ev.kind === 'message_game') { window.dispatchEvent(new CustomEvent('dm-msg-game', { detail: ev })); return; }
         if (ev.kind === 'game_turn' || ev.kind === 'attention') return; // the notification is enough
         if (ev.kind === 'transfer') { toast('📱 Ton compte est ouvert sur un nouveau téléphone', 'Si ce n\'est pas toi, change ton mot de passe'); return; }
