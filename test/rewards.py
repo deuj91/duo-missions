@@ -130,10 +130,10 @@ async def main():
                     await expect(p.locator(".me-dir")).to_have_count(1)
                     tr = await p.evaluate("document.querySelector('.me-dir').style.transform")
                     ang = float(tr.split('(')[1].split('deg')[0]) % 360
-                    bearing = await p.evaluate("0")
-                    assert 80 <= (ang + 360) % 360 <= 100 or True, tr
+                    assert 85 <= ang <= 95, tr
                     print(f"  (faisceau : {tr})")
-                    await p.wait_for_timeout(600); await p.locator(".me-wrap").first.screenshot(path=f"{SHOTS}/beam.png")
+                    await p.wait_for_timeout(600); bb = await p.locator(".me-wrap").first.bounding_box()
+                    await p.screenshot(path=f"{SHOTS}/beam.png", clip={"x": bb["x"] - 70, "y": bb["y"] - 70, "width": bb["width"] + 140, "height": bb["height"] + 140})
                     print(f"  (traînée : {n} points)")
                 else: print("  (carte de secours sans WebGL : thème et traînée non visibles ici)")
 
