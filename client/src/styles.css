@@ -3665,3 +3665,6 @@ html[dir=rtl] .bd-arrow { transform: scaleX(-1); } html[dir=rtl] .bd-folio { rig
 @keyframes card-zoom { from { transform: scale(.55); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .pc-zoom .tcard.big { animation: none; } }
 .pc-sheet-in .pc-ed-line { font: 600 13px/1.3 Oswald, Inter, sans-serif; letter-spacing: .04em; color: #ffd36b; opacity: 1; }
+/* the smallest phones (iPhone SE): the bottom bar fits exactly, nothing scrolls sideways */
+.shell .tabs button:not(.duo-tab) { min-width: 0; }
+@media (max-width: 340px) { .shell .tabs { grid-template-columns: 1fr 1fr 70px 1fr 1fr; } .shell .tabs button:not(.duo-tab) { font-size: 10px; } }
