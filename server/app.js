@@ -595,7 +595,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       const order = [...ALL_PIECES.filter(p => p.futur), ...ALL_PIECES.filter(p => !p.futur)].map(p => p.id);
       const list = only || order;
       if (process.env.ART_DUMP === '1') for (const id of list.filter(x => have.has(x))) { const [r] = await db.query('SELECT data FROM card_art WHERE id=$1', [id]); if (r) dumpArt(id, r.data); }
-      const todo = list.filter(id => !have.has(id));
+      // ART_REPAINT_BEFORE: the paintings older than this date are made again (a better model, say)
+      const before = process.env.ART_REPAINT_BEFORE ? new Date(process.env.ART_REPAINT_BEFORE) : null;
+      const old = before && !Number.isNaN(+before) ? new Set((await db.query('SELECT id FROM card_art WHERE at < $1', [before.toISOString()])).map(r => r.id)) : new Set();
+      const todo = list.filter(id => !have.has(id) || old.has(id));
       for (const id of todo) {
         let ok = false;
         for (let k = 0; k < 3 && !ok; k++) {
