@@ -3627,3 +3627,18 @@ html[dir=rtl] .bd-arrow { transform: scaleX(-1); } html[dir=rtl] .bd-folio { rig
 .loot-tx { flex: 1; min-width: 0; display: grid; gap: 1px; } .loot-tx small { font: 700 11.5px/1.2 var(--cond); letter-spacing: .06em; text-transform: uppercase; color: #ffd75e; }
 .loot-tx b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .loot-tx span { font-size: 12.5px; color: var(--mute); }
 .loot-banner.far .loot-tx small { color: var(--mute); }
+/* painted illustrations: they fill the window, breathe slowly (a camera that drifts) and catch a sweeping light */
+.card-photo { position: absolute; inset: 0; overflow: hidden; display: block; border-radius: inherit; }
+.card-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transform-origin: 50% 40%; animation: cp-drift 14s ease-in-out infinite alternate; user-select: none; -webkit-user-drag: none; }
+.tcard.big .card-photo img { animation: none; transform: scale(1.08) translate(calc(var(--px, 0px) * -1.2), calc(var(--py, 0px) * -1.2)); transition: transform .15s ease-out; }
+.card-photo .cp-light { position: absolute; inset: -30%; background: linear-gradient(115deg, transparent 42%, rgb(255 255 255 / .18) 50%, transparent 58%); animation: cp-light 7s ease-in-out infinite; mix-blend-mode: screen; pointer-events: none; }
+.card-photo.sil img { filter: brightness(.16) saturate(.3) blur(1.5px); animation: none; }
+.card-photo.sil .cp-light, .card-photo.still .cp-light { display: none; }
+.card-photo.still img { animation: none; }
+.bd-page:not(.cur) .card-photo img, .bd-page:not(.cur) .cp-light { animation-play-state: paused; }
+@keyframes cp-drift { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.12) translate(-2%, -1.5%); } }
+@keyframes cp-light { 0%, 55% { transform: translateX(-60%); } 100% { transform: translateX(60%); } }
+@media (prefers-reduced-motion: reduce) { .card-photo img, .card-photo .cp-light { animation: none !important; } }
+.tc-sil.art:has(.card-photo) { position: absolute; inset: 0; width: auto; height: auto; opacity: 1; filter: none; border-radius: inherit; overflow: hidden; }
+.tc-sil:has(.card-photo) { opacity: 1; filter: none; }
+.tr-art .card-photo, .lim-art .card-photo { position: relative; width: 100%; height: 100%; }

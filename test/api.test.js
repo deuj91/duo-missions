@@ -2956,3 +2956,25 @@ test('v17 : sagas (440 chapitres racontés) et trésors des lieux de prestige', 
     assert.equal((await c2('POST', '/api/loot/claim', { gid: 'resto', lat: 35.1730, lng: 33.36 }, a)).status, 403);
   } finally { srv2.close(); }
 });
+
+test('illustrations peintes : le serveur fait peindre une carte, la garde et la sert', async () => {
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(20000, 7)]);
+  const asked = [];
+  const fetchImpl = async url => { asked.push(String(url)); return new Response(jpg, { status: 200, headers: { 'content-type': 'image/jpeg' } }); };
+  process.env.ART_URL = 'https://art.test/prompt/'; process.env.ADMIN_EMAILS = 'art@art.fr';
+  const app2 = createApp({ db, secret: 'test-secret', fetchImpl, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  try {
+    const t = (await (await fetch(B + '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'art@art.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1990 }) })).json()).token;
+    const h = { 'content-type': 'application/json', authorization: `Bearer ${t}` };
+    assert.equal((await fetch(B + '/api/card-art/f-vaisseaux-03')).status, 404);
+    await fetch(B + '/api/admin/art/start', { method: 'POST', headers: h, body: JSON.stringify({ ids: ['f-vaisseaux-03'] }) });
+    for (let i = 0; i < 40 && !(await (await fetch(B + '/api/card-art')).json()).ids.includes('f-vaisseaux-03'); i++) await new Promise(w => setTimeout(w, 100));
+    const img = await fetch(B + '/api/card-art/f-vaisseaux-03');
+    assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/jpeg'); assert.match(img.headers.get('cache-control'), /immutable/);
+    assert.ok(asked[0].startsWith('https://art.test/prompt/')); assert.match(decodeURIComponent(asked[0]), /baby dragon/);
+    const st = await (await fetch(B + '/api/admin/art', { headers: h })).json();
+    assert.ok(st.have >= 1 && st.total === 494);
+  } finally { srv2.close(); delete process.env.ART_URL; delete process.env.ADMIN_EMAILS; }
+});

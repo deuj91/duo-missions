@@ -20,6 +20,7 @@ import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack } from '../shared/cards.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
+import { artPrompt } from '../shared/artPrompts.js';
 import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf, COIN_PACKS, coinPack, euros } from '../shared/extras.js';
 import { HELP, findHelp } from '../shared/help.js';
 import { joinPage, joinScript } from './pages/join.js';
@@ -557,6 +558,56 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [m] = await db.query(`SELECT count(*)::int AS missions, count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS week FROM missions`);
     res.json({ users: u, missions: m, uptime: Math.round(process.uptime()), errors: errors.map(e => ({ fp: e.fp, kind: e.kind, place: e.place, message: e.message, stack: e.stack, build: e.build, ua: e.ua, count: e.count, users: e.users, firstAt: e.first_at, lastAt: e.last_at })) });
   });
+  /* ---------- painted card illustrations: an image AI (Pollinations, free, no key) paints each card once, on the server ---------- */
+  const ART_URL = process.env.ART_URL || 'https://image.pollinations.ai/prompt/';
+  const art = { ids: null, running: false, done: 0, failed: 0, last: null, error: null };
+  const artIds = async () => { if (!art.ids) art.ids = new Set((await db.query('SELECT id FROM card_art')).map(r => r.id)); return art.ids; };
+  async function paintOne(id) {
+    const ap = artPrompt(id);
+    if (!ap) return false;
+    const url = `${ART_URL}${encodeURIComponent(ap.prompt)}?width=512&height=720&seed=${ap.seed}&model=flux&nologo=true&private=true&enhance=false`;
+    const r = await fetchImpl(url, { signal: AbortSignal.timeout(180_000), headers: { accept: 'image/*' } }).catch(e => ({ ok: false, status: e.name }));
+    if (!r.ok) throw new Error(`image ${r.status}`);
+    const mime = (r.headers.get('content-type') || '').split(';')[0];
+    if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error(`type ${mime}`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 8000 || buf.length > 3_000_000) throw new Error(`taille ${buf.length}`);
+    await db.query('INSERT INTO card_art(id, mime, data, prompt) VALUES($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, at=now()', [id, mime, buf, ap.prompt]);
+    (await artIds()).add(id);
+    return true;
+  }
+  // the sagas first (chapter order), then the base cards; one at a time, gently (the free service limits the pace)
+  async function artJob({ only = null, delay = Number(process.env.ART_DELAY || 4000) } = {}) {
+    if (art.running) return;
+    art.running = true; art.error = null;
+    try {
+      const have = await artIds();
+      const order = [...ALL_PIECES.filter(p => p.futur), ...ALL_PIECES.filter(p => !p.futur)].map(p => p.id);
+      const todo = (only || order).filter(id => only || !have.has(id));
+      for (const id of todo) {
+        let ok = false;
+        for (let k = 0; k < 3 && !ok; k++) {
+          try { ok = await paintOne(id); art.done++; art.last = id; } catch (e) { art.error = `${id}: ${e.message}`; await new Promise(w => setTimeout(w, delay * (k + 2))); }
+        }
+        if (!ok) art.failed++;
+        await new Promise(w => setTimeout(w, delay));
+      }
+    } finally { art.running = false; logger.log?.(`illustrations : ${art.done} peintes, ${art.failed} ratées`); }
+  }
+  if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? process.env.ART_ONLY.split(',').map(x => x.trim()).filter(Boolean) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
+  app.get('/api/card-art', async (req, res) => { res.set('cache-control', 'public, max-age=300'); res.json({ ids: [...(await artIds())] }); });
+  app.get('/api/card-art/:id', async (req, res) => {
+    const [r] = await db.query('SELECT mime, data, at FROM card_art WHERE id=$1', [String(req.params.id)]);
+    if (!r) return res.status(404).json({ error: 'Pas encore peinte' });
+    res.set('cache-control', 'public, max-age=31536000, immutable').type(r.mime).send(r.data);
+  });
+  app.get('/api/admin/art', auth, adminOnly, async (req, res) => res.json({ have: (await artIds()).size, total: ALL_PIECES.length, running: art.running, done: art.done, failed: art.failed, last: art.last, error: art.error }));
+  app.post('/api/admin/art/start', auth, adminOnly, async (req, res) => {
+    const only = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(id => artPrompt(id)).slice(0, 600) : null;
+    artJob({ only }).catch(e => logger.warn?.(`illustrations : ${e.message}`));
+    res.json({ started: true });
+  });
+
   // admins: every card of the collection in their own binder (to look at them all), marked as seen
   app.post('/api/admin/unlock-cards', auth, adminOnly, async (req, res) => {
     const ids = ALL_PIECES.map(p => p.id);

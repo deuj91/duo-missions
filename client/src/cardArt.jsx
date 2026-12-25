@@ -4,6 +4,7 @@ import { ART2 } from './cardArt2.jsx';
 import { ART3 } from './cardArt3.jsx';
 import { ART4 } from './cardArt4.jsx';
 import { sagaArt } from './saga/index.jsx';
+import { usePhotos, photoUrl } from './cardPhoto.js';
 
 /* Loove's own card illustrations (original vector art). Every drawing is made of layers that move:
    a halo that breathes, the subject that floats above its shadow, a light that sweeps, sparkles.
@@ -218,6 +219,9 @@ export const isScene = id => SCENES.has(id) || isFutur(id);
 /** The illustration of a card (or null when it has none yet: the card then shows its emoji). */
 export function CardArt({ id, still = false, sil = false }) {
   const raw = useId().replace(/:/g, '');
+  const photos = usePhotos();
+  // the painted illustration, when the server has it: it lives (slow camera, light) and stays veiled until found
+  if (photos.has(id)) return <span className={`card-photo${sil ? ' sil' : ''}${still ? ' still' : ''}`} aria-hidden="true"><img src={photoUrl(id)} alt="" loading="lazy" decoding="async" draggable="false" /><i className="cp-light" /></span>;
   const fx = isFutur(id);
   const draw = fx ? sagaArt(id) : ART[id];
   if (!draw) return null;
