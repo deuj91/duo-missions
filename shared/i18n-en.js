@@ -1,5 +1,7 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "Revenir à la taille normale": "Back to normal size",
+  "Première édition · ": "First edition · ",
   "La Saga des Dragons": "The Dragon Saga",
   "Une jeune bergère trouve un œuf de dragon. Des siècles après la chute des dragons, leur histoire recommence.": "A young shepherdess finds a dragon egg. Centuries after the dragons fell, their story begins again.",
   "5 chapitres de « La Saga des Dragons »": "5 chapters of « The Dragon Saga »",
@@ -1995,6 +1997,13 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["Exemplaire n° {} sur {} dans le monde", "Copy no. {} of {} in the world"],
+
+  ["Agrandir l'image : {}", "Enlarge the picture: {}"],
+
+  ["N° {}", "No. {}"],
+  [" · N° {} sur {} au monde", " · No. {} of {} in the world"],
+
   ["Chapitre {}", "Chapter {}"],
   ["{} chapitres sur {}", "{} chapters out of {}"],
   ["{} chapitre sur {}", "{} chapter out of {}"],

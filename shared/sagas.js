@@ -20,7 +20,7 @@ export const SAGAS = [
       "L'Envol|Ember grandit vite. Un matin, il s'élève enfin au-dessus des nuages.|dragon.fly|aube nuages",
       "Au-dessus du monde|Lyra monte sur son dos. Le royaume entier défile sous eux.|dragon.fly|jour montagnes",
       "La Cité des Falaises|Ils découvrent une ville taillée dans la roche, où l'on vénère encore les dragons.|castle.cliff|couchant falaise",
-      "La Prêtresse|Une vieille prêtresse reconnaît Ember : il descend du Roi Dragon.|figure.hood|grotte temple etincelles",
+      "La Prêtresse|Une vieille prêtresse reconnaît Ember : il descend du Roi Dragon.|figure.priestess|grotte temple etincelles",
       "Le Sang des Rois|Sur les murs, une fresque montre Ember… il y a mille ans.|dragon.head|or temple poussiere",
       "Le Trésor oublié|Sous la cité dort le trésor des dragons, gardé par le silence.|hoard.gold|grotte grotte etincelles",
       "L'Épée dans la pierre|Au cœur du trésor, une épée attend la main d'une bergère.|sword.stone|grotte grotte etincelles",

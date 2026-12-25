@@ -12,7 +12,7 @@ const pad = (n, total = 99) => String(n).padStart(String(total).length, '0');
 
 /** A collectible card: a frame in its rarity, the art over the series' colours, the number, the rarity gems.
  *  Found: full colour (holographic shine on rare and up). To find: the back of the card, in its sleeve, with the silhouette. */
-function Card({ p, n, total, series, big = false, onOpen }) {
+function Card({ p, n, total, series, big = false, bare = false, onOpen }) {
   const ref = useRef(null);
   const hidden = !p.have;
   // a big card leans towards the finger and its foil follows
@@ -28,7 +28,7 @@ function Card({ p, n, total, series, big = false, onOpen }) {
   const Tag = big ? 'div' : 'button';
   return (
     <Tag ref={ref} {...(big ? { role: 'img' } : { type: 'button', onClick: () => onOpen?.(p) })} aria-label={label} data-testid="piece"
-      className={`pc tcard ${p.r} s-${series}${p.have ? ' have' : ' locked'}${p.secret ? ' secret' : ''}${p.isNew ? ' new' : ''}${big ? ' big' : ''}${p.shiny ? ' shiny' : ''}${p.limited ? ' limited' : ''}${p.futur ? ' fx' : ''}`}
+      className={`pc tcard ${p.r} s-${series}${p.have ? ' have' : ' locked'}${p.secret ? ' secret' : ''}${p.isNew ? ' new' : ''}${big ? ' big' : ''}${p.shiny ? ' shiny' : ''}${p.limited ? ' limited' : ''}${p.futur ? ' fx' : ''}${bare ? ' bare' : ''}`}
       style={{ '--rc': RARITY[p.r].color }} onPointerMove={tilt} onPointerLeave={rest} onPointerUp={rest}>
       {hidden ? (
         <span className="tc-back" aria-hidden="true">
@@ -43,7 +43,8 @@ function Card({ p, n, total, series, big = false, onOpen }) {
           {p.futur && <span className="tc-ch">{`Chapitre ${futurOf(p.id)?.chapter || ''}`}</span>}
           <span className="tc-top"><b>{p.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[p.r])}</i></span>
           <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className={`tc-ill${isScene(p.id) ? ' scene' : ''}`}><CardArt id={p.id} big={!!big} /></span> : <span className="tc-e">{p.e}</span>}</span>
-          {big && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.futur ? futurOf(p.id)?.text : p.how}</span>}
+          {p.no && <span className={`tc-ed${p.no <= 10 ? ' first' : ''}`} data-testid="tc-ed">{p.no <= 10 && big ? 'Première édition · ' : ''}{`N° ${p.no}`}</span>}
+          {big && !bare && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.futur ? futurOf(p.id)?.text : p.how}</span>}
           <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'LOOVE'}</span></span>
           {p.r !== 'commune' && <span className="tc-holo" />}
           <span className="tc-glare" />
@@ -58,13 +59,24 @@ function Card({ p, n, total, series, big = false, onOpen }) {
 
 function PieceSheet({ c, onClose }) {
   const { p } = c;
+  // a found card can be looked at up close: one tap on it shows the painting big (name only), another tap brings it back
+  const [zoom, setZoom] = useState(false);
+  const canZoom = p.have && !p.secret;
   return createPortal(
     <div className="pc-sheet" role="dialog" aria-modal="true" aria-label={p.secret ? 'Carte secrète' : p.name} onClick={onClose} data-testid="piece-sheet">
-      <div className="pc-sheet-in" onClick={e => e.stopPropagation()}>
-        <Card {...c} big />
+      {zoom && (
+        <button type="button" className="pc-zoom" onClick={e => { e.stopPropagation(); setZoom(false); }} aria-label="Revenir à la taille normale" data-testid="card-zoom">
+          <Card {...c} big bare />
+        </button>
+      )}
+      <div className={`pc-sheet-in${zoom ? ' behind' : ''}`} onClick={e => e.stopPropagation()}>
+        {canZoom
+          ? <button type="button" className="pc-zoomable" onClick={() => setZoom(true)} aria-label={`Agrandir l'image : ${p.name}`} data-testid="card-zoom-open"><Card {...c} big /></button>
+          : <Card {...c} big />}
         <h3>{p.secret ? 'Carte secrète' : p.name}</h3>
         <span className="pc-rar" style={{ color: RARITY[p.r].color }}>{RARITY[p.r].name}</span>
         <p>{p.secret ? 'Elle se dévoile quand tu la trouves. Explore Loove à des moments inattendus…' : p.have ? `Trouvée le ${fmt(p.at)}` : p.how}</p>
+        {p.have && p.no && <p className="pc-ed-line" data-testid="pc-ed-line">{`Exemplaire n° ${p.no} sur ${p.owners} dans le monde`}</p>}
         {p.have && (p.extra > 0 || p.shiny > 0) && <p className="muted small">{[p.extra > 0 ? `${p.extra} doublon${p.extra > 1 ? 's' : ''} à échanger` : '', p.shiny > 0 ? `${p.shiny} brillante${p.shiny > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>}
         {!p.have && p.progress && <div className="pc-prog"><span className="pc-bar big"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span><small>{p.progress.cur} / {p.progress.goal}</small></div>}
         <button className="btn" onClick={onClose}>Fermer</button>

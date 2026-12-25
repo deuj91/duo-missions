@@ -139,6 +139,7 @@ function Figure({ c, kind = 'stand', x = 50, y = 80, s = 1, flip = false, light 
 }
 const figureSubj = (v, c, R) => {
   const group = (kinds, n, base = 0.9) => Array.from({ length: n }, (_, i) => <Figure key={i} c={c} kind={kinds[i % kinds.length]} x={f1(14 + (72 / (n - 1)) * i + (R() - 0.5) * 4)} y={f1(80 + (i % 2) * 3)} s={f1(base * (0.8 + R() * 0.3))} flip={i % 2 === 0} />);
+  if (v === 'priestess') v = 'elder';
   switch (v) {
     case 'army': return <>{group(['knight', 'stand', 'knight', 'cape'], 7, 0.8)}</>;
     case 'crowd': return <>{group(['stand', 'girl', 'detective', 'old', 'android'], 6, 0.9)}</>;

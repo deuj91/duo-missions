@@ -42,6 +42,7 @@ async def main():
                             if p["id"] in FOUND:
                                 p.update({"have": True, "at": "2026-12-24T10:00:00Z"})
                                 if p["id"].endswith("-07"): p.update({"extra": 2, "shiny": 1})
+                                if p["id"].startswith("f-"): p.update({"no": 3 if p["id"].endswith(("-15", "-30")) else 42, "owners": 57})
                     d["found"] = len(FOUND)
                     await route.fulfill(json=d)
                 await c.route("**/api/collection*", fake)
@@ -115,6 +116,15 @@ async def main():
                 sh = p.get_by_test_id("piece-sheet"); await expect(sh).to_be_visible()
                 await expect(sh.locator(".tcard.big.fx .card-art.scene")).to_be_visible()
                 await p.wait_for_timeout(700); await p.screenshot(path=f"{SHOTS}/{theme}-big.png")
+                await expect(sh.get_by_test_id("pc-ed-line")).to_have_text("Exemplaire n° 3 sur 57 dans le monde")
+                # a tap on the card: its painting big, with its name and no text; another tap: back to normal
+                await sh.get_by_test_id("card-zoom-open").click()
+                z = p.get_by_test_id("card-zoom"); await expect(z).to_be_visible()
+                await expect(z.locator(".tc-txt")).to_have_count(0); await expect(z.locator(".tc-top b")).to_be_visible()
+                await p.wait_for_timeout(500)
+                bw = (await z.locator(".tcard").bounding_box())["width"]; assert bw > 340, bw
+                await p.screenshot(path=f"{SHOTS}/{theme}-zoom.png")
+                await z.click(); await expect(z).to_have_count(0); await expect(sh.locator(".tc-txt")).to_be_visible()
                 await sh.get_by_role("button", name="Fermer").click()
                 print("• Carte légendaire futuriste en grand")
                 # the booster shop

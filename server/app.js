@@ -3327,6 +3327,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     const total = ALL_PIECES.length;
     const inv = new Map((await db.query('SELECT piece, extra, shiny FROM card_inv WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
+    // collector: the edition number of each saga card (1 = the first person in the world to find it) and how many exist
+    const nos = new Map((await db.query(`SELECT piece, no, owners FROM (SELECT piece, user_id, ROW_NUMBER() OVER (PARTITION BY piece ORDER BY at, user_id)::int AS no, COUNT(*) OVER (PARTITION BY piece)::int AS owners
+      FROM collection_found WHERE piece LIKE 'f-%') x WHERE user_id=$1`, [user.id])).map(r => [r.piece, r]));
     const local = localNow(user.tz);
     const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, ...(sr.futur ? { futur: true, synopsis: sr.synopsis } : {}), items: sr.items.map(p => {
       const h = have.get(p.id);
@@ -3337,7 +3340,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies,
           limited: { active: ev.active, ...(ev.ends ? { ends: ev.ends.toISOString() } : {}), ...(ev.opens ? { opens: ev.opens.toISOString() } : {}) }, ...(h ? { edition: new Date(h.at).getFullYear() } : {}) };
       }
-      if (p.futur) return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, futur: true, ...(h ? { at: iso(h.at), ...(h.seen ? {} : { isNew: true }) } : {}), ...copies };
+      if (p.futur) {
+        const nb = nos.get(p.id);
+        return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, futur: true, ...(h ? { at: iso(h.at), ...(h.seen ? {} : { isNew: true }) } : {}), ...(h && nb ? { no: nb.no, owners: nb.owners } : {}), ...copies };
+      }
       const [k, n] = p.rule;
       const cur = Math.min(val(p.rule), n);
       if (!h && p.secret) return { id: p.id, r: p.r, secret: true, have: false };

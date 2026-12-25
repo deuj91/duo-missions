@@ -2905,6 +2905,10 @@ test('v16 : emotes, cadres de story, traînée, avatar, boutique des récompense
       assert.equal((await c2('POST', '/api/admin/unlock-cards', {}, a)).body.total, 494);
       const col = (await c2('GET', '/api/collection', null, a)).body;
       assert.equal(col.found, 494); assert.ok(col.series.every(s => s.items.every(p => p.have && !p.isNew)));
+      // collector: each saga card carries its edition number (a was the first in the world)
+      const fx = col.series.find(s => s.futur).items[0];
+      assert.equal(fx.no, 1); assert.equal(fx.owners, 1);
+      assert.equal((await c2('POST', '/api/admin/unlock-cards', {}, b)).status, 404);
     } finally { delete process.env.ADMIN_EMAILS; }
   } finally { srv2.close(); }
 });
