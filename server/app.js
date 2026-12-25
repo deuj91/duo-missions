@@ -574,7 +574,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (buf.length < 8000 || buf.length > 3_000_000) throw new Error(`taille ${buf.length}`);
     await db.query('INSERT INTO card_art(id, mime, data, prompt) VALUES($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, at=now()', [id, mime, buf, ap.prompt]);
     (await artIds()).add(id);
+    logger.log?.(`illustration peinte : ${id} (${Math.round(buf.length / 1024)} Ko)`);
+    if (process.env.ART_DUMP === '1') dumpArt(id, buf);
     return true;
+  }
+  // to look at the paintings from the team's tools: the image written in the logs, in pieces (only when ART_DUMP=1)
+  function dumpArt(id, buf) {
+    const b = buf.toString('base64'), n = Math.ceil(b.length / 3500);
+    for (let i = 0; i < n; i++) logger.log?.(`ARTDUMP ${id} ${i + 1}/${n} ${b.slice(i * 3500, (i + 1) * 3500)}`);
   }
   // the sagas first (chapter order), then the base cards; one at a time, gently (the free service limits the pace)
   async function artJob({ only = null, delay = Number(process.env.ART_DELAY || 4000) } = {}) {
@@ -583,11 +590,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     try {
       const have = await artIds();
       const order = [...ALL_PIECES.filter(p => p.futur), ...ALL_PIECES.filter(p => !p.futur)].map(p => p.id);
-      const todo = (only || order).filter(id => only || !have.has(id));
+      const list = only || order;
+      if (process.env.ART_DUMP === '1') for (const id of list.filter(x => have.has(x))) { const [r] = await db.query('SELECT data FROM card_art WHERE id=$1', [id]); if (r) dumpArt(id, r.data); }
+      const todo = list.filter(id => !have.has(id));
       for (const id of todo) {
         let ok = false;
         for (let k = 0; k < 3 && !ok; k++) {
-          try { ok = await paintOne(id); art.done++; art.last = id; } catch (e) { art.error = `${id}: ${e.message}`; await new Promise(w => setTimeout(w, delay * (k + 2))); }
+          try { ok = await paintOne(id); art.done++; art.last = id; } catch (e) { art.error = `${id}: ${e.message}`; logger.warn?.(`illustration ratée : ${art.error}`); await new Promise(w => setTimeout(w, delay * (k + 2))); }
         }
         if (!ok) art.failed++;
         await new Promise(w => setTimeout(w, delay));
