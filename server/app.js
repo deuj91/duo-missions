@@ -17,8 +17,9 @@ import { stickerOf, STICKERS } from '../shared/stickers.js';
 import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } from '../shared/unlocks.js';
 import { profilePage, profileMissing } from './pages/profile.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
-import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf } from '../shared/cards.js';
+import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack } from '../shared/cards.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
+import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
 import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf, COIN_PACKS, coinPack, euros } from '../shared/extras.js';
 import { HELP, findHelp } from '../shared/help.js';
 import { joinPage, joinScript } from './pages/join.js';
@@ -370,7 +371,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!token) return res.status(401).json({ error: 'Connexion requise' });
     let sub, v;
     try { ({ sub, v } = jwt.verify(String(token), secret)); } catch { return res.status(401).json({ error: 'Session expirée, reconnecte-toi' }); }
-    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v, share_battery, sos_contacts, battery, birth_date, birth_year, lang FROM users WHERE id=$1', [sub]);
+    const [u] = await db.query('SELECT id, email, name, couple_id, slot, avatar_id, share_loc, pay_revolut, pay_paypal, tz, gender, place_alerts, invite_code, token_v, share_battery, sos_contacts, battery, birth_date, birth_year, lang, trail, avatar_look FROM users WHERE id=$1', [sub]);
     if (!u) return res.status(401).json({ error: 'Compte introuvable' });
     // a password change signs out every other phone
     if ((v || 0) !== (u.token_v || 0)) return res.status(401).json({ error: 'Session expirée, reconnecte-toi' });
@@ -562,6 +563,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const me = { admin: isAdmin(user) || undefined, id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
       sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null, birthYear: user.birth_year || null, minAge: MIN_AGE, tier: (await loyaltyOf(user.id)).tier, owned: [...(await ownedOf(user.id))], ...(minorOf(user) ? { minor: true } : {}),
+      trail: trailOf(user.trail) ? user.trail : null, look: lookOf(user),
       pay: { revolut: user.pay_revolut || '', paypal: user.pay_paypal || '' } };
     // every mission I gave or received, with my couple or my friends
     const myMissions = async () => {
@@ -586,7 +588,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cid = user.couple_id;
     const [[couple], members, mine, rewards, purchases, txs] = await Promise.all([
       db.query("SELECT id, code, goal_title, goal_target, accent, to_char(together_since, 'YYYY-MM-DD') AS together_since FROM couples WHERE id=$1", [cid]),
-      db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date, paused_until, status_emoji, status_text, status_until, title FROM users WHERE couple_id=$1', [cid]),
+      db.query('SELECT id, name, slot, avatar_id, tier, share_loc, loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at, pay_revolut, pay_paypal, seen_at, battery, battery_charging, battery_at, share_battery, birth_date, paused_until, status_emoji, status_text, status_until, title, trail, avatar_look FROM users WHERE couple_id=$1', [cid]),
       myMissions(),
       db.query('SELECT * FROM rewards WHERE couple_id=$1 AND active ORDER BY cost', [cid]),
       db.query('SELECT * FROM purchases WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 200', [cid]),
@@ -604,7 +606,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, tier: m.tier || 'bronze', sharing: !!m.share_loc,
       location: m.share_loc && !pausedNow(m) && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
       battery: batteryOf(m), status: statusOf(m), ...(titleOf(m.title) ? { title: titleOf(m.title).name } : {}),
-      ...(m.share_loc && !pausedNow(m) && isDriving(m) ? { driving: true } : {}),
+      ...(m.share_loc && !pausedNow(m) && isDriving(m) ? { driving: true } : {}), ...(trailOf(m.trail) ? { trail: m.trail } : {}), look: lookOf(m),
       pay: { revolut: m.pay_revolut || '', paypal: m.pay_paypal || '' },
       online: isOnline(m.id), seenAt: seen.has(m.id) ? new Date(seen.get(m.id)).toISOString() : iso(m.seen_at) || null,
       birthday: m.birth_date ? m.birth_date.slice(5) : null, // day and month only: the year (age) stays private
@@ -2000,7 +2002,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const mine = s.user_id === me;
     const v = views.filter(x => x.story_id === s.id);
     return { id: s.id, kind: s.kind, caption: s.caption, secs: s.secs || null, at: iso(s.created_at), expiresAt: iso(s.expires_at), media: s.media_id,
-      ...(s.kind === 'text' ? { bg: s.bg || 0 } : {}), ...(mine ? { audience: s.audience || 'all' } : {}),
+      ...(s.kind === 'text' ? { bg: s.bg || 0 } : {}), ...(mine ? { audience: s.audience || 'all' } : {}), ...(s.frame ? { frame: s.frame } : {}),
       ...(s.place_lat != null ? { place: { name: s.place_name || '', lat: s.place_lat, lng: s.place_lng } } : {}),
       seen: mine || v.some(x => x.user_id === me), liked: v.some(x => x.user_id === me && x.liked),
       ...(mine ? { views: v.length, likes: v.filter(x => x.liked).length } : {}) };
@@ -2032,11 +2034,17 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Lieu invalide');
       pl = { name: optText(b.place.name, 'Nom du lieu', 120) || '', lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 };
     }
+    let frame = null; // an animated frame bought in the shop
+    if (b.frame) {
+      if (!frameOf(String(b.frame))) fail(400, 'Cadre inconnu');
+      if (!(await ownedOf(req.user.id)).has(`sframe-${b.frame}`)) fail(403, 'Cadre à débloquer dans la boutique');
+      frame = String(b.frame);
+    }
     const mid = buf ? crypto.randomUUID() : null;
     if (buf) await db.query('INSERT INTO story_media(id,owner,mime,data) VALUES($1,$2,$3,$4)', [mid, req.user.id, mime, buf]);
     const bg = kind === 'text' ? Math.max(0, Math.min(7, Math.round(Number(b.bg) || 0))) : null;
-    const [s] = await db.query('INSERT INTO stories(id,user_id,media_id,kind,caption,secs,expires_at,place_name,place_lat,place_lng,audience,bg) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *',
-      [crypto.randomUUID(), req.user.id, mid, kind, caption, secs, new Date(Date.now() + perk.storyHours * 3600e3).toISOString(), pl?.name ?? null, pl?.lat ?? null, pl?.lng ?? null, audience, bg]);
+    const [s] = await db.query('INSERT INTO stories(id,user_id,media_id,kind,caption,secs,expires_at,place_name,place_lat,place_lng,audience,bg,frame) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *',
+      [crypto.randomUUID(), req.user.id, mid, kind, caption, secs, new Date(Date.now() + perk.storyHours * 3600e3).toISOString(), pl?.name ?? null, pl?.lat ?? null, pl?.lng ?? null, audience, bg, frame]);
     notifyUsers(await audienceOf(req.user, audience), { kind: 'story', by: req.user.id, id: s.id });
     res.status(201).json(mapStory(s, req.user.id));
   });
@@ -2703,14 +2711,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   // everything about the people around someone: partner, friends, circles, and every conversation with its unread count
   async function circleFor(user, partner) {
-    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, u.paused_until, u.status_emoji, u.status_text, u.status_until, u.title, f.created_at AS since FROM friendships f
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, u.paused_until, u.status_emoji, u.status_text, u.status_until, u.title, u.avatar_look, f.created_at AS since FROM friendships f
       JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE (f.user_a=$1 OR f.user_b=$1) ORDER BY u.name`, [user.id]);
     const circles = await db.query(`SELECT c.id, c.name, c.emoji, c.created_at, cm.joined_at, cm.last_read_at FROM circles c JOIN circle_members cm ON cm.circle_id=c.id AND cm.user_id=$1 ORDER BY c.created_at`, [user.id]);
-    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, u.status_emoji, u.status_text, u.status_until, u.title FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
+    const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, u.status_emoji, u.status_text, u.status_until, u.title, u.avatar_look FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
     const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [user.id])).map(r => [r.target, r.name]));
     for (const u of [...friends, ...members]) if (nicks.has(u.id) && !u.realName) { u.realName = u.name; u.name = nicks.get(u.id); }
     const person = (u, relation) => ({ id: u.id, name: u.name, ...(u.realName ? { realName: u.realName } : {}), avatarId: u.avatar_id || null, tier: u.tier || 'bronze', relation, online: isOnline(u.id),
-      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(statusOf(u) ? { status: statusOf(u) } : {}), ...(titleOf(u.title) ? { title: titleOf(u.title).name } : {}), ...(u.share_loc && !pausedNow(u) && isDriving(u) ? { driving: true } : {}) });
+      seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(statusOf(u) ? { status: statusOf(u) } : {}), ...(titleOf(u.title) ? { title: titleOf(u.title).name } : {}), ...(u.share_loc && !pausedNow(u) && isDriving(u) ? { driving: true } : {}), ...(lookOf(u) ? { look: lookOf(u) } : {}) });
     const friendIds = new Set(friends.map(f => f.id));
     const rel = id => (partner && id === partner.id ? 'couple' : friendIds.has(id) ? 'friend' : 'circle');
     const convs = [];
@@ -3202,7 +3210,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const fresh2 = [];
     const val = ([k]) => (k.startsWith('mark:') ? (st.marks.has(k.slice(5)) ? 1 : 0) : k === 'since' ? st.since : Number(st[k]) || 0);
     for (const p of ALL_PIECES) {
-      if (have.has(p.id) || p.limited) continue;
+      if (have.has(p.id) || p.limited || p.futur) continue;
       const [k, n] = p.rule;
       const ok = k === 'since' ? st.since > 0 : val(p.rule) >= n;
       if (!ok) continue;
@@ -3216,7 +3224,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const total = ALL_PIECES.length;
     const inv = new Map((await db.query('SELECT piece, extra, shiny FROM card_inv WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
     const local = localNow(user.tz);
-    const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, items: sr.items.map(p => {
+    const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, ...(sr.futur ? { futur: true } : {}), items: sr.items.map(p => {
       const h = have.get(p.id);
       const iv = inv.get(p.id);
       const copies = { ...(iv?.extra ? { extra: iv.extra } : {}), ...(iv?.shiny ? { shiny: iv.shiny } : {}) };
@@ -3225,6 +3233,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies,
           limited: { active: ev.active, ...(ev.ends ? { ends: ev.ends.toISOString() } : {}), ...(ev.opens ? { opens: ev.opens.toISOString() } : {}) }, ...(h ? { edition: new Date(h.at).getFullYear() } : {}) };
       }
+      if (p.futur) return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, futur: true, ...(h ? { at: iso(h.at), ...(h.seen ? {} : { isNew: true }) } : {}), ...copies };
       const [k, n] = p.rule;
       const cur = Math.min(val(p.rule), n);
       if (!h && p.secret) return { id: p.id, r: p.r, secret: true, have: false };
@@ -3243,8 +3252,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
   /* ==================== v15: daily booster, 7-day reward, limited cards, trades, titles ==================== */
-  const BASE_PIECES = ALL_PIECES.filter(p => !p.limited);
-  const BOOSTER_POOL = BASE_PIECES.filter(p => !p.secret);
+  const BASE_PIECES = ALL_PIECES.filter(p => !p.limited && !p.futur);
+  const BOOSTER_POOL = ALL_PIECES.filter(p => !p.limited && !p.secret);
+  const POOLS = { all: BOOSTER_POOL, futur: BOOSTER_POOL.filter(p => p.futur) };
+  const poolOf = k => POOLS[k] || (POOLS[k] = BOOSTER_POOL.filter(p => p.series === k));
   const rollRarity = () => { let x = crypto.randomInt(100); for (const [r, w] of BOOSTER_ODDS) { if (x < w) return r; x -= w; } return 'commune'; };
   // give a card: the first copy goes in the binder, the next ones are doubles (shiny ones counted too)
   async function giveCard(uid, piece, shiny = false, q = db.query.bind(db)) {
@@ -3254,20 +3265,23 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     colCache.delete(uid);
     return !!first;
   }
-  function drawCard(minRarity = null) {
+  function drawCard(minRarity = null, poolKey = 'all') {
     const order = Object.keys(RARITY);
     let r = rollRarity();
     if (minRarity && order.indexOf(r) < order.indexOf(minRarity)) r = minRarity;
-    const pool = BOOSTER_POOL.filter(p => p.r === r);
+    const all = poolOf(poolKey);
+    let pool = all.filter(p => p.r === r);
+    for (let i = order.indexOf(r) - 1; !pool.length && i >= 0; i--) pool = all.filter(p => p.r === order[i]); // a small series may lack a rarity
+    if (!pool.length) pool = all;
     return pool[crypto.randomInt(pool.length)];
   }
-  async function openPack(user, key, n = BOOSTER_SIZE, minRarity = null) {
+  async function openPack(user, key, n = BOOSTER_SIZE, minRarity = null, poolKey = 'all', shinyX = 1) {
     const cards = [];
     for (let i = 0; i < n; i++) {
-      const p = drawCard(i === n - 1 ? minRarity : null);
-      const shiny = crypto.randomInt(100) < SHINY_ODDS;
+      const p = drawCard(i === n - 1 ? minRarity : null, poolKey);
+      const shiny = crypto.randomInt(100) < SHINY_ODDS * shinyX;
       const isNew = await giveCard(user.id, p.id, shiny);
-      cards.push({ id: p.id, name: p.name, e: p.e, r: p.r, shiny, isNew });
+      cards.push({ id: p.id, name: p.name, e: p.e, r: p.r, series: p.series, shiny, isNew });
     }
     await db.query('INSERT INTO boosters(user_id, key, cards) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [user.id, key, JSON.stringify(cards)]);
     return cards;
@@ -3277,7 +3291,23 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [b] = await db.query('SELECT 1 FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, `day:${day}`]);
     const [u] = await db.query('SELECT boosters_extra FROM users WHERE id=$1', [req.user.id]);
     const [{ n }] = await db.query('SELECT count(*)::int AS n FROM boosters WHERE user_id=$1', [req.user.id]);
-    res.json({ daily: !b, extra: u.boosters_extra, opened: n, odds: BOOSTER_ODDS, shiny: SHINY_ODDS });
+    res.json({ daily: !b, extra: u.boosters_extra, opened: n, odds: BOOSTER_ODDS, shiny: SHINY_ODDS, packs: BOOSTER_PACKS });
+  });
+  // a booster bought with coins
+  app.post('/api/booster/buy', auth, async (req, res) => {
+    const pk = boosterPack(String(req.body?.id || ''));
+    if (!pk) fail(404, 'Booster introuvable');
+    await coinsOf(req.user);
+    const key = `pack:${pk.id}:${crypto.randomUUID()}`;
+    const left = await db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+      const [s] = await q('SELECT COALESCE(SUM(amount),0) AS n FROM coin_log WHERE user_id=$1', [req.user.id]);
+      if (Number(s.n) < pk.price) fail(402, `Il te manque ${pk.price - Number(s.n)} pièces`);
+      await q('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3)', [req.user.id, `buy:${key}`, -pk.price]);
+      return Number(s.n) - pk.price;
+    });
+    const cards = await openPack(req.user, key, pk.n, pk.min, pk.pool, pk.shiny || 1);
+    res.json({ cards, coins: left, pack: pk.id });
   });
   app.post('/api/booster/open', auth, async (req, res) => {
     const day = dayOfTz(req.user.tz);
@@ -3401,7 +3431,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [u] = await db.query('SELECT login_best, title, owned FROM users WHERE id=$1', [user.id]);
     const owned = new Set(JSON.parse(u.owned || '[]'));
     const base = BASE_PIECES.filter(p => found.has(p.id)).length, eph = EPHEMERAL.filter(p => found.has(p.id)).length;
-    const ok = { recrue: true, aventurier: st.done >= 25, collectionneur: base >= 24, maitre: base >= BASE_PIECES.length, chanceux: shiny > 0, negociant: trades >= 3,
+    const fx = [...found].filter(id => id.startsWith('f-')).length;
+    const fxFull = SERIES.some(sr => sr.futur && sr.items.every(p => found.has(p.id)));
+    const ok = { recrue: true, aventurier: st.done >= 25, collectionneur: base >= 24, maitre: base >= BASE_PIECES.length, futuriste: fx >= 100, archiviste: fxFull, chanceux: shiny > 0, negociant: trades >= 3,
       fidele: u.login_best >= 7, chasseur: eph >= 3, nocturne: found.has('hibou'), levetot: found.has('coq'), ami: st.streak >= 30, romantique: st.dates >= 10,
       agent: owned.has('title-agent'), legende: owned.has('title-legend') };
     return { titles: TITLES.map(t => ({ ...t, earned: !!ok[t.id] })), current: u.title && ok[u.title] ? u.title : null };
@@ -3413,6 +3445,21 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     await db.query('UPDATE users SET title=$2 WHERE id=$1', [req.user.id, id]);
     notifyUsers(await peopleOf(req.user), { kind: 'status', by: req.user.id });
     res.json({ current: id });
+  });
+
+  /* ---------- v16: my trail on the map, my avatar ---------- */
+  app.put('/api/trail', auth, async (req, res) => {
+    const id = req.body?.id ? String(req.body.id) : null;
+    if (id) { if (!trailOf(id)) fail(404, 'Traînée inconnue'); if (!(await ownedOf(req.user.id)).has(`trail-${id}`)) fail(403, 'Traînée à débloquer dans la boutique'); }
+    await db.query('UPDATE users SET trail=$2 WHERE id=$1', [req.user.id, id]);
+    notifyUsers(await peopleOf(req.user), { kind: 'status', by: req.user.id });
+    res.json({ trail: id });
+  });
+  app.put('/api/avatar', auth, async (req, res) => {
+    const look = cleanLook(req.body?.look, await ownedOf(req.user.id));
+    await db.query('UPDATE users SET avatar_look=$2 WHERE id=$1', [req.user.id, JSON.stringify(look)]);
+    notifyUsers(await peopleOf(req.user), { kind: 'status', by: req.user.id });
+    res.json({ look });
   });
 
   /* ---------- the season pass: one per season (3 months), 10 tiers, the cosmetics won stay forever ---------- */
@@ -4448,6 +4495,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* ==================== v14 ==================== */
   const minorOf = u => !!u?.birth_year && ageOf(u.birth_year, u.birth_date ? String(u.birth_date).slice(5) : '12-31') < 16;
   const pausedNow = u => !!u?.paused_until && new Date(u.paused_until) > new Date();
+  // the avatar as saved (null: never set, the app shows the default one)
+  const lookOf = u => { try { return u?.avatar_look ? JSON.parse(u.avatar_look) : null; } catch { return null; } };
   const statusOf = u => (u?.status_until && new Date(u.status_until) > new Date() && (u.status_text || u.status_emoji)
     ? { e: u.status_emoji || '', t: u.status_text || '', until: iso(u.status_until) } : null);
   const token22 = () => crypto.randomBytes(16).toString('base64url');
@@ -4541,7 +4590,7 @@ ${helpText}`;
   async function coinsOf(user) {
     const id = user.id;
     await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'm:' || id, 15 FROM missions WHERE to_user=$1 AND status='validated' ON CONFLICT DO NOTHING`, [id]);
-    await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'c:' || piece, 20 FROM collection_found WHERE user_id=$1 ON CONFLICT DO NOTHING`, [id]);
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'c:' || piece, 20 FROM collection_found WHERE user_id=$1 AND piece NOT LIKE 'f-%' ON CONFLICT DO NOTHING`, [id]);
     await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'w:' || to_char(day, 'YYYY-MM-DD'), 5 FROM wheel_spins WHERE user_id=$1 ON CONFLICT DO NOTHING`, [id]);
     await db.query(`INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,5) ON CONFLICT DO NOTHING`, [id, `d:${dayOfTz(user.tz)}`]);
     const [s] = await db.query('SELECT COALESCE(SUM(amount),0) AS n FROM coin_log WHERE user_id=$1', [id]);

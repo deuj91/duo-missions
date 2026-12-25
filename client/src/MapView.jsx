@@ -9,7 +9,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 const { Map: GLMap, Marker, LngLatBounds, setWorkerUrl } = maplibregl;
 import { catIcon, COLORS, distanceKm, fmtKm, initial, meMarkerHtml } from './lib.js';
-import { BASE_STYLE, buildStyle, applyMode } from './mapStyle.js';
+import { BASE_STYLE, buildStyle, applyMode, isDark } from './mapStyle.js';
+import { createTrails } from './trail.js';
 import { prefetchMap } from './offlineMap.js';
 import { PLACE_TYPES, placeIcon, addPlacesLayer, placeFrom } from './places.js';
 
@@ -97,6 +98,15 @@ export default function MapView({
   const draft = useMarker(map, ready);
   const pending = useRef([]);
   const latest = useRef({});
+  const trails = useRef(null);
+  if (!trails.current) { trails.current = createTrails(); if (typeof window !== 'undefined') window.__looveTrail = trails.current; }
+  const drawTrails = () => {
+    const m = map.current;
+    if (!m || !ready.current) return;
+    const { myPos: pos, meUser: mu, partner: pa } = latest.current;
+    trails.current.update(m, 'me', pos, mu?.trail);
+    trails.current.update(m, 'mate', pa?.location, pa?.trail);
+  };
   const satHidden = useRef(null), satText = useRef(null);
   latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos, navRoute, storyPins };
   const PITCH = 45;
@@ -255,7 +265,7 @@ export default function MapView({
         el.current.dataset.ready = '1';
         // map credits (required by the map's licence) stay folded into the small (i) until tapped
         el.current.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine(); drawStories(); drawTerritory();
+        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine(); drawStories(); drawTerritory(); drawTrails();
         if (latest.current.satellite) applySat();
         flush();
       });
@@ -284,7 +294,7 @@ export default function MapView({
     const ro = new ResizeObserver(() => { if (map.current && el.current?.clientWidth) { map.current.resize(); flush(); } });
     ro.observe(el.current);
     return () => {
-      dead = true; ro.disconnect(); clearInterval(anim.current);
+      dead = true; ro.disconnect(); clearInterval(anim.current); trails.current?.stop();
       for (const p of pins.current.values()) p.marker.remove();
       pins.current.clear(); me.clear(); mate.clear(); draft.clear();
       ready.current = false; m?.remove(); map.current = null;
@@ -295,6 +305,7 @@ export default function MapView({
   useEffect(drawPins, [missions, selected, newIds, slotOf, myPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawMe, [myPos, heading, myPhoto, meUser?.name, meUser?.slot]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawMate, [partner, partnerPhoto]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawTrails, [myPos, meUser?.trail, partner?.location, partner?.trail]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setInterval(drawMate, 60_000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawDraft, [draftPos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawRoute, [myPos, selected, navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -416,7 +427,7 @@ export default function MapView({
     for (const id of ['places', 'places-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', showPlaces && !latest.current.found ? 'visible' : 'none');
   }, [showPlaces]);
   useEffect(() => {
-    if (el.current) el.current.dataset.style = mapStyle;
+    if (el.current) { el.current.dataset.style = isDark(mapStyle) ? "night" : "day"; el.current.dataset.theme = mapStyle; }
     if (map.current && ready.current) {
       if (latest.current.satellite) { latest.current.satellite = false; applySat(); latest.current.satellite = true; }
       applyMode(map.current, mapStyle);

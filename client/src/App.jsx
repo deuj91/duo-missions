@@ -21,6 +21,7 @@ import { radio } from './radio.js';
 import { victoryFx } from './victory.js';
 import { useFeedback } from './ui.jsx';
 import { EffectLayer } from './Games.jsx';
+import { chime } from './ringtones.js';
 import { WelcomeGift, TransferClaim, AssistantHost, PaidReturn } from './Extras.jsx';
 
 const MOOD_LABEL = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, `${m.emoji} ${m.label}`]));
@@ -242,6 +243,7 @@ export default function App() {
           if (!st || ev.by === st.me.id) return;
           const conv = ev.conv || ev.message.conv;
           if (window.__looveChatOpen !== conv) {
+            if (st.partner?.id === ev.by) chime(); // the duo's sound
             const c = st.circle || {};
             const v = (c.convs || []).find(x => x.id === conv);
             const who = (st.partner?.id === ev.by ? st.partner.name : null) || (c.friends || []).find(f => f.id === ev.by)?.name || c.people?.[ev.by]?.name || '';

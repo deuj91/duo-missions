@@ -9,8 +9,9 @@ import LoyaltyCard from './Loyalty.jsx';
 import { SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
 import { PlaylistCard } from './Music.jsx';
-import { ThemesRow, ProfileRow } from './Themes.jsx';
+import { ProfileRow } from './Themes.jsx';
 import { TitlesRow } from './Cards.jsx';
+import { AvatarCard, PersonalizeRow } from './Rewards.jsx';
 import { AssistantRow, CalendarRow, OurDatesRow, ShopRow, VaultRow } from './Extras.jsx';
 import { Avatar, useAvatar } from './ui.jsx';
 
@@ -94,6 +95,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
   return (
     <div className="view duo friend-duo" tabIndex={-1}>
       <StoriesBar me={me} />
+      <AvatarCard me={me} partner={duo} />
       <LoyaltyCard />
       <CalendarRow />
       <PlaylistCard duo={duo} conv={conv?.id} />
@@ -103,7 +105,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
         <SouvenirsRow />
         <VaultRow scope={conv?.id || null} me={me} names={{ [me.id]: me.name, [duo.id]: duo.name }} title={duo.name} />
         <ShopRow />
-        <ThemesRow hasCouple={false} />
+        <PersonalizeRow me={me} hasCouple={false} />
         <ProfileRow me={me} />
         <TitlesRow />
         <AssistantRow />
@@ -159,10 +161,11 @@ export function NoDuo({ me }) {
         <button className="btn" onClick={() => go('dm-people', { pane: 'invite' })}>Inviter un proche</button>
         <button className="btn ghost" onClick={() => go('dm-pair')}>Former mon couple</button>
       </section>
+      <AvatarCard me={me} />
       <div className="nous-tiles">
         <WheelRow />
         <ShopRow />
-        <ThemesRow hasCouple={false} />
+        <PersonalizeRow me={me} hasCouple={false} />
         <TitlesRow />
         <ProfileRow me={me} />
         <AssistantRow />

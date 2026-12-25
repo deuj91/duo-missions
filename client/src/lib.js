@@ -436,7 +436,6 @@ export function meMarkerHtml({ photo, name, color, heading }) {
 }
 
 /* ---------- seasons: one per calendar month ---------- */
-export function periodScore(missions, ids, from, to) { return weekScore(missions, ids, from, to); }
 const monthStart = (y, m) => new Date(y, m, 1).getTime();
 /** Finished weeks or months (before the current one) where `a` did more missions for the other than `b`. */
 export function periodsWon(missions, a, b, now = Date.now(), kind = 'week') {

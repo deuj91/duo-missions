@@ -4,48 +4,102 @@ import { api } from './lib.js';
 import { Sheet } from './ui.jsx';
 import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt } from './cardArt.jsx';
+import { futurOf } from '../../shared/futur.js';
 
 const toast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
 const left = iso => { const ms = new Date(iso) - Date.now(); if (ms <= 0) return 'bientôt'; const h = Math.floor(ms / 3600e3), m = Math.floor(ms / 60e3) % 60; return h >= 24 ? `${Math.floor(h / 24)} j ${h % 24} h` : h ? `${h} h ${m} min` : `${m} min`; };
 
 /** A card shown big in the booster or the chest (same look as the binder's). */
-export function MiniCard({ c, flip = false }) {
+export function MiniCard({ c, flip = false, small = false }) {
+  const fx = c.id?.startsWith('f-');
+  const series = c.series || futurOf(c.id)?.series || 'debuts';
   return (
-    <div className={`tcard big have ${c.r} s-${c.series || 'debuts'}${c.shiny ? ' shiny' : ''}${flip ? ' flipin' : ''}`} style={{ '--rc': RARITY[c.r].color }} role="img" aria-label={`${c.name}, ${RARITY[c.r].name}${c.shiny ? ', brillante' : ''}`}>
+    <div className={`tcard ${small ? 'mini' : 'big'} have ${c.r} s-${series}${c.shiny ? ' shiny' : ''}${flip ? ' flipin' : ''}${fx ? ' fx' : ''}`} style={{ '--rc': RARITY[c.r].color }} role="img" aria-label={`${c.name}, ${RARITY[c.r].name}${c.shiny ? ', brillante' : ''}`}>
       <span className="tc-face" aria-hidden="true">
         <span className="tc-top"><b>{c.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[c.r])}</i></span>
         <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} /></span> : <span className="tc-e">{c.e}</span>}</span>
-        <span className="tc-txt"><small>{RARITY[c.r].name}{c.shiny ? ' · brillante' : ''}</small>{c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>
-        <span className="tc-foot"><span>{c.shiny ? '✦ SHINY' : ''}</span><span>LOOVE</span></span>
+        {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.shiny ? ' · brillante' : ''}</small>{c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
+        <span className="tc-foot"><span>{c.shiny ? '✦ SHINY' : ''}</span><span>{fx ? 'LOOVE·X' : 'LOOVE'}</span></span>
         {c.r !== 'commune' && <span className="tc-holo" />}<span className="tc-glare" />
       </span>
     </div>
   );
 }
 
-/** Opening a pack: tear it, then the cards turn over one after the other. */
-export function PackOpen({ cards, onDone, chest = false }) {
-  const [stage, setStage] = useState(-1); // -1: the closed pack
+/** Opening a pack: tear it, then the cards turn over one after the other, then all of them at a glance. */
+export function PackOpen({ cards, onDone, chest = false, label = null, look = null }) {
+  const [stage, setStage] = useState(-1); // -1: the closed pack · cards.length: the summary
   const c = cards[stage];
   useEffect(() => { if (c) navigator.vibrate?.(c.shiny || c.r === 'legendaire' ? [30, 50, 30] : 15); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const news = cards.filter(x => x.isNew).length;
   return createPortal(
-    <div className="pack-wrap" role="dialog" aria-modal="true" aria-label={chest ? 'Le coffre' : 'Booster'} data-testid="pack">
+    <div className="pack-wrap" role="dialog" aria-modal="true" aria-label={chest ? 'Le coffre' : label || 'Booster'} data-testid="pack">
       {stage < 0 ? (
-        <button type="button" className={`pack${chest ? ' chest' : ''}`} onClick={() => setStage(0)} data-testid="pack-tear" aria-label={chest ? 'Ouvrir le coffre' : 'Ouvrir le booster'}>
-          <span className="pack-foil" aria-hidden="true"><span className="pack-tear" /><b>LOOVE</b><small>{chest ? 'Coffre du 7e jour' : `Booster · ${cards.length} cartes`}</small><span className="pack-rings"><i /><i /></span></span>
+        <button type="button" className={`pack${chest ? ' chest' : ''}${look ? ` pk-${look}` : ''}`} onClick={() => setStage(0)} data-testid="pack-tear" aria-label={chest ? 'Ouvrir le coffre' : 'Ouvrir le booster'}>
+          <span className="pack-foil" aria-hidden="true"><span className="pack-tear" /><b>LOOVE</b><small>{chest ? 'Coffre du 7e jour' : label || `Booster · ${cards.length} cartes`}</small>{label && <small className="pack-n">{`${cards.length} cartes`}</small>}<span className="pack-rings"><i /><i /></span></span>
           <span className="pack-hint">Touche pour ouvrir</span>
         </button>
+      ) : stage >= cards.length ? (
+        <div className="pack-cards pack-sum" data-testid="pack-sum">
+          <span className="pack-tag new">{news ? (news > 1 ? `${news} nouvelles cartes` : '1 nouvelle carte') : 'Que des doublons : échange-les !'}</span>
+          <div className="pack-grid">{cards.map((x, i) => <MiniCard key={i} c={x} small />)}</div>
+          <button className="btn" autoFocus onClick={onDone} data-testid="pack-done">Dans le classeur !</button>
+        </div>
       ) : (
         <div className="pack-cards" key={stage}>
           <div className="pc-rays" aria-hidden="true" style={{ '--rc': RARITY[c.r].color }} />
           <span className={`pack-tag${c.shiny ? ' shiny' : c.isNew ? ' new' : ''}`}>{c.shiny ? '✦ Carte brillante !' : c.isNew ? 'Nouvelle carte !' : 'Doublon'}</span>
           <MiniCard c={c} flip />
           <span className="pc-rar" style={{ color: RARITY[c.r].color }}>{RARITY[c.r].name}</span>
-          <button className="btn" autoFocus onClick={() => (stage + 1 < cards.length ? setStage(stage + 1) : onDone())} data-testid="pack-next">{stage + 1 < cards.length ? `Carte suivante (${stage + 2}/${cards.length})` : 'Dans le classeur !'}</button>
+          <button className="btn" autoFocus onClick={() => (stage + 1 < cards.length ? setStage(stage + 1) : cards.length > 1 ? setStage(cards.length) : onDone())} data-testid="pack-next">{stage + 1 < cards.length ? `Carte suivante (${stage + 2}/${cards.length})` : cards.length > 1 ? 'Voir mes cartes' : 'Dans le classeur !'}</button>
+          {cards.length > 2 && stage + 1 < cards.length && <button type="button" className="pack-skip" onClick={() => setStage(cards.length)} data-testid="pack-skip">Tout voir</button>}
         </div>
       )}
     </div>, document.body);
+}
+
+const PACK_LOOK = { neo: 'neo', prestige: 'gold', romance: 'coeur', aventure: 'explorateur' };
+/** The booster shop: boosters bought with coins (themed ones fill one series faster). */
+export function BoosterShop({ onClose, onOpened }) {
+  const [d, setD] = useState(null);
+  const [coins, setCoins] = useState(null);
+  const [ask, setAsk] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [pack, setPack] = useState(null);
+  const load = () => { api('GET', '/booster').then(setD).catch(e => toast(e.message, '', 'bad')); api('GET', '/coins').then(x => setCoins(x.coins)).catch(() => {}); };
+  useEffect(() => { load(); }, []);
+  async function buy(pk) {
+    if (ask !== pk.id) { setAsk(pk.id); return; }
+    setAsk(null); setBusy(true);
+    try { const r = await api('POST', '/booster/buy', { id: pk.id }); setCoins(r.coins); setPack({ cards: r.cards, label: pk.name, look: PACK_LOOK[pk.id] || pk.pool }); window.dispatchEvent(new Event('dm-coins')); }
+    catch (e) { toast(e.message, e.status === 402 ? 'Gagne des pièces en jouant ou recharge dans la boutique' : '', 'bad'); } finally { setBusy(false); }
+  }
+  const packs = d?.packs || [];
+  const Item = ({ pk }) => (
+    <button type="button" className={`bs-it${ask === pk.id ? ' ask' : ''}${coins != null && pk.price > coins ? ' poor' : ''}`} disabled={busy} onClick={() => buy(pk)} data-testid={`bs-${pk.id}`}
+      aria-label={ask === pk.id ? `Confirmer : ${pk.name} pour ${pk.price} pièces` : `${pk.name}, ${pk.t}, ${pk.price} pièces`}>
+      <span className={`bs-pack pk-${PACK_LOOK[pk.id] || pk.pool}`} aria-hidden="true"><b>L</b><i>{pk.n}</i></span>
+      <span className="bs-tx"><b>{pk.name}</b><small>{pk.t}</small></span>
+      <span className="bs-price">{ask === pk.id ? 'Acheter ?' : <><span className="coin sm" aria-hidden="true" />{pk.price}</>}</span>
+    </button>
+  );
+  return createPortal(<>
+    <Sheet open title="Boosters" onClose={onClose}>
+      <div className="bshop" data-testid="booster-shop">
+        <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="bs-coins">{coins ?? '…'}</b><small>pièces Loove</small></div>
+        {!d ? <p className="muted">Chargement…</p> : (<>
+          <h4>Les incontournables</h4>
+          <div className="bs-list">{packs.filter(p => ['neo', 'prestige'].includes(p.id)).map(pk => <Item key={pk.id} pk={pk} />)}</div>
+          <h4>Boosters à thème</h4>
+          <p className="muted small">Toutes les cartes viennent de la même série : idéal pour la compléter.</p>
+          <div className="bs-list">{packs.filter(p => !['neo', 'prestige'].includes(p.id)).map(pk => <Item key={pk.id} pk={pk} />)}</div>
+          <p className="muted small bs-odds">{`Chances par carte : commune ${d.odds[0][1]} %, rare ${d.odds[1][1]} %, épique ${d.odds[2][1]} %, légendaire ${d.odds[3][1]} %. La dernière carte est garantie au niveau indiqué. Une carte sur ${Math.round(100 / d.shiny)} environ est brillante.`}</p>
+        </>)}
+      </div>
+    </Sheet>
+    {pack && <PackOpen cards={pack.cards} label={pack.label} look={pack.look} onDone={() => { setPack(null); onOpened?.(); }} />}
+  </>, document.body);
 }
 
 /** The strip at the top of the binder: daily booster, 7-day reward, trades. */
@@ -54,7 +108,7 @@ export function CardActions({ onChange }) {
   const [d, setD] = useState(null);
   const [t, setT] = useState(null);
   const [pack, setPack] = useState(null);
-  const [open, setOpen] = useState(null); // 'daily' | 'trades'
+  const [open, setOpen] = useState(null); // 'daily' | 'trades' | 'shop'
   const load = () => {
     api('GET', '/booster').then(setB).catch(() => {});
     api('GET', '/daily').then(setD).catch(() => {});
@@ -63,8 +117,10 @@ export function CardActions({ onChange }) {
   useEffect(() => {
     load();
     const r = () => load();
+    const shop = () => setOpen('shop');
     window.addEventListener('dm-trades', r);
-    return () => window.removeEventListener('dm-trades', r);
+    window.addEventListener('dm-boosters-open', shop);
+    return () => { window.removeEventListener('dm-trades', r); window.removeEventListener('dm-boosters-open', shop); };
   }, []);
   async function openBooster() {
     try { const r = await api('POST', '/booster/open', {}); setPack({ cards: r.cards }); load(); }
@@ -87,7 +143,12 @@ export function CardActions({ onChange }) {
         <b>Échanges</b><small>{incoming ? (incoming > 1 ? `${incoming} propositions` : '1 proposition') : `${(t?.mine || []).reduce((a, x) => a + x.n, 0)} doublons`}</small>
         {incoming > 0 && <i className="ca-badge">{incoming}</i>}
       </button>
+      <button type="button" className="ca-tile shop" onClick={() => setOpen('shop')} data-testid="bshop-btn">
+        <span className="ca-pack fx" aria-hidden="true"><b>X</b></span>
+        <b>Boosters</b><small>Boutique</small>
+      </button>
       {pack && <PackOpen cards={pack.cards} chest={pack.chest} onDone={() => { setPack(null); onChange?.(); }} />}
+      {open === 'shop' && <BoosterShop onClose={() => setOpen(null)} onOpened={() => { load(); onChange?.(); }} />}
       {open === 'daily' && d && <DailySheet d={d} onClose={() => setOpen(null)} onWon={(nd, cards) => { setD(nd); load(); onChange?.(); if (cards?.length) setPack({ cards, chest: true }); }} />}
       {open === 'trades' && <TradeSheet data={t} onClose={() => setOpen(null)} onChange={() => { load(); onChange?.(); }} />}
     </div>

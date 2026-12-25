@@ -1,6 +1,7 @@
 /* v14: statuses, full-screen effects, the coin shop, couple levels, the calendars (Advent, Valentine). */
 import { UNLOCKS } from './unlocks.js';
 import { STICKERS } from './stickers.js';
+import { EMOTES, REWARD_SHOP } from './rewards.js';
 
 // temporary statuses (they end by themselves)
 export const STATUSES = [
@@ -17,6 +18,7 @@ export const EFFECTS = [
   { id: 'kiss', e: '💋', t: 'Bisous' },
   { id: 'fireworks', e: '🎆', t: 'Feu d\'artifice', price: 80 },
   { id: 'stars', e: '🌠', t: 'Étoiles filantes', price: 80 },
+  ...EMOTES.map(x => ({ ...x, emote: true })),
 ];
 export const effectOf = id => EFFECTS.find(x => x.id === id) || null;
 
@@ -24,7 +26,8 @@ export const effectOf = id => EFFECTS.find(x => x.id === id) || null;
 export const SHOP = [
   ...UNLOCKS.map(u => ({ id: u.id, kind: u.kind, name: u.name, price: u.need.wheel ? 300 : u.kind === 'wall' ? 400 : 250, ...(u.color ? { color: u.color } : {}), key: u.key })),
   ...STICKERS.filter(s => s.rare).map(s => ({ id: `sticker-${s.id}`, kind: 'sticker', name: `Sticker ${s.t}`, e: s.e, price: 120 })),
-  ...EFFECTS.filter(f => f.price).map(f => ({ id: `burst-${f.id}`, kind: 'effect', name: `Effet ${f.t}`, e: f.e, price: f.price })),
+  ...EFFECTS.filter(f => f.price && !f.emote).map(f => ({ id: `burst-${f.id}`, kind: 'effect', name: `Effet ${f.t}`, e: f.e, price: f.price })),
+  ...REWARD_SHOP,
 ];
 export const shopItem = id => SHOP.find(x => x.id === id) || null;
 

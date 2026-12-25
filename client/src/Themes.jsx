@@ -101,14 +101,6 @@ export function ProfileSheet({ me, onClose }) {
 }
 
 /** Lines in « Nous »: themes and public profile. */
-export function ThemesRow({ hasCouple }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => { const o = () => setOpen(true); window.addEventListener('dm-themes-open', o); return () => window.removeEventListener('dm-themes-open', o); }, []);
-  return <>
-    <button type="button" className="souv-row" onClick={() => setOpen(true)} data-testid="themes-row"><span aria-hidden="true">🎨</span><b>Mes thèmes</b><small>Couleurs, cadres et fonds à débloquer</small><i aria-hidden="true">›</i></button>
-    {open && <ThemesSheet onClose={() => setOpen(false)} hasCouple={hasCouple} />}
-  </>;
-}
 export function ProfileRow({ me }) {
   const [open, setOpen] = useState(false);
   return <>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './lib.js';
 import { Avatar } from './ui.jsx';
+import { playMelody, myRing } from './ringtones.js';
 
 /* Calls between two people, audio or video, straight in Loove (WebRTC: voice and image go from phone to phone,
    the server only passes the messages that connect them). One call at a time. */
@@ -15,7 +16,7 @@ function useTone() {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       const c = new AC(); ctx.current = c;
       const beep = (f, t0, d) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0, c.currentTime + t0); g.gain.linearRampToValueAtTime(0.12, c.currentTime + t0 + 0.02); g.gain.linearRampToValueAtTime(0, c.currentTime + t0 + d); o.connect(g).connect(c.destination); o.start(c.currentTime + t0); o.stop(c.currentTime + t0 + d + 0.05); };
-      const ring = () => (kind === 'in' ? (beep(784, 0, 0.18), beep(988, 0.22, 0.18), beep(784, 0.44, 0.18), beep(988, 0.66, 0.18)) : beep(440, 0, 1.1));
+      const ring = () => (kind === 'in' ? playMelody(myRing(), { c }) : beep(440, 0, 1.1)); // incoming: the ringtone chosen in the shop
       ring(); timer.current = setInterval(ring, kind === 'in' ? 2200 : 3000);
     } catch { /* no sound here */ }
   }, [stop]);

@@ -33,6 +33,26 @@ export const BOOSTER_SIZE = 3;
 export const BOOSTER_ODDS = [['commune', 60], ['rare', 28], ['epique', 10], ['legendaire', 2]];
 export const SHINY_ODDS = 6; // in 100
 
+// boosters bought with coins in the shop: the last card is at least of the rarity given
+// pool: 'futur' (the 10 futuristic series), 'all', or a series id (themed boosters)
+export const BOOSTER_PACKS = [
+  { id: 'neo', name: 'Booster Néo', n: 5, price: 120, min: 'rare', pool: 'futur', t: '5 cartes futuristes, dont une rare ou mieux' },
+  { id: 'prestige', name: 'Booster Prestige', n: 7, price: 450, min: 'epique', pool: 'all', shiny: 2, t: '7 cartes, dont une épique ou mieux, et 2 fois plus de brillantes' },
+  { id: 'romance', name: 'Booster Romance', n: 4, price: 160, min: 'rare', pool: 'coeur', t: '4 cartes de la série Cœur à cœur' },
+  { id: 'aventure', name: 'Booster Aventure', n: 4, price: 160, min: 'rare', pool: 'explorateur', t: '4 cartes de la série Explorateur' },
+  { id: 'neon', name: 'Booster Néo-Ville', n: 5, price: 180, min: 'rare', pool: 'neon', t: '5 cartes de la série Néo-Ville' },
+  { id: 'mecas', name: 'Booster Mécas', n: 5, price: 180, min: 'rare', pool: 'mecas', t: '5 cartes de la série Mécas' },
+  { id: 'cosmos', name: 'Booster Cosmos', n: 5, price: 180, min: 'rare', pool: 'cosmos', t: '5 cartes de la série Cosmos' },
+  { id: 'cristaux', name: 'Booster Cristaux', n: 5, price: 180, min: 'rare', pool: 'cristaux', t: '5 cartes de la série Cristaux' },
+  { id: 'synth', name: 'Booster Synthwave', n: 5, price: 180, min: 'rare', pool: 'synth', t: '5 cartes de la série Synthwave' },
+  { id: 'holo', name: 'Booster Totems holo', n: 5, price: 180, min: 'rare', pool: 'holo', t: '5 cartes de la série Totems holo' },
+  { id: 'vaisseaux', name: 'Booster Vaisseaux', n: 5, price: 180, min: 'rare', pool: 'vaisseaux', t: '5 cartes de la série Vaisseaux' },
+  { id: 'glitch', name: 'Booster Glitch', n: 5, price: 180, min: 'rare', pool: 'glitch', t: '5 cartes de la série Glitch' },
+  { id: 'bio', name: 'Booster Bio-lumière', n: 5, price: 180, min: 'rare', pool: 'bio', t: '5 cartes de la série Bio-lumière' },
+  { id: 'runes', name: 'Booster Runes quantiques', n: 5, price: 180, min: 'rare', pool: 'runes', t: '5 cartes de la série Runes quantiques' },
+];
+export const boosterPack = id => BOOSTER_PACKS.find(x => x.id === id) || null;
+
 // the 7-day reward: missing a day starts again at day 1
 export const LOGIN_TRACK = [
   { day: 1, coins: 20, t: '20 pièces' },
@@ -50,6 +70,8 @@ export const TITLES = [
   { id: 'aventurier', name: 'Aventurier', how: '25 missions réussies' },
   { id: 'collectionneur', name: 'Collectionneur', how: '24 cartes dans ton classeur' },
   { id: 'maitre', name: 'Maître du classeur', how: 'Les 48 cartes de base' },
+  { id: 'futuriste', name: 'Futuriste', how: '100 cartes futuristes' },
+  { id: 'archiviste', name: 'Archiviste du futur', how: 'Une série futuriste complète' },
   { id: 'chanceux', name: 'Main chanceuse', how: 'Une carte brillante' },
   { id: 'negociant', name: 'Négociant', how: '3 échanges de cartes' },
   { id: 'fidele', name: 'Fidèle au poste', how: '7 jours de récompenses d\'affilée' },

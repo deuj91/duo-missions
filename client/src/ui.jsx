@@ -72,13 +72,6 @@ export function Confirm({ ask, onClose }) {
   );
 }
 
-export function Icon({ d, size = 22, className }) {
-  return (
-    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={d} />
-    </svg>
-  );
-}
 
 export function useImage(id) {
   const [url, setUrl] = useState(null);

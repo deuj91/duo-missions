@@ -68,10 +68,13 @@ async def main():
                 names.append(await pk.locator(".tcard.big").get_attribute("aria-label"))
                 if i == 0: await p.wait_for_timeout(800); await p.screenshot(path=f"{SHOTS}/card.png")
                 await pk.get_by_test_id("pack-next").click(); await p.wait_for_timeout(200)
+            await expect(pk.get_by_test_id("pack-sum").locator(".tcard.mini")).to_have_count(3)  # all three at a glance
+            await pk.get_by_test_id("pack-done").click()
             await expect(pk).to_have_count(0)
             await expect(col.get_by_test_id("booster-btn")).to_contain_text("Demain")
-            first = names[0].split(",")[0]
-            assert await col.locator(f".pc.have[aria-label^=\"{first},\"]").count() == 1, first
+            first = names[0].split(",")[0]  # in the binder now (the page may not be drawn yet: asked to the server)
+            cl = await p.evaluate("fetch('/api/collection', { headers: { authorization: 'Bearer ' + localStorage.getItem('dm_token') } }).then(r => r.json())")
+            assert any(x.get("have") and x.get("name") == first for sr in cl["series"] for x in sr["items"]), first
 
             print("• Récompense du jour : jour 1 récupéré, 20 pièces")
             await col.get_by_test_id("daily-btn").click()
@@ -93,7 +96,7 @@ async def main():
                 await expect(pk.locator(".tcard.big.limited, .tcard.big")).to_be_visible()
                 await pk.get_by_test_id("pack-next").click()
                 await expect(col.get_by_test_id("limited")).to_have_count(0)
-                await col.locator(".bd-tab[aria-label^='Éphémères']").click(); await p.wait_for_timeout(900)
+                await col.get_by_test_id("bd-chip").filter(has_text="Éphémères").click(); await p.wait_for_timeout(900)
                 await expect(col.locator(".bd-page.cur .tcard.limited.have")).to_have_count(1)
                 await expect(col.locator(".bd-page.cur .tcard.limited.have .tc-foot")).to_contain_text(f"ÉDITION {d.year}")
                 await p.screenshot(path=f"{SHOTS}/ephemeres.png")

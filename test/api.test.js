@@ -2458,7 +2458,7 @@ test('collection : pièces trouvées en jouant, aux bons moments (marques à l\'
     const f = (await c2('POST', '/api/auth/register', { email: 'col2@v13.fr', name: 'Col2', password: 'motdepasse1', birthYear: 1995 })).body.token;
     const me = (await c2('GET', '/api/state', null, t)).body.me;
     let c = (await c2('GET', '/api/collection', null, t)).body;
-    assert.equal(c.total, 54); // 48 + 6 limited editions assert.equal(c.found, 0);
+    assert.equal(c.total, 494); // 48 + 6 limited editions + 440 futuristic assert.equal(c.found, 0);
     const piece = id => c.series.flatMap(s => s.items).find(p => p.id === id);
     assert.deepEqual(piece('graine').progress, { cur: 0, goal: 1 });
     assert.ok(piece('hibou').secret && !piece('hibou').name, 'secret stays hidden');
@@ -2713,7 +2713,7 @@ test('v15 : booster du jour, récompense 7 jours, cartes éphémères, échanges
     assert.equal((await c2('POST', '/api/booster/open', {}, a)).status, 409);
     const col = (await c2('GET', '/api/collection?fresh=1', null, a)).body;
     for (const cd of op.cards) assert.ok(col.series.flatMap(s => s.items).find(p => p.id === cd.id).have);
-    assert.equal(col.total, 54);
+    assert.equal(col.total, 494);
 
     // ---- the 7-day reward: day 1, then day 5 gives a booster, day 7 the chest (a rare card at least); a missed day starts again
     let d = (await c2('GET', '/api/daily', null, a)).body;
@@ -2772,6 +2772,28 @@ test('v15 : booster du jour, récompense 7 jours, cartes éphémères, échanges
     assert.equal((await c2('PUT', '/api/title', { id: 'fidele' }, a)).status, 200); // 7 days in a row above
     const fr = (await c2('GET', '/api/state', null, b)).body.circle.friends.find(f => f.id === ia);
     assert.equal(fr.title, 'Fidèle au poste');
+
+    // ---- boosters bought with coins: the futuristic series, themed boosters, never below zero
+    const RANK = ['commune', 'rare', 'epique', 'legendaire'];
+    assert.equal((await c2('POST', '/api/booster/buy', { id: 'neo' }, x)).status, 402);
+    assert.equal((await c2('POST', '/api/booster/buy', { id: 'nope' }, a)).status, 404);
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) VALUES($1,'test:gift',1000)`, [ia]);
+    const before = (await c2('GET', '/api/coins', null, a)).body.coins;
+    const neo = (await c2('POST', '/api/booster/buy', { id: 'neo' }, a)).body;
+    assert.equal(neo.cards.length, 5); assert.ok(neo.cards.every(cd => cd.id.startsWith('f-')));
+    assert.ok(RANK.indexOf(neo.cards[4].r) >= 1); assert.equal(neo.coins, before - 120);
+    const rom = (await c2('POST', '/api/booster/buy', { id: 'romance' }, a)).body;
+    assert.equal(rom.cards.length, 4); assert.ok(rom.cards.every(cd => cd.series === 'coeur'));
+    const mec = (await c2('POST', '/api/booster/buy', { id: 'mecas' }, a)).body;
+    assert.ok(mec.cards.every(cd => cd.series === 'mecas'));
+    const after = (await c2('GET', '/api/coins', null, a)).body.coins; // futuristic cards give no coins (the 4 Romance ones may: 20 each when new)
+    assert.ok(after >= before - 460 && after <= before - 460 + 80, String(after));
+    const col2 = (await c2('GET', '/api/collection', null, a)).body;
+    const fs = col2.series.find(s => s.id === 'mecas');
+    assert.ok(fs.futur); assert.equal(fs.items.length, 44);
+    assert.ok(mec.cards.every(cd => fs.items.find(p => p.id === cd.id).have));
+    assert.ok(fs.items.every(p => !p.progress));
+    assert.ok((await c2('GET', '/api/booster', null, a)).body.packs.length >= 10);
   } finally { srv2.close(); }
 });
 
@@ -2831,4 +2853,50 @@ test('achat de pièces : offres, Stripe Checkout (faux Stripe), webhook signé, 
     assert.equal(o2.status, 'paid'); assert.equal(o2.coins, 300); assert.equal(o2.total, after + 300);
     assert.equal((await c2('GET', '/api/coins/order/cs_test_1', null, k)).status, 404);
   } finally { srv2.close(); fake.close(); delete process.env.STRIPE_SECRET_KEY; delete process.env.STRIPE_WEBHOOK_SECRET; delete process.env.STRIPE_API; }
+});
+
+test('v16 : emotes, cadres de story, traînée, avatar, boutique des récompenses', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'v16a@v16.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1998 })).body.token;
+    const b = (await c2('POST', '/api/auth/register', { email: 'v16b@v16.fr', name: 'Lyna', password: 'motdepasse1', birthYear: 1999 })).body.token;
+    const ia = (await c2('GET', '/api/state', null, a)).body.me.id;
+    // a couple
+    const inv = (await c2('POST', '/api/couple', {}, a)).body;
+    assert.equal((await c2('POST', '/api/couple/join', { code: inv.code }, b)).status, 200);
+    const st = (await c2('GET', '/api/state', null, b)).body;
+    assert.ok(st.partner);
+    const coins = (await c2('GET', '/api/coins', null, a)).body;
+    const kinds = new Set(coins.shop.map(x => x.kind));
+    for (const k of ['emote', 'sframe', 'maptheme', 'trail', 'ring', 'outfit']) assert.ok(kinds.has(k), k);
+    // nothing bought: a paid trail, frame or outfit is refused
+    assert.equal((await c2('PUT', '/api/trail', { id: 'neon' }, a)).status, 403);
+    assert.equal((await c2('PUT', '/api/trail', { id: 'nope' }, a)).status, 404);
+    // buy with coins
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) VALUES($1,'test:v16',3000)`, [ia]);
+    for (const id of ['trail-neon', 'sframe-or', 'outfit-couronne', 'burst-danse', 'maptheme-neon', 'ring-cristal']) assert.equal((await c2('POST', '/api/shop/buy', { id }, a)).status, 200, id);
+    assert.equal((await c2('PUT', '/api/trail', { id: 'neon' }, a)).body.trail, 'neon');
+    let me = (await c2('GET', '/api/state', null, a)).body.me;
+    assert.equal(me.trail, 'neon');
+    // the avatar: unknown parts fall back, paid parts need to be owned
+    let lk = (await c2('PUT', '/api/avatar', { look: { skin: 3, hair: 'meche', hairColor: 99, top: 'spatial', topColor: 2, acc: 'couronne' } }, a)).body.look;
+    assert.deepEqual(lk, { skin: 3, hair: 'court', hairColor: 1, top: 'tshirt', topColor: 2, acc: 'couronne' });
+    me = (await c2('GET', '/api/state', null, a)).body.me;
+    assert.equal(me.look.acc, 'couronne');
+    const p = (await c2('GET', '/api/state', null, b)).body.partner;
+    assert.equal(p.trail, 'neon'); assert.equal(p.look.acc, 'couronne');
+    // a story with a frame: only an owned one
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    assert.equal((await c2('POST', '/api/stories', { kind: 'photo', data: png, frame: 'holo' }, a)).status, 403);
+    assert.equal((await c2('POST', '/api/stories', { kind: 'photo', data: png, frame: 'zzz' }, a)).status, 400);
+    const s1 = (await c2('POST', '/api/stories', { kind: 'photo', data: png, frame: 'or' }, a));
+    assert.equal(s1.status, 201); assert.equal(s1.body.frame, 'or');
+    // emotes are effects: free ones for all, paid ones once bought
+    const { effectOf } = await import('../shared/extras.js');
+    assert.ok(effectOf('calin').emote && !effectOf('calin').price);
+    assert.ok(effectOf('danse').price);
+  } finally { srv2.close(); }
 });

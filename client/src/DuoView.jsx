@@ -12,8 +12,9 @@ import LoyaltyCard from './Loyalty.jsx';
 import { TogetherCard, SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
 import { PlaylistCard } from './Music.jsx';
-import { ThemesRow, ProfileRow } from './Themes.jsx';
+import { ProfileRow } from './Themes.jsx';
 import { TitlesRow } from './Cards.jsx';
+import { AvatarCard, PersonalizeRow } from './Rewards.jsx';
 import { AssistantRow, CalendarRow, LevelCard, OurDatesRow, ShopRow, VaultRow } from './Extras.jsx';
 import { dayKey } from '../../shared/challenges.js';
 
@@ -178,6 +179,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
       <StoriesBar me={me} toast={toast} />
       <TogetherCard couple={state.couple} partner={state.partner} reload={() => window.dispatchEvent(new Event('dm-reload'))} toast={toast} />
       <LevelCard />
+      <AvatarCard me={me} partner={state.partner} />
       <LoyaltyCard />
       <CalendarRow />
       <PlaylistCard duo={partner} conv={state.couple?.id ? `couple:${state.couple.id}` : null} toast={toast} />
@@ -187,7 +189,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
         <SouvenirsRow />
         <VaultRow scope={state.couple?.id ? `couple:${state.couple.id}` : null} me={me} names={{ [me.id]: me.name, [partner.id]: partner.name }} title={partner.name} />
         <ShopRow />
-        <ThemesRow hasCouple={true} />
+        <PersonalizeRow me={me} hasCouple={true} />
         <ProfileRow me={me} />
         <TitlesRow />
         <AssistantRow />

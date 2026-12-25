@@ -72,13 +72,13 @@ async def main():
             await expect(p.get_by_test_id("wheel-row")).to_contain_text("reviens demain", timeout=8000)
 
             print("• Thèmes : couleurs, cadres, fonds ; verrouillés avec la façon de les gagner")
-            await p.get_by_test_id("themes-row").click()
+            await p.get_by_test_id("personalize-row").click(); await p.get_by_test_id("themes-row").click()
             th = p.get_by_test_id("themes")
             await expect(th.locator(".th-item")).to_have_count(11)
             await expect(th.get_by_test_id("th-accent-emeraude")).to_contain_text("5 missions réussies")
             await th.get_by_test_id("th-frame-fire").click()
             await expect(p.locator(".toast", has_text="Cadre Flamme")).to_be_visible()
-            await p.locator(".sheet.on").get_by_role("button", name=re.compile("Fermer")).first.click()
+            for _ in range(2): await p.locator(".sheet.on button.x").last.click(); await p.wait_for_timeout(300)  # « Mes thèmes », then « Personnaliser »
 
             print("• Profil public : pseudo, page publique avec le bouton pour m'ajouter, QR code")
             await p.get_by_test_id("profile-row").click()
@@ -167,12 +167,13 @@ async def main():
             await expect(rv).to_have_count(0)
             col = p.get_by_test_id("collection")
             await expect(col.locator(".pc.have").first).to_be_visible()
-            assert await col.locator(".pc").count() == 54
+            await expect(col.locator(".col-count")).to_contain_text("sur 494")
             await expect(p.locator(".tabs .nav-collection .badge")).to_have_count(0)
             await col.locator(".pc.have").first.click()
             await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Trouvée le")
             await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
-            await col.locator(".pc.secret").first.click()
+            await col.get_by_test_id("bd-chip").filter(has_text="Secrets").click(); await p.wait_for_timeout(900)
+            await col.locator(".bd-page.cur .pc.secret").first.click()
             await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Carte secrète")
             await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
 

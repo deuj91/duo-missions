@@ -33,6 +33,7 @@ import MissionsView from './MissionsView.jsx';
 import MissionCard from './MissionCard.jsx';
 const CreateMission = later(() => import('./CreateMission.jsx'));
 import DuoView from './DuoView.jsx';
+import { MapThemesSheet } from './Rewards.jsx';
 const Shop = later(() => import('./Shop.jsx'));
 import BriefView from './BriefView.jsx';
 import ProgressView from './ProgressView.jsx';
@@ -221,6 +222,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [styleChoice, setStyleChoice] = useState(() => store.get('dm_mapstyle') || 'auto');
   const hour = new Date(now).getHours();
   const mapStyle = styleChoice === 'auto' ? (hour >= 19 || hour < 7 ? 'night' : 'day') : styleChoice;
+  // a map theme bought in the shop (only on the vector map), chosen in « Personnaliser » or the layers menu
+  const [mapTheme, setMapTheme] = useState(() => store.get('dm_maptheme') || '');
+  useEffect(() => { const on = e => setMapTheme(e.detail || ''); window.addEventListener('dm-maptheme', on); return () => window.removeEventListener('dm-maptheme', on); }, []);
+  const [themesOpen, setThemesOpen] = useState(false);
+  const themeOn = !!mapTheme && (me.owned || []).includes(`maptheme-${mapTheme}`);
   const cycleStyle = () => { const n = { auto: 'day', day: 'night', night: 'auto' }[styleChoice]; setStyleChoice(n); store.set('dm_mapstyle', n); toast(`Carte : ${{ auto: 'automatique (jour / nuit)', day: 'jour', night: 'nuit' }[n]}`, ''); };
   const partnerPhoto = useAvatar(partner.avatarId);
   const myPhoto = useAvatar(me.avatarId);
@@ -617,6 +623,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />}
       {couplePartner && <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />}
       {geo.denied && <LocationFix onRetry={geo.retry} />}
+      {themesOpen && <MapThemesSheet owned={new Set(me.owned || [])} onClose={() => setThemesOpen(false)} />}
       <SosBars state={state} reload={reload} toast={toast} />
       <TripBar state={state} reload={reload} toast={toast} />
       <main className="views" ref={viewsRef}>
@@ -626,7 +633,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           <Engine
             tiles={{ provider: 'osm' }} onFail={mapFailed}
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={geo.heading}
-            partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={mapStyle}
+            partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={engine === 'gl' && themeOn ? mapTheme : mapStyle}
             follow={(follow && !sel && !picking) || (!!navTo && follow)} navRoute={navTo ? navRoute : null}
             picking={picking || svPick || !!pointPick || notePick || wishPick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : place?.story ? { lat: place.lat, lng: place.lng } : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
@@ -800,6 +807,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
                       : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>}
                   <span>{{ auto: 'Auto', day: 'Jour', night: 'Nuit' }[styleChoice]}</span>
                 </button>
+                {engine === 'gl' && (
+                  <button className={`lp ctl${themeOn ? ' on' : ''}`} aria-label="Thème de la carte" onClick={() => { setThemesOpen(true); setLayers(false); }} data-testid="map-themes">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z" /><circle cx="7.5" cy="11" r="1.2" /><circle cx="10.5" cy="7" r="1.2" /><circle cx="15" cy="7.5" r="1.2" /></svg>
+                    <span>Thème</span>
+                  </button>
+                )}
                 <button className={`lp places${showPlaces ? ' on' : ''}`} aria-pressed={!showPlaces} aria-label={showPlaces ? 'Masquer les lieux (restaurants, pharmacies…)' : 'Afficher les lieux'}
                   onClick={() => { const v = !showPlaces; setShowPlaces(v); store.set('dm_places', v ? 'on' : 'off'); if (!v) setPlace(null); }}>
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

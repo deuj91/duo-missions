@@ -61,10 +61,11 @@ async def main():
                         if not await rv.count(): break
                         await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(300)
                     await expect(rv).to_have_count(0)
-                print(f"• [{theme}] Classeur : 7 pages, 9 pochettes par page (la couverture + 8 cartes)")
+                print(f"• [{theme}] Classeur : 17 séries sur 57 pages, 9 pochettes par page (la couverture + 8 cartes)")
                 bk = col.get_by_test_id("binder")
-                await expect(bk.get_by_test_id("binder-page")).to_have_count(7)
-                assert await col.locator(".pc").count() == 54
+                await expect(bk.get_by_test_id("binder-page")).to_have_count(57)
+                await expect(col.locator(".col-count")).to_contain_text("sur 494")
+                await expect(col.get_by_test_id("bd-chip")).to_have_count(17)
                 assert await bk.get_by_test_id("binder-page").first.locator(".tcard").count() == 9
                 await expect(bk.get_by_test_id("binder-page").first.locator(".cv-done")).to_contain_text("Complète")
                 await expect(col.locator(".bd-title")).to_have_text("Premiers pas")
@@ -72,8 +73,9 @@ async def main():
                 bad = await p.evaluate(CHECK, ".collection"); assert not bad, bad[:6]
 
                 print(f"• [{theme}] Glisser de droite à gauche → page suivante (avec la page qui tourne)")
+                await bk.evaluate("e => e.scrollIntoView({ block: 'center' })"); await p.wait_for_timeout(400)
                 box = await bk.bounding_box()
-                y = box["y"] + box["height"] / 2
+                y = box["y"] + min(box["height"] / 2, 260)
                 cdp = await c.new_cdp_session(p)
                 async def swipe(x0, x1, mid_shot=None):
                     await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x0, "y": y}]})
@@ -85,24 +87,25 @@ async def main():
                     await p.wait_for_timeout(900)
                 await swipe(box["x"] + box["width"] - 30, box["x"] + 40, f"{SHOTS}/{theme}-turning.png" if theme == "dark" else None)
                 await expect(col.locator(".bd-title")).to_have_text("Explorateur")
-                await expect(col.locator(".bd-tab.on")).to_have_attribute("aria-label", "Explorateur, 3 sur 8")
+                await expect(col.locator(".bd-chip.on")).to_contain_text("Explorateur")
+                await expect(col.locator(".bd-chip.on")).to_contain_text("3/8")
                 assert await p.locator(".tabs .nav-collection[aria-selected=true]").count() == 1, "le glissement a changé d'onglet"
                 await p.screenshot(path=f"{SHOTS}/{theme}-page2.png")
-                print(f"• [{theme}] Glisser de gauche à droite → retour ; onglets de série et flèches")
+                print(f"• [{theme}] Glisser de gauche à droite → retour ; sélecteur de séries et flèches")
                 await swipe(box["x"] + 40, box["x"] + box["width"] - 30)
                 await expect(col.locator(".bd-title")).to_have_text("Premiers pas")
-                await col.get_by_role("button", name="Secrets, 1 sur 8").click(); await p.wait_for_timeout(900)
+                await col.get_by_test_id("bd-chip").filter(has_text="Secrets").click(); await p.wait_for_timeout(900)
                 await expect(col.locator(".bd-title")).to_have_text("Secrets")
                 await p.screenshot(path=f"{SHOTS}/{theme}-secrets.png")
                 await col.get_by_role("button", name="Page suivante").click(); await p.wait_for_timeout(900)
                 await expect(col.locator(".bd-title")).to_have_text("Éphémères")
-                await expect(col.get_by_role("button", name="Page suivante")).to_be_disabled()
+                await expect(col.get_by_role("button", name="Page suivante")).to_be_enabled()  # the futuristic series follow
                 await col.get_by_role("button", name="Page précédente").click(); await p.wait_for_timeout(900)
                 await col.get_by_role("button", name="Page précédente").click(); await p.wait_for_timeout(900)
                 await expect(col.locator(".bd-title")).to_have_text("Fêtes et saisons")
 
                 print(f"• [{theme}] Toucher une carte → en grand, qui s'incline sous le doigt")
-                await col.get_by_role("button", name="Amitié, 3 sur 8").click(); await p.wait_for_timeout(900)
+                await col.get_by_test_id("bd-chip").filter(has_text="Amitié").click(); await p.wait_for_timeout(900)
                 await col.get_by_role("button", name="Le Lien éternel, Légendaire, trouvée").click()
                 sh = p.get_by_test_id("piece-sheet")
                 await expect(sh).to_contain_text("Trouvée le")
@@ -121,8 +124,7 @@ async def main():
                 if theme == "dark":
                     print("• Illustrations : chaque carte dessinée en grand")
                     for sname, cname in [("Premiers pas", "La Graine"), ("Explorateur", "La Montgolfière"), ("Amitié", "La Comète"), ("Cœur à cœur", "L'Alliance"), ("Fêtes et saisons", "La Citrouille"), ("Secrets", "Le Hibou")]:
-                        await col.locator(".bd-tab", has=p.locator("xpath=.")).first.wait_for()
-                        await col.locator(f".bd-tab[aria-label^='{sname},']").click(); await p.wait_for_timeout(800)
+                        await col.get_by_test_id("bd-chip").filter(has_text=sname).first.click(); await p.wait_for_timeout(800)
                         await col.locator(f"[aria-label^=\"{cname},\"]").click()
                         await expect(sh.locator(".tcard.big .card-art")).to_be_visible()
                         await p.wait_for_timeout(900)

@@ -17,7 +17,34 @@ const PALETTE = {
     subtle: '#2a336e', rail: '#3a4482', boundary: '#5a66a8', text: '#dde3ff', halo: '#12173a', place: '#f1f3ff', aeroway: '#1c2352',
     tower: '#2c387e', towerLow: '#222b66', towerHigh: '#6a55c8', light: 0.42,
   },
+  // the themes bought in the shop
+  neon: { // a cyberpunk city: black streets lit pink and cyan
+    bg: '#07060f', residential: '#0c0a1a', park: '#0a2a24', wood: '#0b2e27', water: '#081a3a', building: '#140f2a', buildingLine: '#ff2ea6',
+    path: '#2a1650', minor: '#3a1e6e', majorCasing: '#ff2ea6', major: '#ff5fc0', motorwayCasing: '#00a8c8', motorway: '#2ee6ff',
+    subtle: '#22134a', rail: '#7c5cff', boundary: '#ff2ea6', text: '#ffd6f0', halo: '#07060f', place: '#ffffff', aeroway: '#160f30',
+    tower: '#2a1650', towerLow: '#160f30', towerHigh: '#ff2ea6', light: 0.5, glow: 0.7,
+  },
+  etoiles: { // a deep violet night with golden avenues
+    bg: '#0b0820', residential: '#120d2e', park: '#16243a', wood: '#172a3e', water: '#0d1240', building: '#1c1540', buildingLine: '#2a2160',
+    path: '#241b52', minor: '#2f2468', majorCasing: '#1a1440', major: '#8f7ae8', motorwayCasing: '#5a3d00', motorway: '#ffd75e',
+    subtle: '#251c56', rail: '#4a3d8a', boundary: '#8f7ae8', text: '#efe8ff', halo: '#0b0820', place: '#fff6d8', aeroway: '#17113a',
+    tower: '#2a2066', towerLow: '#1e1750', towerHigh: '#b8a6ff', light: 0.45, glow: 0.45,
+  },
+  retro: { // an old paper map: sepia, ochre roads
+    bg: '#efe2c4', residential: '#e8d8b4', park: '#c8d49a', wood: '#bccb8c', water: '#9cc3c2', building: '#dcc79e', buildingLine: '#c4ab7c',
+    path: '#f6ecd4', minor: '#fbf3df', majorCasing: '#b08a50', major: '#f4dca4', motorwayCasing: '#9a5a2a', motorway: '#e8a860',
+    subtle: '#f2e6c8', rail: '#8a6a44', boundary: '#8a6a44', text: '#4a3218', halo: '#f6ecd4', place: '#3a2410', aeroway: '#dccaa2',
+    tower: '#d8c294', towerLow: '#cdb486', towerHigh: '#efe0bc', light: 0.3,
+  },
+  hiver: { // a city under the snow: white, ice blue water
+    bg: '#eef4fb', residential: '#e6eef8', park: '#dfeef0', wood: '#d6e9ec', water: '#7fc4ee', building: '#ffffff', buildingLine: '#c8d6ea',
+    path: '#f7faff', minor: '#ffffff', majorCasing: '#a8bdd8', major: '#ffffff', motorwayCasing: '#6aa8d8', motorway: '#d6efff',
+    subtle: '#f2f7fd', rail: '#9fb2cc', boundary: '#8fa6c6', text: '#24406a', halo: '#ffffff', place: '#16305a', aeroway: '#e4ecf6',
+    tower: '#f2f6fc', towerLow: '#e3ebf6', towerHigh: '#ffffff', light: 0.28,
+  },
 };
+/** Themes with a dark ground (the app's night look around the map). */
+export const isDark = mode => ['night', 'neon', 'etoiles'].includes(mode);
 
 /** Colours for one layer of the base style, or null to leave it alone. */
 export function paintFor(layer, mode) {
@@ -36,7 +63,7 @@ export function paintFor(layer, mode) {
       if (id.startsWith('road_area')) return { 'fill-color': c.minor };
       return null;
     case 'line':
-      if (id.endsWith('-glow')) return { 'line-color': c.motorway, 'line-opacity': mode === 'night' ? 0.45 : 0 };
+      if (id.endsWith('-glow')) return { 'line-color': c.motorway, 'line-opacity': c.glow ?? (mode === 'night' ? 0.45 : 0) };
       if (id === 'waterway') return { 'line-color': c.water };
       if (id === 'highway_path') return { 'line-color': c.path };
       if (id === 'highway_minor' || id === 'road_pier') return { 'line-color': c.minor };

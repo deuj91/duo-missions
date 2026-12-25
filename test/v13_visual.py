@@ -66,9 +66,9 @@ async def main():
                 await p.get_by_test_id("wheel-spin").click(); await expect(p.get_by_test_id("wheel-prize")).to_be_visible(timeout=8000)
                 await shot("3-roue-lot", ".sheet.on")
                 await close()
-                await p.get_by_test_id("themes-row").click(); await expect(p.get_by_test_id("themes").locator(".th-item").first).to_be_visible()
+                await p.get_by_test_id("personalize-row").click(); await p.get_by_test_id("themes-row").click(); await expect(p.get_by_test_id("themes").locator(".th-item").first).to_be_visible()
                 await shot("4-themes", ".sheet.on")
-                await close()
+                for _ in range(2): await p.locator(".sheet.on button.x").last.click(); await p.wait_for_timeout(300)  # « Mes thèmes », then « Personnaliser »
                 await p.get_by_test_id("profile-row").click(); await expect(p.locator("#pub-handle")).to_be_visible()
                 await p.locator("#pub-handle").fill(f"deuj.{tag}"); await p.get_by_test_id("pub-save").click()
                 await expect(p.get_by_test_id("pub-toggle")).to_be_enabled(); await p.get_by_test_id("pub-toggle").check()

@@ -9,11 +9,10 @@ import { LooveDays, StreakBadge } from './ChatExtras.jsx';
 import { MOODS } from '../../shared/moods.js';
 const Chat = later(() => import('./Chat.jsx'));
 const Album = later(() => import('./Album.jsx'));
-const Danger = later(() => import('./Settings.jsx'), 'Danger');
 import { ReportForm } from './Report.jsx';
-import { TripForm, ArrivedForm, TripBar, useTripSender } from './Trip.jsx';
+import { TripForm, ArrivedForm } from './Trip.jsx';
 const ShopList = later(() => import('./ShopList.jsx'));
-import { SosButton, SosBars, SosSettings } from './Sos.jsx';
+import { SosButton } from './Sos.jsx';
 import { ZonesPane, zoneLine } from './Zones.jsx';
 import { batteryLabel } from './battery.js';
 import StoriesBar from './Stories.jsx';
@@ -561,43 +560,6 @@ export function InviteAccept({ state, reload, toast }) {
 }
 
 /* ---------- without a couple: the circle is the home ---------- */
-export function SoloHome({ state, reload, logout, toast, onCouple }) {
-  const c = useCircle(state);
-  const [set, setSet] = useState(false);
-  useTripSender(state);
-  return (
-    <main className="solo">
-      <header className="solo-h">
-        <span className="brand">LOOVE</span>
-        <button className="gear chatbtn" aria-label={`Messages${state.chat?.unread ? `, ${state.chat.unread} non lu${state.chat.unread > 1 ? 's' : ''}` : ''}`} onClick={() => window.dispatchEvent(new CustomEvent('dm-chat'))}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
-          {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
-        </button>
-        <button className="link" onClick={() => setSet(v => !v)} aria-expanded={set}>Réglages</button>
-      </header>
-      {set && (
-        <section className="solo-set">
-          <SosSettings state={state} toast={toast} onMe={reload} />
-          <button className="btn ghost" onClick={logout}>Se déconnecter</button>
-          <Danger blocked={c.blocked || []} onUnblock={b => api('DELETE', `/blocks/${b.id}`).then(reload).then(() => toast(`${b.name} débloqué·e`, ''))} onDeleted={logout} toast={toast} />
-        </section>
-      )}
-      <SosBars state={state} reload={reload} toast={toast} />
-      <TripBar state={state} reload={reload} toast={toast} />
-      <section className="solo-hero">
-        <h1>Salut {state.me.name} 👋</h1>
-        <p>Ton cercle : {c.friends.length} ami{c.friends.length > 1 ? 's' : ''}, {c.circles.length} cercle{c.circles.length > 1 ? 's' : ''}.</p>
-        <div className="row">
-          <button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } }))}>Inviter des proches 💌</button>
-          <button className="btn ghost" onClick={() => window.dispatchEvent(new CustomEvent('dm-people'))}>Mes proches</button>
-        </div>
-        <button className="link" onClick={onCouple}>💞 Former mon couple</button>
-        <div className="solo-sos"><SosButton state={state} reload={reload} toast={toast} /></div>
-      </section>
-      <PeopleDrawer state={state} reload={reload} toast={toast} onCouple={onCouple} />
-    </main>
-  );
-}
 
 /* a friend: remove, block, report */
 function PersonActions({ p, busyAct, onDone }) {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EFFECTS } from '../../shared/extras.js';
+import { EmoteScene, EmoteThumb, hasEmote } from './Emotes.jsx';
 
 const RPS = [['r', '✊', 'Pierre'], ['p', '✋', 'Feuille'], ['s', '✌️', 'Ciseaux']];
 const rpsOf = k => RPS.find(x => x[0] === k);
@@ -51,24 +52,29 @@ export function GameCard({ m, me, nameOf, onPlay, onRematch }) {
 export function FunPicker({ kind, owned = [], onGame, onEffect, onClose }) {
   return (
     <div className="live-pick fun-pick" role="group" aria-label={kind === 'game' ? 'Choisir un jeu' : 'Choisir un effet'} data-testid={`pick-${kind}`}>
-      <div className="sched-top"><b>{kind === 'game' ? '🎮 Jouer ensemble' : '✨ Effet plein écran'}</b><button type="button" className="chat-replyx" onClick={onClose} aria-label="Annuler">✕</button></div>
+      <div className="sched-top"><b>{kind === 'game' ? '🎮 Jouer ensemble' : '✨ Emotes et effets'}</b><button type="button" className="chat-replyx" onClick={onClose} aria-label="Annuler">✕</button></div>
       {kind === 'game' ? (
         <div className="fun-grid">
           <button type="button" onClick={() => onGame('ttt')}><i className="fg-ttt" aria-hidden="true" /><b>Morpion</b><small>Chacun son tour</small></button>
           <button type="button" onClick={() => onGame('rps')}><i aria-hidden="true">✊✋✌️</i><b>Pierre-feuille-ciseaux</b><small>Révélé quand vous avez joué</small></button>
         </div>
       ) : (<>
-        <div className="fun-grid fx">
-          {EFFECTS.map(f => {
-            const locked = f.price && !owned.includes(`burst-${f.id}`);
-            return (
-              <button key={f.id} type="button" className={locked ? 'locked' : ''} onClick={() => (locked ? window.dispatchEvent(new Event('dm-shop-open')) : onEffect(f.id))}
-                aria-label={locked ? `${f.t}, à débloquer dans la boutique (${f.price} pièces)` : f.t}>
-                <i aria-hidden="true">{f.e}</i><b>{f.t}</b>{locked && <small>🔒 {f.price} pièces</small>}
-              </button>
-            );
-          })}
-        </div>
+        {[['Emotes animées', EFFECTS.filter(f => f.emote)], ['Effets', EFFECTS.filter(f => !f.emote)]].map(([title, list]) => (
+          <div key={title}>
+            <h5 className="fun-sub">{title}</h5>
+            <div className="fun-grid fx">
+              {list.map(f => {
+                const locked = f.price && !owned.includes(`burst-${f.id}`);
+                return (
+                  <button key={f.id} type="button" className={locked ? 'locked' : ''} onClick={() => (locked ? window.dispatchEvent(new Event('dm-shop-open')) : onEffect(f.id))} data-testid={`fx-${f.id}`}
+                    aria-label={locked ? `${f.t}, à débloquer dans la boutique (${f.price} pièces)` : f.t}>
+                    {f.emote ? <EmoteThumb id={f.id} /> : <i aria-hidden="true">{f.e}</i>}<b>{f.t}</b>{locked && <small>🔒 {f.price} pièces</small>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
         <p>L'effet remplit l'écran quand la personne ouvre la discussion.</p>
       </>)}
     </div>
@@ -94,7 +100,7 @@ export function EffectLayer() {
     if (!fx) return undefined;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const end = setTimeout(() => setFx(null), reduce ? 1200 : 3600);
-    if (GLYPHS[fx.id] || reduce || !cv.current) return () => clearTimeout(end);
+    if (GLYPHS[fx.id] || hasEmote(fx.id) || reduce || !cv.current) return () => clearTimeout(end);
     // confetti, fireworks and shooting stars are drawn on a canvas
     const c = cv.current, x = c.getContext('2d');
     const dpr = Math.min(2, window.devicePixelRatio || 1), W = c.width = innerWidth * dpr, H = c.height = innerHeight * dpr;
@@ -124,6 +130,7 @@ export function EffectLayer() {
   }, [fx]);
   if (!fx) return null;
   const g = GLYPHS[fx.id];
+  if (hasEmote(fx.id)) return createPortal(<div className="fx-layer fx-emote" key={fx.k} aria-hidden="true" data-testid="fx-layer" onClick={() => setFx(null)}><EmoteScene id={fx.id} /></div>, document.body);
   return createPortal(
     <div className={`fx-layer fx-${fx.id}`} key={fx.k} aria-hidden="true" data-testid="fx-layer" onClick={() => setFx(null)}>
       {g ? Array.from({ length: 26 }, (_, i) => <span key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 9) * 0.16}s`, fontSize: `${22 + ((i * 13) % 26)}px` }}>{g[i % g.length]}</span>)

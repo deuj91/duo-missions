@@ -7,7 +7,13 @@ import { Sheet } from './ui.jsx';
 import QR from './QR.jsx';
 import { later } from './lazy.jsx';
 const Album = later(() => import('./Album.jsx'));
+const BoosterShop = later(() => import('./Cards.jsx'), 'BoosterShop');
 import { STATUSES, STATUS_HOURS } from '../../shared/extras.js';
+import { TRAILS, AV_DEFAULT } from '../../shared/rewards.js';
+import { EmoteThumb } from './Emotes.jsx';
+import { Avatar3D } from './Avatar3D.jsx';
+import { TrailSwatch, ThemeSwatch } from './Rewards.jsx';
+import { playMelody } from './ringtones.js';
 
 const toast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));
 const reload = () => window.dispatchEvent(new Event('dm-reload'));
@@ -46,8 +52,6 @@ export function StatusSetting() {
     </div>
   );
 }
-/** A status next to a name (« 🍝 Au resto »). */
-export const StatusTag = ({ status }) => (status && new Date(status.until) > new Date() ? <span className="stat-tag" title={status.t}>{status.e} {status.t}</span> : null);
 
 /* ---------- pause mode ---------- */
 export function PauseSetting({ couple }) {
@@ -353,7 +357,17 @@ function OurDatesSheet({ duo, list, reload: again, onClose }) {
 }
 
 /* ---------- Loove coins and the shop ---------- */
-const KIND_T = { accent: 'Couleurs', frame: 'Cadres', wall: 'Fonds', sticker: 'Stickers rares', effect: 'Effets plein écran' };
+const KIND_T = { emote: 'Emotes animées', outfit: 'Avatar : tenues et accessoires', trail: 'Traînées sur la carte', maptheme: 'Thèmes de carte', sframe: 'Cadres de story', ring: 'Sonneries', accent: 'Couleurs', frame: 'Cadres de profil', wall: 'Fonds', sticker: 'Stickers rares', effect: 'Effets plein écran' };
+// the little picture of each thing sold
+function ShopArt({ x, k }) {
+  if (k === 'emote') return <span className="th-art emote"><EmoteThumb id={x.key} /></span>;
+  if (k === 'outfit') { const part = ['couronne', 'visiere', 'aureole', 'chat'].includes(x.key) ? 'acc' : ['meche', 'tresses'].includes(x.key) ? 'hair' : 'top'; return <span className="th-art outfit"><Avatar3D look={{ ...AV_DEFAULT, [part]: x.key }} size={44} still /></span>; }
+  if (k === 'trail') return <span className="th-art wide"><TrailSwatch t={TRAILS.find(t => t.id === x.key)} /></span>;
+  if (k === 'maptheme') return <span className="th-art wide"><ThemeSwatch id={x.key} /></span>;
+  if (k === 'sframe') return <span className="th-art sframe"><span className={`sty-fr f-${x.key}`}><i /></span></span>;
+  if (k === 'ring') return <span className="th-art ring" role="button" tabIndex={-1} aria-hidden="true" onClick={e => { e.stopPropagation(); playMelody(x.key); }}>♪</span>;
+  return <span className={`th-art ${k} ${x.key || ''}`} style={k === 'accent' ? { background: x.color } : undefined}>{x.e && <i aria-hidden="true" className="shop-e">{x.e}</i>}</span>;
+}
 export function ShopRow() {
   const [open, setOpen] = useState(false);
   const [coins, setCoins] = useState(null);
@@ -373,6 +387,7 @@ function ShopSheet({ onClose }) {
   const [d, setD] = useState(null);
   const [busy, setBusy] = useState(null);
   const [ask, setAsk] = useState(null); // the item tapped once: a second tap buys it
+  const [bs, setBs] = useState(false);
   const load = () => api('GET', '/coins').then(setD).catch(e => toast(e.message, '', 'bad'));
   useEffect(() => { load(); }, []);
   async function buy(x) {
@@ -387,6 +402,8 @@ function ShopSheet({ onClose }) {
         {!d ? <p className="muted">Chargement…</p> : (<>
           <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="coins">{d.coins}</b><small>pièces Loove</small></div>
           {!isNative() && <CoinPacks />}
+          <button type="button" className="souv-row shop-bs" onClick={() => setBs(true)} data-testid="shop-boosters"><span className="bs-pack pk-neo sm" aria-hidden="true"><b>X</b></span><b>Boosters de cartes</b><small>Des cartes futuristes et des boosters à thème pour compléter ton classeur</small><i aria-hidden="true">›</i></button>
+          {bs && <BoosterShop onClose={() => { setBs(false); load(); }} onOpened={() => window.dispatchEvent(new Event('dm-collect'))} />}
           <details className="shop-how"><summary>Comment gagner des pièces ?</summary>
             <ul>{d.rules.map(r => <li key={r.k}><span>{r.t}</span><b>+{r.n}</b></li>)}</ul>
           </details>
@@ -397,8 +414,8 @@ function ShopSheet({ onClose }) {
                 {d.shop.filter(x => x.kind === k).map(x => (
                   <button key={x.id} type="button" className={`th-item shop-it${x.have ? ' have' : ''}${ask === x.id ? ' ask' : ''}${!x.have && x.price > d.coins ? ' poor' : ''}`} disabled={x.have || busy === x.id} onClick={() => buy(x)}
                     aria-label={x.have ? `${x.name} : déjà à toi` : ask === x.id ? `Confirmer l'achat de ${x.name} pour ${x.price} pièces` : `${x.name} : ${x.price} pièces`} data-testid={`shop-${x.id}`}>
-                    <span className={`th-art ${k} ${x.key || ''}`} style={k === 'accent' ? { background: x.color } : undefined}>{x.e && <i aria-hidden="true" className="shop-e">{x.e}</i>}</span>
-                    <b>{x.name.replace(/^(Couleur|Cadre|Fond|Sticker|Effet) /, '')}</b>
+                    <ShopArt x={x} k={k} />
+                    <b>{x.name.replace(/^(Couleur|Cadre|Fond|Sticker|Effet|Emote|Carte|Traînée|Sonnerie|Avatar :) /, '')}</b>
                     <small>{x.have ? 'À toi' : ask === x.id ? 'Toucher pour acheter' : <><span className="coin sm" aria-hidden="true" />{x.price}</>}</small>
                   </button>
                 ))}

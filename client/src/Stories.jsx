@@ -1,3 +1,4 @@
+import { STORY_FRAMES } from '../../shared/rewards.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, compressImage, getToken, reverseGeocode } from './lib.js';
@@ -135,10 +136,14 @@ function StoryCompose({ draft, onClose, onSent, toast }) {
   const [audience, setAudience] = useState(() => localStorage.getItem('loove_sty_aud') || 'all');
   const [closeOpen, setCloseOpen] = useState(false);
   const [bg, setBg] = useState(draft.bg || 0);
+  const [frame, setFrame] = useState(() => localStorage.getItem('loove_sty_frame') || '');
   const sw = useSwipeRef(onClose);
   const isText = draft.kind === 'text';
   const me = who();
   const aud = audience === 'couple' && !me.couple ? 'all' : audience;
+  const owned = new Set(me.owned || []);
+  const frames = STORY_FRAMES.filter(f => owned.has(`sframe-${f.id}`));
+  const fr = frames.some(f => f.id === frame) ? frame : '';
   useEffect(() => {
     let live = true;
     (async () => {
@@ -157,8 +162,8 @@ function StoryCompose({ draft, onClose, onSent, toast }) {
       if (isText && !caption.trim()) { toast('Écris d\'abord ton texte', '', 'bad'); setBusy(false); return; }
       const data = isText ? undefined : draft.kind === 'video' ? await readData(draft.file) : draft.data;
       const pl = withPlace && place ? { lat: place.lat, lng: place.lng, name: place.name || '' } : undefined;
-      await api('POST', '/stories', { kind: draft.kind, data, caption: caption.trim(), secs: draft.secs, audience: aud, ...(isText ? { bg } : {}), ...(pl ? { place: pl } : {}) });
-      try { localStorage.setItem('loove_sty_aud', aud); } catch { /* private mode */ }
+      await api('POST', '/stories', { kind: draft.kind, data, caption: caption.trim(), secs: draft.secs, audience: aud, ...(isText ? { bg } : {}), ...(pl ? { place: pl } : {}), ...(fr ? { frame: fr } : {}) });
+      try { localStorage.setItem('loove_sty_aud', aud); localStorage.setItem('loove_sty_frame', fr); } catch { /* private mode */ }
       toast(isText ? '✍️ Story publiée' : '📸 Story publiée', aud === 'couple' ? 'Seulement pour ton couple, pendant 24 heures' : aud === 'close' ? 'Pour tes proches, pendant 24 heures' : 'Tes proches la voient pendant 24 heures');
       onSent();
     } catch (e) { toast(e.message, '', 'bad'); setBusy(false); }
@@ -170,7 +175,13 @@ function StoryCompose({ draft, onClose, onSent, toast }) {
           <textarea className="sty-text-in" value={caption} onChange={e => setCaption(e.target.value)} maxLength={300} placeholder="Écris quelque chose…" aria-label="Le texte de ta story" autoFocus data-testid="story-text" />
         </div>
       ) : draft.kind === 'video' ? <video src={draft.url} autoPlay loop muted playsInline className="sty-media" /> : <img src={draft.url} alt="" className="sty-media" />}
+      {fr && <span className={`sty-frame f-${fr}`} aria-hidden="true" data-testid="story-frame" />}
       <button className="sty-x" onClick={onClose} aria-label="Annuler la story">✕</button>
+      {frames.length > 0 && (
+        <div className="sty-frames" role="radiogroup" aria-label="Cadre de la story" data-testid="story-frames">
+          {[{ id: '', t: 'Sans cadre' }, ...frames].map(f => <button key={f.id || 'none'} type="button" role="radio" aria-checked={fr === f.id} className={`sty-fr f-${f.id || 'none'}${fr === f.id ? ' on' : ''}`} onClick={() => setFrame(f.id)} aria-label={f.t}><i aria-hidden="true" /></button>)}
+        </div>
+      )}
       {isText && <button className="sty-bgbtn" onClick={() => setBg(b => (b + 1) % STORY_BGS)} aria-label="Changer le fond" data-testid="story-bg">🎨</button>}
       <div className="sty-aud" role="radiogroup" aria-label="Qui voit ta story" data-testid="story-audience">
         {[['all', '🌍 Tout le monde'], ...(me.couple ? [['couple', '💞 Mon couple']] : []), ['close', '⭐ Proches']].map(([k, l]) => (
@@ -367,6 +378,7 @@ function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDelete
       {s.kind === 'text' ? <div key={s.id} className={`sty-media sty-text bg${s.bg || 0}`}><p>{s.caption}</p></div>
         : url ? (s.kind === 'video' ? <video ref={video} key={s.id} src={url} className="sty-media" playsInline autoPlay /> : <img key={s.id} src={url} alt={s.caption || `Story de ${g.user.name}`} className="sty-media" />)
         : <div className="sty-media sty-loading" aria-label="Chargement" />}
+      {s.frame && <span className={`sty-frame f-${s.frame}`} aria-hidden="true" data-testid="story-frame" />}
       <div className="sty-bars" aria-hidden="true">{g.stories.map((x, i) => <i key={x.id}><b style={{ transform: `scaleX(${i < si ? 1 : i > si ? 0 : prog})` }} /></i>)}</div>
       <div className="sty-head">
         <Avatar user={g.user} size={34} />
