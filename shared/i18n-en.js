@@ -1,5 +1,18 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "Mon classeur": "My binder",
+  "Joue, sors, parle à tes proches, ouvre Loove aux bons moments… et complète chaque page.": "Play, go out, talk to your people, open Loove at the right moments… and fill every page.",
+  "Carte secrète, encore cachée": "Secret card, still hidden",
+  "Carte secrète": "Secret card",
+  "Nouvelle carte !": "New card!",
+  "Nouvelle carte": "New card",
+  "Dans le classeur !": "Into the binder!",
+  "classeur": "binder",
+  "Classeur, glisse pour tourner les pages": "Binder, swipe to turn the pages",
+  "Complète": "Complete",
+  "Pages du classeur": "Binder pages",
+  "Page précédente": "Previous page",
+  "Page suivante": "Next page",
   "💬 Mon statut": "💬 My status",
   "Dis à tes proches ce que tu fais (il s'efface tout seul).": "Tell your people what you're up to (it clears by itself).",
   "Ou écris le tien…": "Or write your own…",
@@ -1583,6 +1596,11 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["{} cartes sur {}", "{} cards out of {}"],
+  ["{} carte sur {}", "{} card out of {}"],
+  ["Page {} : {}, {} sur {}", "Page {}: {}, {} of {}"],
+  ["{}, {} sur {}", "{}, {} of {}"],
+
   ["jusqu'à {} demain", "until {} tomorrow"],
   ["jusqu'à {}", "until {}"],
   ["Tes proches le voient pendant {} h", "Your people see it for {} h"],

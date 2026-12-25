@@ -50,7 +50,14 @@ async def main():
             await p.wait_for_timeout(1200)
             while await p.get_by_test_id("reveal").count():  # new pieces of the collection show first
                 await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(250)
-            await swipe(60, 330)
+            # in the binder a swipe turns its pages, not the tab
+            await swipe(330, 60)
+            await expect(selected()).to_have_text(re.compile("Collection"))
+            await expect(p.locator(".bd-title")).to_have_text("Explorateur")
+            await swipe(60, 330, y=200)  # above the binder: the tabs again
+            await expect(selected()).to_have_text(re.compile("Missions"))
+            await p.locator(".tabs .nav-collection").click(); await p.wait_for_timeout(400)
+            await swipe(60, 330, y=200)
             await expect(selected()).to_have_text(re.compile("Missions"))
             await swipe(60, 330)
             await expect(selected()).to_have_text("Carte")
@@ -66,7 +73,7 @@ async def main():
             await p.wait_for_timeout(1200)
             while await p.get_by_test_id("reveal").count():
                 await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(250)
-            await swipe(330, 60)
+            await swipe(330, 60, y=200)
             await expect(selected()).to_have_text(re.compile("Nous"))
             print("sur la carte : balayage au milieu = carte qui bouge ; depuis le bord = onglet suivant ; puis Missions → Nous")
 

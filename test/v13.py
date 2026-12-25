@@ -151,7 +151,7 @@ async def main():
             await p.locator(".tabs .nav-collection").click()
             rv = p.get_by_test_id("reveal")
             await expect(rv).to_be_visible(timeout=10000)
-            await expect(rv).to_contain_text("Nouvelle pièce")
+            await expect(rv).to_contain_text("Nouvelle carte")
             for _ in range(12):
                 if not await rv.count(): break
                 await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(250)
@@ -164,7 +164,7 @@ async def main():
             await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Trouvée le")
             await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
             await col.locator(".pc.secret").first.click()
-            await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Pièce secrète")
+            await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Carte secrète")
             await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
 
             assert not errs, errs
