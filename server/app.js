@@ -653,10 +653,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       art.failed += todo.length;
     } finally { art.running = false; logger.log?.(`illustrations : ${art.done} peintes, ${art.failed} ratées`); }
   }
-  // ART_ONLY: ids separated by commas; « f-glitch-* » means every card of that saga, « sagas » every saga card
+  // ART_ONLY: ids separated by commas; « f-glitch-* » means every card of that saga, « sagas » every saga card, « base » the other cards
   const expandIds = txt => txt.split(',').map(x => x.trim()).filter(Boolean).flatMap(x => {
     const all = [...ALL_PIECES.filter(p => p.futur), ...ALL_PIECES.filter(p => !p.futur)].map(p => p.id);
     if (x === 'sagas') return all.filter(id => id.startsWith('f-'));
+    if (x === 'base') return all.filter(id => !id.startsWith('f-'));
     return x.endsWith('*') ? all.filter(id => id.startsWith(x.slice(0, -1))) : [x];
   });
   if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? expandIds(process.env.ART_ONLY) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
