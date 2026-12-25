@@ -143,6 +143,7 @@ async def main():
             await sam.get_by_test_id("think").click()
             await until(tom, "window.__radio.includes('think')")
             await tom.locator(".tabs [role=tab]", has_text="Nous").click()
+            await tom.get_by_test_id("parcours-saison").click()
             sc = tom.get_by_test_id("season-pass")
             await expect(sc).to_contain_text("Palier")
             await sc.click()

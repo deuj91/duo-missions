@@ -439,8 +439,7 @@ async def main():
 
             step("Progression : score de la semaine, rangs, compteurs, succès")
             await tab(lea, "Nous")
-            fold = lea.locator("[data-fold=progress]")
-            if await fold.get_attribute("class") and "open" not in await fold.get_attribute("class"): await fold.get_by_role("button", name=re.compile("Progrès et succès")).click()
+            await lea.get_by_test_id("parcours-succes").click()
             await expect(lea.get_by_test_id("week-me")).to_have_text("1")
             await expect(lea.get_by_test_id("week-partner")).to_have_text("0")
             await expect(lea.locator(".weekly")).to_contain_text("Tu mènes")

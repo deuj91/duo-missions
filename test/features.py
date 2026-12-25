@@ -207,7 +207,7 @@ async def main():
 
             step("Saison du mois et nouveaux trophées")
             await tab(lea, "Nous")
-            await lea.get_by_role("button", name=re.compile("Progrès et succès")).click()
+            await lea.get_by_test_id("parcours-succes").click()
             await expect(lea.get_by_test_id("season")).to_contain_text("2")  # the mission + the daily challenge
             await expect(lea.locator(".season")).to_contain_text("Saison de")
             names = await lea.locator(".ach b").all_inner_texts()

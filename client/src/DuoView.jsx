@@ -83,6 +83,33 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday, on
 }
 
 /** A card that opens and closes (remembered on this phone). */
+/** « Votre parcours »: every way the duo grows, in one card — the couple's level, the season, loyalty, trophies, titles. */
+const PARCOURS = [['couple', 'Couple'], ['saison', 'Saison'], ['fidelite', 'Fidélité'], ['succes', 'Succès'], ['titres', 'Titres']];
+export function Parcours({ panes, summary = null }) {
+  const [tab, setTab] = useState(() => { const v = store.get('loove_parcours'); return PARCOURS.some(([k]) => k === v) ? v : 'couple'; });
+  const box = useRef(null);
+  const pick = k => { setTab(k); store.set('loove_parcours', k); };
+  useEffect(() => {
+    // a trophy just won (its notification): show the trophies
+    const on = e => { if (e.detail !== 'progress') return; pick('succes'); setTimeout(() => box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 60); };
+    window.addEventListener('dm-fold', on);
+    return () => window.removeEventListener('dm-fold', on);
+  }, []);
+  const shown = PARCOURS.filter(([k]) => panes[k]);
+  const cur = panes[tab] ? tab : shown[0]?.[0];
+  return (
+    <section className="parcours" ref={box} aria-label="Votre parcours" data-testid="parcours" data-fold="progress">
+      <div className="pc-head"><h3>Votre parcours</h3>{summary && <small>{summary}</small>}</div>
+      <div className="pc-tabs" role="tablist" aria-label="Votre parcours">
+        {shown.map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={cur === k} className={cur === k ? 'on' : ''} onClick={() => pick(k)} data-testid={`parcours-${k}`}>{l}</button>
+        ))}
+      </div>
+      <div className="pc-pane" role="tabpanel" key={cur}>{panes[cur]}</div>
+    </section>
+  );
+}
+
 function Fold({ id, title, summary, children, defaultOpen = false }) {
   const [open, setOpen] = useState(() => { const v = store.get(`dm_fold_${id}`); return v == null ? defaultOpen : v === '1'; });
   const toggle = () => setOpen(o => { store.set(`dm_fold_${id}`, o ? '0' : '1'); return !o; });
@@ -149,7 +176,7 @@ function BirthAsk({ busy, onBirth }) {
   );
 }
 
-export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Date.now(), toast, children, brief = null, progress = null, onBirth, recap = null }) {
+export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = null, now = Date.now(), toast, children, brief = null, progress = null, onBirth, recap = null }) {
   const { me, partner, missions, balances, couple } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const hearts = complicity(missions);
@@ -216,10 +243,10 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Dat
       </section>
       {!me.birthDate && onBirth && <BirthAsk busy={busy} onBirth={onBirth} />}
       {brief}
-      {/* the duo's progression, avatars and every shortcut, once today's essentials are seen */}
-      <LevelCard />
+      {/* the duo's progression in one place, then avatars and every shortcut */}
+      <Parcours summary={`Niv. ${rankOf(bal(me.id).earned).level} · ${rankOf(bal(me.id).earned).title}`}
+        panes={{ couple: <LevelCard />, saison: season, fidelite: <LoyaltyCard />, succes: progress, titres: <TitlesRow /> }} />
       <AvatarCard me={me} partner={state.partner} />
-      <LoyaltyCard />
       <CalendarRow />
       <PlaylistCard duo={partner} conv={state.couple?.id ? `couple:${state.couple.id}` : null} toast={toast} />
       <div className="nous-tiles">
@@ -230,7 +257,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Dat
         <ShopRow />
         <PersonalizeRow me={me} hasCouple={true} />
         <ProfileRow me={me} />
-        <TitlesRow />
         <AssistantRow />
       </div>
       <div className="panel card goalcard">
@@ -261,11 +287,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Dat
       <Fold id="shop" title="Boutique" summary={`${state.rewards.filter(r => r.offeredBy === partner.id).length} récompense${state.rewards.filter(r => r.offeredBy === partner.id).length > 1 ? 's' : ''} · ${money(bal(me.id).balance)}`}>
         {children}
       </Fold>
-      {progress && (
-        <Fold id="progress" title="Progrès et succès" summary={`Niv. ${rankOf(bal(me.id).earned).level} · ${rankOf(bal(me.id).earned).title}`}>
-          {progress}
-        </Fold>
-      )}
     </div>
   );
 }

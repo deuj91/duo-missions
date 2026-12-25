@@ -155,6 +155,7 @@ export function WelcomeGift({ me, k }) {
         <div className="gift-box" aria-hidden="true"><span className="gift-glow" /><i>{g.sticker?.e || '🎁'}</i></div>
         <h2>{g.by ? `Bienvenue sur Loove, de la part de ${g.by} !` : 'Bienvenue sur Loove !'}</h2>
         {g.sticker && <p>{`Un sticker rare rien que pour toi : ${g.sticker.e} ${g.sticker.t}. Il est déjà dans tes stickers.`}</p>}
+        {g.booster > 0 && <p data-testid="gift-booster">🎴 Et un booster de cartes offert : ouvre-le dans ta collection !</p>}
         {g.mission && <div className="gift-m"><small>Ta première mission, si tu veux</small><b>{g.mission.title}</b><span>{g.mission.description}</span></div>}
         <div className="row">
           {g.mission && <button className="btn ghost" onClick={() => { close(); window.dispatchEvent(new CustomEvent('dm-create-draft', { detail: { title: g.mission.title, description: g.mission.description, category: g.mission.category } })); }}>L'envoyer à quelqu'un</button>}

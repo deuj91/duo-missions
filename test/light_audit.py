@@ -52,7 +52,7 @@ async def main():
                 await p.locator(".tabs [role=tab]", has_text="Missions").click(); await audit(p, "missions", theme)
                 await p.get_by_role("tab", name="Passées").click(); await audit(p, "missions-passees", theme)
                 await p.locator(".tabs [role=tab]", has_text="Nous").click()
-                await p.get_by_role("button", name=re.compile("Progrès et succès")).click(); await p.locator("[data-fold=progress]").scroll_into_view_if_needed(); await audit(p, "progres", theme)
+                await p.get_by_test_id("parcours-succes").click(); await p.locator("[data-fold=progress]").scroll_into_view_if_needed(); await audit(p, "progres", theme)
                 await p.locator(".tabs [role=tab]", has_text="Carte").click(); await p.locator(".ctl.layers").click(); await audit(p, "calques", theme); await p.locator(".ctl.layers").click()
                 await p.locator(".fab.add").click(); await p.locator(".more-opts > summary").click(); await audit(p, "creer", theme); await p.keyboard.press("Escape")
                 await p.get_by_test_id("people-btn").click(); await audit(p, "proches", theme)

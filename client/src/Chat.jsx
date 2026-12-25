@@ -616,7 +616,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
           <button type="button" onClick={() => { setTray(false); photoIn.current?.click(); }}><span>📷</span>Photo</button>
           <button type="button" onClick={() => { setTray(false); setStk(true); }}><span>🎨</span>Stickers</button>
           <button type="button" onClick={() => { setTray(false); setLivePick(true); }} data-testid="tray-live"><span>📍</span>Position</button>
-          <button type="button" onClick={() => { setTray(false); const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); setSchedEdit({ at: toLocal(d) }); }}><span>🕓</span>Programmer</button>
+          <button type="button" onClick={() => { setTray(false); const d = new Date(Date.now() + 5400e3); d.setMinutes(0, 0, 0); setSchedEdit({ at: toLocal(d) }); /* the next round hour at least 30 min away (at 18:59, not 19:00) */ }}><span>🕓</span>Programmer</button>
           {!group && <button type="button" onClick={() => { setTray(false); setFun('game'); }} data-testid="tray-game"><span>🎮</span>Jeux</button>}
           <button type="button" onClick={() => { setTray(false); setFun('effect'); }} data-testid="tray-fx"><span>✨</span>Effets</button>
         </div>

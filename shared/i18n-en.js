@@ -1,5 +1,20 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "Classement des collectionneurs": "Collectors' leaderboard",
+  "Défie tes proches": "Challenge your people",
+  "Invite un ami : un booster offert à chacun": "Invite a friend: a free booster each",
+  "🎁 Inviter un ami : un booster chacun": "🎁 Invite a friend: a booster each",
+  "Votre parcours": "Your journey",
+  "Couple": "Couple",
+  "Saison": "Season",
+  "Fidélité": "Loyalty",
+  "Succès": "Trophies",
+  "Titres": "Titles",
+  "📤 Partager ma carte": "📤 Share my card",
+  "Partagée ✓": "Shared ✓",
+  "Image enregistrée, lien copié ✓": "Picture saved, link copied ✓",
+  "Préparation…": "Getting ready…",
+  "🎴 Et un booster de cartes offert : ouvre-le dans ta collection !": "🎴 And a free card booster: open it in your collection!",
   "Revenir à la taille normale": "Back to normal size",
   "Première édition · ": "First edition · ",
   "La Saga des Dragons": "The Dragon Saga",
@@ -1997,6 +2012,13 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["Tu es 1er sur {} collectionneurs", "You're 1st of {} collectors"],
+  ["Tu es {}e sur {} collectionneurs", "You're #{} of {} collectors"],
+
+
+  ["{} t'invite sur Loove 💌 Un booster de cartes offert pour toi et moi : {}", "{} invites you to Loove 💌 A free card booster for you and me: {}"],
+  ["🎁 {} a rejoint Loove grâce à toi", "🎁 {} joined Loove thanks to you"],
+
   ["Exemplaire n° {} sur {} dans le monde", "Copy no. {} of {} in the world"],
 
   ["Agrandir l'image : {}", "Enlarge the picture: {}"],

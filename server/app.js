@@ -16,6 +16,8 @@ import { tr, langCode } from '../shared/tr-server.js';
 import { stickerOf, STICKERS } from '../shared/stickers.js';
 import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } from '../shared/unlocks.js';
 import { profilePage, profileMissing } from './pages/profile.js';
+import { cardPage } from './pages/card.js';
+import { sagaCard } from '../shared/sagas.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack } from '../shared/cards.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
@@ -1456,8 +1458,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       return c.id;
     });
     notify(cid, { kind: 'partner_joined', by: req.user.id }, { title: `${req.user.name} a rejoint votre duo`, body: 'Donnez-vous votre première mission !' });
-    const [p] = await db.query('SELECT name FROM users WHERE couple_id=$1 AND id<>$2', [cid, req.user.id]);
-    const welcome = await giveWelcome(req.user, p?.name || '');
+    const [p] = await db.query('SELECT id, name FROM users WHERE couple_id=$1 AND id<>$2', [cid, req.user.id]);
+    const welcome = await giveWelcome(req.user, p?.name || '', p?.id);
     res.json({ ok: true, ...(welcome ? { welcome } : {}) });
   });
 
@@ -2503,7 +2505,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (added.length) {
       notifyUsers([u.id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a rejoint ton cercle 🎉`, body: 'Vous êtes amis sur Loove : écris-lui !' });
     }
-    const welcome = added.length ? await giveWelcome(req.user, u.name) : null;
+    const welcome = added.length ? await giveWelcome(req.user, u.name, u.id) : null;
     res.status(added.length ? 201 : 200).json({ id: u.id, name: u.name, already: !added.length, ...(welcome ? { welcome } : {}) });
   });
   app.delete('/api/friends/:id', auth, async (req, res) => {
@@ -3277,6 +3279,20 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   });
 
 
+  // a card shared by someone: its painting in the link preview, and an invitation to start one's own collection
+  app.get('/c/:id', profileLimit, async (req, res) => {
+    const id = String(req.params.id || '').slice(0, 40);
+    const p = ALL_PIECES.find(x => x.id === id && !x.secret);
+    if (!p) return res.redirect(302, '/');
+    const code = String(req.query.i || '').toUpperCase();
+    const [u] = /^[A-Z0-9]{6,12}$/.test(code) ? await db.query('SELECT name FROM users WHERE invite_code=$1', [code]) : [];
+    const sc = sagaCard(id);
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const img = (await artIds()).has(id) ? `${origin}/api/card-art/${encodeURIComponent(id)}?v=${art.ver.get(id) || '0'}` : null;
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.type('html').send(cardPage({ card: { id, name: p.name, e: p.e, r: p.r, ...(sc ? { chapter: sc.chapter, text: sc.text, saga: sc.saga?.name } : {}) }, by: u?.name || null, art: img, origin, join: u ? `/i/${code}` : '/' }));
+  });
+
   /* ---------- the collection: pieces found by playing, with friends, in love, on holidays, and secrets ---------- */
   const moonFull = d => { const age = ((d.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % 29.530588; return Math.abs(age - 14.765) < 1.1; };
   // opening the app: the moments it marks (in the person's time zone)
@@ -3382,6 +3398,18 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return data;
   }
   app.get('/api/collection', auth, async (req, res) => res.json(await collectionOf(req.user, req.query.fresh === '1')));
+  // the collectors' board: me, my partner and my friends, by saga cards found (legendaries as the tie-break)
+  app.get('/api/collectors', auth, async (req, res) => {
+    const ids = [...new Set([req.user.id, ...(await friendIdsOf(req.user.id)),
+      ...(req.user.couple_id ? (await db.query('SELECT id FROM users WHERE couple_id=$1', [req.user.couple_id])).map(r => r.id) : [])])].slice(0, 200);
+    const legend = ALL_PIECES.filter(p => p.futur && p.r === 'legendaire').map(p => p.id);
+    const rows = await db.query(`SELECT u.id, u.name, count(f.piece) FILTER (WHERE f.piece LIKE 'f-%')::int AS found, count(f.piece) FILTER (WHERE f.piece = ANY($2))::int AS legend
+      FROM users u LEFT JOIN collection_found f ON f.user_id=u.id WHERE u.id = ANY($1) GROUP BY u.id, u.name`, [ids, legend]);
+    const blocked = new Set((await Promise.all(rows.map(async r => (r.id !== req.user.id && await isBlocked(req.user.id, r.id) ? r.id : null)))).filter(Boolean));
+    const list = rows.filter(r => !blocked.has(r.id)).sort((a, b) => b.found - a.found || b.legend - a.legend || a.name.localeCompare(b.name))
+      .map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, found: r.found, legend: r.legend, ...(r.id === req.user.id ? { me: true } : {}) }));
+    res.json({ list, total: ALL_PIECES.filter(p => p.futur).length });
+  });
   app.post('/api/collection/seen', auth, async (req, res) => {
     await db.query('UPDATE collection_found SET seen=true WHERE user_id=$1 AND NOT seen', [req.user.id]);
     colCache.delete(req.user.id);
@@ -5017,16 +5045,34 @@ ${helpText}`;
   app.locals.runAttention = runAttention;
 
   /* ---------- the welcome gift: a newcomer who joins someone gets a rare sticker and a first mission idea ---------- */
-  async function giveWelcome(user, byName) {
+  // sponsorship: whoever brings a newcomer gets a booster too (up to 30), and a legendary card at the 3rd and the 10th
+  const REF_MAX = 30, REF_LEGEND = [3, 10];
+  async function rewardSponsor(byId, newcomer) {
+    const [m] = await db.query('INSERT INTO collection_marks(user_id, mark) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [byId, `ref:${newcomer.id}`]);
+    if (!m) return null;
+    const [{ n }] = await db.query("SELECT count(*)::int AS n FROM collection_marks WHERE user_id=$1 AND mark LIKE 'ref:%'", [byId]);
+    if (n > REF_MAX) return null;
+    await db.query('UPDATE users SET boosters_extra=boosters_extra+1 WHERE id=$1', [byId]);
+    let legend = null;
+    if (REF_LEGEND.includes(n)) { const p = drawCard('legendaire', 'futur'); await giveCard(byId, p.id, false); legend = { id: p.id, name: p.name }; }
+    notifyUsers([byId], { kind: 'sponsor', by: newcomer.id, n }, legend
+      ? { title: `🏆 ${n} amis venus grâce à toi !`, body: `Carte légendaire offerte : ${legend.name}, et un booster en plus` }
+      : { title: `🎁 ${newcomer.name} a rejoint Loove grâce à toi`, body: 'Un booster offert : ouvre-le dans ta collection' });
+    return { n, legend };
+  }
+  async function giveWelcome(user, byName, byId = null) {
     const [u] = await db.query('SELECT welcome, created_at FROM users WHERE id=$1', [user.id]);
     if (!u || u.welcome || Date.now() - new Date(u.created_at) > 3 * 864e5) return null;
     const owned = await ownedOf(user.id);
     const left = STICKERS.filter(x => x.rare && !owned.has(`sticker-${x.id}`));
     const st = left.length ? left[crypto.randomInt(left.length)] : null;
-    const gift = { by: byName, sticker: st ? { id: st.id, e: st.e, t: st.t } : null, mission: WHEEL_MISSIONS[crypto.randomInt(WHEEL_MISSIONS.length)], seen: false };
+    const gift = { by: byName, booster: 1, sticker: st ? { id: st.id, e: st.e, t: st.t } : null, mission: WHEEL_MISSIONS[crypto.randomInt(WHEEL_MISSIONS.length)], seen: false };
     const [ok] = await db.query('UPDATE users SET welcome=$2 WHERE id=$1 AND welcome IS NULL RETURNING id', [user.id, JSON.stringify(gift)]);
     if (!ok) return null;
     if (st) await addOwned(user.id, [`sticker-${st.id}`]);
+    // a first booster for the newcomer, and one for whoever brought them
+    await db.query('UPDATE users SET boosters_extra=boosters_extra+1 WHERE id=$1', [user.id]);
+    if (byId && byId !== user.id) await rewardSponsor(byId, user).catch(e => logger.warn?.(`parrainage : ${e.message}`));
     return gift;
   }
   app.get('/api/welcome', auth, async (req, res) => {

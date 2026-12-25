@@ -2703,6 +2703,9 @@ test('v15 : booster du jour, récompense 7 jours, cartes éphémères, échanges
     const ia = (await c2('GET', '/api/state', null, a)).body.me.id, ib = (await c2('GET', '/api/state', null, b)).body.me.id;
     const inv = (await c2('GET', '/api/invite', null, a)).body.code;
     assert.equal((await c2('POST', '/api/friends', { code: inv }, b)).status, 201);
+    // bringing Oujdi gave Deuj a booster (sponsorship): set aside for what follows
+    assert.equal((await c2('GET', '/api/booster', null, a)).body.extra, 1);
+    await db.query('UPDATE users SET boosters_extra=0 WHERE id=$1', [ia]);
 
     // ---- booster: 3 cards a day, in the binder; a second one waits for tomorrow
     let bs = (await c2('GET', '/api/booster', null, a)).body;
@@ -2980,5 +2983,44 @@ test('illustrations peintes : le serveur fait peindre une carte, la garde et la 
     assert.ok(asked[0].startsWith('https://art.test/prompt/')); assert.match(decodeURIComponent(asked[0]), /baby dragon/);
     const st = await (await fetch(B + '/api/admin/art', { headers: h })).json();
     assert.ok(st.have >= 1 && st.total === 494);
+    // the shared card page: its painting in the link preview, the sharer's first name, the invitation
+    const code = (await (await fetch(B + '/api/invite', { headers: h })).json()).code;
+    const page = await (await fetch(`${B}/c/f-vaisseaux-03?i=${code}`)).text();
+    assert.match(page, /og:image" content="http:\/\/127\.0\.0\.1:\d+\/api\/card-art\/f-vaisseaux-03\?v=/);
+    assert.match(page, /Deuj a trouvé cette carte/); assert.match(page, new RegExp(`href="/i/${code}"`)); assert.match(page, /Chapitre 3/);
+    const bare = await (await fetch(`${B}/c/f-vaisseaux-04?i=<script>`)).text();
+    assert.ok(!bare.includes('og:image') && !bare.includes('<script>') && bare.includes('href="/"'));
+    assert.equal((await fetch(`${B}/c/nope`, { redirect: 'manual' })).status, 302);
   } finally { srv2.close(); delete process.env.ART_URL; delete process.env.ADMIN_EMAILS; }
+});
+
+test('parrainage : un booster pour le nouveau et pour le parrain, une légendaire au 3e filleul', async () => {
+  // its own server: the invitation limiter starts fresh
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const call = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+  const reg = async (email, name) => (await call('POST', '/api/auth/register', { email, name, password: 'motdepasse1', birthYear: 1995 })).body.token;
+  const sp = await reg('parrain@ref.fr', 'Parrain');
+  const code = (await call('GET', '/api/invite', null, sp)).body.code;
+  const extra = async t => (await call('GET', '/api/booster', null, t)).body.extra;
+  assert.equal(await extra(sp), 0);
+  for (let i = 1; i <= 3; i++) {
+    const t = await reg(`filleul${i}@ref.fr`, `Filleul${i}`);
+    const r = await call('POST', '/api/friends', { code }, t);
+    assert.equal(r.status, 201); assert.equal(r.body.welcome.booster, 1);
+    assert.equal(await extra(t), 1);
+    // joining again changes nothing
+    if (i === 1) { await call('POST', '/api/friends', { code }, t); assert.equal(await extra(t), 1); }
+  }
+  assert.equal(await extra(sp), 3);
+  const col = (await call('GET', '/api/collection', null, sp)).body;
+  assert.ok(col.series.some(s => s.futur && s.items.some(p => p.have && p.r === 'legendaire')));
+  // the collectors' board: the sponsor and the 3 friends, the sponsor first (a legendary found)
+  const board = (await call('GET', '/api/collectors', null, sp)).body;
+  assert.equal(board.list.length, 4); assert.equal(board.total, 440);
+  assert.ok(board.list[0].me && board.list[0].found >= 1 && board.list[0].legend === 1);
+  assert.ok(board.list.slice(1).every(x => !x.me && x.found === 0));
+  } finally { srv2.close(); }
 });

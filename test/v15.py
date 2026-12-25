@@ -52,7 +52,7 @@ async def main():
                 if not await rv.count(): break
                 await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(300)
             col = p.get_by_test_id("collection")
-            await expect(col.get_by_test_id("booster-btn")).to_contain_text("À ouvrir")
+            await expect(col.get_by_test_id("booster-btn")).to_contain_text("2 à ouvrir")  # the daily one + the welcome booster (joined through an invitation)
             bad = await p.evaluate(CHECK, ".collection"); assert not bad, bad[:6]
             await p.screenshot(path=f"{SHOTS}/top.png")
 
@@ -71,7 +71,7 @@ async def main():
             await expect(pk.get_by_test_id("pack-sum").locator(".tcard.mini")).to_have_count(3)  # all three at a glance
             await pk.get_by_test_id("pack-done").click()
             await expect(pk).to_have_count(0)
-            await expect(col.get_by_test_id("booster-btn")).to_contain_text("Demain")
+            await expect(col.get_by_test_id("booster-btn")).to_contain_text("À ouvrir !")  # the welcome booster is still there
             first = names[0].split(",")[0]  # in the binder now (the page may not be drawn yet: asked to the server)
             cl = await p.evaluate("fetch('/api/collection', { headers: { authorization: 'Bearer ' + localStorage.getItem('dm_token') } }).then(r => r.json())")
             assert any(x.get("have") and x.get("name") == first for sr in cl["series"] for x in sr["items"]), first
@@ -119,6 +119,7 @@ async def main():
 
             print("• Titres : « Nouvelle recrue » choisi, visible par Oujdi")
             await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("parcours-titres").click()
             await p.get_by_test_id("titles-row").click()
             ti = p.get_by_test_id("titles")
             await ti.get_by_role("button", name=re.compile("Nouvelle recrue")).click()

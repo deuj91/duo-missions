@@ -5,6 +5,7 @@ import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt, isScene } from './cardArt.jsx';
 import { CardActions, LimitedBanner, LootBanner } from './Cards.jsx';
 import { futurOf } from '../../shared/futur.js';
+import { ShareBtn } from './ShareBtn.jsx';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
@@ -79,9 +80,50 @@ function PieceSheet({ c, onClose }) {
         {p.have && p.no && <p className="pc-ed-line" data-testid="pc-ed-line">{`Exemplaire n° ${p.no} sur ${p.owners} dans le monde`}</p>}
         {p.have && (p.extra > 0 || p.shiny > 0) && <p className="muted small">{[p.extra > 0 ? `${p.extra} doublon${p.extra > 1 ? 's' : ''} à échanger` : '', p.shiny > 0 ? `${p.shiny} brillante${p.shiny > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>}
         {!p.have && p.progress && <div className="pc-prog"><span className="pc-bar big"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span><small>{p.progress.cur} / {p.progress.goal}</small></div>}
+        {canZoom && <ShareBtn p={p} />}
         <button className="btn" onClick={onClose}>Fermer</button>
       </div>
     </div>, document.body);
+}
+
+/** The collectors' board: who among my people has found the most saga cards; a friend brought in = a booster for both. */
+function CollectorsBoard({ found }) {
+  const [d, setD] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { api('GET', '/collectors').then(setD).catch(() => {}); }, [found]);
+  if (!d?.list?.length) return null;
+  const me = d.list.find(x => x.me);
+  const top = d.list.slice(0, 3);
+  const invite = () => { setOpen(false); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); };
+  return (
+    <>
+      <button type="button" className="coll-board" onClick={() => setOpen(true)} data-testid="collectors">
+        <span className="cb-ic" aria-hidden="true">🏆</span>
+        <span className="cb-txt">
+          <b>{d.list.length > 1 ? `Tu es ${me.rank === 1 ? '1er' : `${me.rank}e`} sur ${d.list.length} collectionneurs` : 'Défie tes proches'}</b>
+          <small>{d.list.length > 1 ? top.map(x => `${x.me ? 'Toi' : x.name} ${x.found}`).join(' · ') : 'Invite un ami : un booster offert à chacun'}</small>
+        </span>
+        <span className="go" aria-hidden="true">›</span>
+      </button>
+      {open && createPortal(
+        <div className="pc-sheet" role="dialog" aria-modal="true" aria-label="Classement des collectionneurs" onClick={() => setOpen(false)}>
+          <div className="pc-sheet-in cb-sheet" onClick={e => e.stopPropagation()} data-testid="collectors-sheet">
+            <h3>Classement des collectionneurs</h3>
+            <ol className="cb-list">
+              {d.list.map(x => (
+                <li key={x.id} className={x.me ? 'me' : ''}>
+                  <span className="cb-rank">{x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : x.rank}</span>
+                  <span className="cb-name">{x.me ? 'Toi' : x.name}</span>
+                  <span className="cb-n">{`${x.found}/${d.total}`}{x.legend > 0 && <i>{` · ${x.legend} ★`}</i>}</span>
+                </li>
+              ))}
+            </ol>
+            <button className="btn" onClick={invite} data-testid="collectors-invite">🎁 Inviter un ami : un booster chacun</button>
+            <button className="btn ghost" onClick={() => setOpen(false)}>Fermer</button>
+          </div>
+        </div>, document.body)}
+    </>
+  );
 }
 
 /** « Nouvelle carte ! »: each new card flips in, one after the other. */
@@ -208,6 +250,7 @@ export default function Collection() {
       <CardActions onChange={() => load(false)} />
       <LimitedBanner data={d} onClaimed={() => load(false)} />
       <LootBanner onClaimed={() => load(false)} />
+      <CollectorsBoard found={d?.series?.filter(x => x.futur).reduce((n, x) => n + x.items.filter(p => p.have).length, 0)} />
       <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">
         {d.series.map((s, si) => {
           const got = s.items.filter(p => p.have).length, full = got === s.items.length;

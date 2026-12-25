@@ -4,6 +4,7 @@ import { api } from './lib.js';
 import { Sheet } from './ui.jsx';
 import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt } from './cardArt.jsx';
+import { ShareBtn } from './ShareBtn.jsx';
 import { futurOf } from '../../shared/futur.js';
 
 const toast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));
@@ -29,7 +30,10 @@ export function MiniCard({ c, flip = false, small = false }) {
 }
 
 /** Opening a pack: tear it, then the cards turn over one after the other, then all of them at a glance. */
+const RANK = { commune: 0, rare: 1, epique: 2, legendaire: 3 };
 export function PackOpen({ cards, onDone, chest = false, label = null, look = null }) {
+  // the pull worth showing off: the rarest card of the pack, from rare up
+  const best = [...cards].filter(x => RANK[x.r] >= 1).sort((a, b) => RANK[b.r] - RANK[a.r] || (b.shiny ? 1 : 0) - (a.shiny ? 1 : 0))[0] || null;
   const [stage, setStage] = useState(-1); // -1: the closed pack · cards.length: the summary
   const c = cards[stage];
   useEffect(() => { if (c) navigator.vibrate?.(c.shiny || c.r === 'legendaire' ? [30, 50, 30] : 15); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -45,6 +49,7 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
         <div className="pack-cards pack-sum" data-testid="pack-sum">
           <span className="pack-tag new">{news ? (news > 1 ? `${news} nouvelles cartes` : '1 nouvelle carte') : 'Que des doublons : échange-les !'}</span>
           <div className="pack-grid">{cards.map((x, i) => <MiniCard key={i} c={x} small />)}</div>
+          {best && <ShareBtn p={best} />}
           <button className="btn" autoFocus onClick={onDone} data-testid="pack-done">Dans le classeur !</button>
         </div>
       ) : (

@@ -441,7 +441,7 @@ function Invite({ me, busyAct }) {
   const [err, setErr] = useState('');
   useEffect(() => { api('GET', '/invite').then(d => setCode(d.code)).catch(e => setErr(e.message)); }, []);
   const url = code ? `${location.origin}/i/${code}` : '';
-  const text = `${me.name} t'invite sur Loove 💌 Rejoins mon cercle : ${url}`;
+  const text = `${me.name} t'invite sur Loove 💌 Un booster de cartes offert pour toi et moi : ${url}`;
   return (
     <div className="pp-form invite">
       <p className="state">Envoie ce lien : en l'ouvrant, la personne crée son compte et rejoint ton cercle d'amis.</p>

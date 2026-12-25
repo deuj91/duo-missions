@@ -78,6 +78,7 @@ async def main():
 
             print("• Fidélité : la carte du palier dans « Nous »")
             await pa.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pa.get_by_test_id("parcours-fidelite").click()
             await expect(pa.get_by_test_id("loyalty-card")).to_contain_text("Palier Bronze")
             await pa.get_by_test_id("loyalty-card").click()
             await expect(pa.get_by_test_id("loyalty-sheet")).to_contain_text("Stories vidéo de 60 secondes")

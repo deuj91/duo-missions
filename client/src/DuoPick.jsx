@@ -4,6 +4,7 @@ import { MOODS } from '../../shared/moods.js';
 import { signOf } from './zodiac.js';
 import { ThinkButton } from './Think.jsx';
 import StoriesBar from './Stories.jsx';
+import { Parcours } from './DuoView.jsx';
 import LoyaltyCard from './Loyalty.jsx';
 import { SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
@@ -73,7 +74,7 @@ function Face({ user, color }) {
     </div>
   );
 }
-export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null }) {
+export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null, season = null }) {
   const me = state.me;
   const conv = (state.circle?.convs || []).find(v => v.kind === 'dm' && v.with?.includes(duo.id));
   const bday = (() => {
@@ -95,7 +96,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
     <div className="view duo friend-duo" tabIndex={-1}>
       <StoriesBar me={me} />
       <AvatarCard me={me} partner={duo} />
-      <LoyaltyCard />
+      <Parcours panes={{ saison: season, fidelite: <LoyaltyCard />, titres: <TitlesRow /> }} />
       <CalendarRow />
       <PlaylistCard duo={duo} conv={conv?.id} />
       <div className="nous-tiles">
@@ -106,7 +107,6 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
         <ShopRow />
         <PersonalizeRow me={me} hasCouple={false} />
         <ProfileRow me={me} />
-        <TitlesRow />
         <AssistantRow />
       </div>
       <section className="stage hero" aria-label={`Votre duo : ${me.name} et ${duo.name}`}>
