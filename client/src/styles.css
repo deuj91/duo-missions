@@ -3124,3 +3124,28 @@ html[dir=rtl] .bd-arrow { transform: scaleX(-1); } html[dir=rtl] .bd-folio { rig
 .mu-res small { font-size: 11.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mu-res .mu-play { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #ff0033; color: #fff; font-style: normal; }
 .mu-out { margin-top: 8px; } .mu-out .btn { display: inline-flex; align-items: center; gap: 6px; }
+/* v2 art: scene layers move at different speeds when the big card leans (depth) */
+.tcard.big .card-art .art-bg { transform: translate(calc(var(--px, 0px) * .5), calc(var(--py, 0px) * .5)); transition: transform .15s ease-out; transform-box: view-box; }
+.tcard.big .card-art .art-mid { transform: translate(calc(var(--px, 0px) * .25), calc(var(--py, 0px) * .25)); transition: transform .15s ease-out; transform-box: view-box; }
+.card-art .art-bg, .card-art .art-mid { transform-box: view-box; }
+.card-art .art-firefly { animation: art-firefly 3.4s ease-in-out infinite; }
+.card-art .art-look { animation: art-look 7s ease-in-out infinite; }
+.card-art .art-bird { animation: art-bird 6s ease-in-out infinite; }
+.card-art .art-flag { animation: art-flag 1.2s ease-in-out infinite alternate; transform-origin: left center; }
+.card-art .art-heart { animation: art-pulse 2.4s ease-in-out infinite; }
+@keyframes art-firefly { 0%, 100% { transform: translate(0, 0); opacity: .2; } 30% { opacity: 1; } 50% { transform: translate(3px, -4px); opacity: .9; } 80% { opacity: .3; } }
+@keyframes art-look { 0%, 40%, 100% { transform: translateX(0); } 50%, 65% { transform: translateX(1.4px); } 75%, 90% { transform: translateX(-1.2px); } }
+@keyframes art-bird { 0%, 100% { transform: translate(0, 0) scaleY(1); } 25% { transform: translate(4px, -2px) scaleY(.6); } 50% { transform: translate(8px, 0) scaleY(1); } 75% { transform: translate(4px, 1px) scaleY(.6); } }
+@keyframes art-flag { from { transform: skewY(-8deg); } to { transform: skewY(8deg); } }
+/* the frame, upgraded: studs in the corners, a plate behind the name, a fine line around the art */
+.tc-face::after { content: ''; position: absolute; inset: 1.4cqw; border-radius: 6%/4.4%; pointer-events: none;
+  background: radial-gradient(circle at 5cqw 5cqw, rgb(255 255 255 / .9) 0 .9cqw, transparent 1.3cqw), radial-gradient(circle at calc(100% - 5cqw) 5cqw, rgb(255 255 255 / .9) 0 .9cqw, transparent 1.3cqw), radial-gradient(circle at 5cqw calc(100% - 5cqw), rgb(255 255 255 / .9) 0 .9cqw, transparent 1.3cqw), radial-gradient(circle at calc(100% - 5cqw) calc(100% - 5cqw), rgb(255 255 255 / .9) 0 .9cqw, transparent 1.3cqw);
+  box-shadow: inset 0 .6cqw 0 rgb(255 255 255 / .45), inset 0 -.6cqw 0 rgb(0 0 0 / .3); }
+.tc-top { margin: 0 2cqw; padding: 1.6cqw 3cqw; border-radius: 2cqw; background: linear-gradient(180deg, rgb(0 0 0 / .45), rgb(0 0 0 / .2)); box-shadow: inset 0 0 0 .5cqw rgb(255 255 255 / .18); }
+.tc-art::after { content: ''; position: absolute; inset: 1.6cqw; border-radius: 2cqw; border: .5cqw solid rgb(255 255 255 / .35); pointer-events: none; box-shadow: inset 0 0 6cqw rgb(0 0 0 / .35); }
+.tc-ill.scene { position: absolute; inset: 0; width: 100%; height: 100%; transform: none; }
+.tc-ill.scene .card-art { filter: none; }
+.tc-art:has(.tc-ill.scene) .tc-pat { display: none; }
+.tc-sil.art .card-art.scene { display: none; }
+.tcard.big .tc-top b { font-size: 8.6cqw; }
+.tcard.big .tc-top { padding: 1.4cqw 2.6cqw; }

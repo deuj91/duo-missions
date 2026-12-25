@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { RARITY } from '../../shared/collection.js';
-import { CardArt, hasArt } from './cardArt.jsx';
+import { CardArt, hasArt, isScene } from './cardArt.jsx';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
@@ -30,7 +30,7 @@ function Card({ p, n, total, series, big = false, onOpen }) {
       style={{ '--rc': RARITY[p.r].color }} onPointerMove={tilt} onPointerLeave={rest} onPointerUp={rest}>
       {hidden ? (
         <span className="tc-back" aria-hidden="true">
-          <span className={`tc-sil${!p.secret && hasArt(p.id) ? ' art' : ''}`}>{p.secret ? '?' : hasArt(p.id) ? <CardArt id={p.id} still /> : p.e}</span>
+          <span className={`tc-sil${!p.secret && hasArt(p.id) && !isScene(p.id) ? ' art' : ''}`}>{p.secret ? '?' : hasArt(p.id) && !isScene(p.id) ? <CardArt id={p.id} still /> : p.e}</span>
           {!big && <span className="tc-bname">{p.secret ? '???' : p.name}</span>}
           {!p.secret && p.progress && <span className="pc-bar"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span>}
           <span className="tc-no">{pad(n)}/{total}</span>
@@ -38,7 +38,7 @@ function Card({ p, n, total, series, big = false, onOpen }) {
       ) : (
         <span className="tc-face" aria-hidden="true">
           <span className="tc-top"><b>{p.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[p.r])}</i></span>
-          <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className="tc-ill"><CardArt id={p.id} /></span> : <span className="tc-e">{p.e}</span>}</span>
+          <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className={`tc-ill${isScene(p.id) ? ' scene' : ''}`}><CardArt id={p.id} /></span> : <span className="tc-e">{p.e}</span>}</span>
           {big && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.how}</span>}
           <span className="tc-foot"><span>{pad(n)}/{total}</span><span>LOOVE</span></span>
           {p.r !== 'commune' && <span className="tc-holo" />}

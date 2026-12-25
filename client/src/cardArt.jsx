@@ -36,32 +36,53 @@ const ART = {
 
   montgolfiere: u => (<>
     <defs>
-      <radialGradient id={u('h')} cx="50%" cy="40%" r="55%"><stop offset="0" stopColor="#bfe6ff" stopOpacity=".85" /><stop offset="1" stopColor="#46b4ff" stopOpacity="0" /></radialGradient>
-      <linearGradient id={u('a')} x1="0" x2="1"><stop offset="0" stopColor="#7a2fd6" /><stop offset=".5" stopColor="#ff4f9a" /><stop offset="1" stopColor="#7a2fd6" /></linearGradient>
-      <linearGradient id={u('b')} x1="0" x2="1"><stop offset="0" stopColor="#ffcf4a" /><stop offset=".5" stopColor="#fff1b0" /><stop offset="1" stopColor="#e09a10" /></linearGradient>
-      <radialGradient id={u('sh')} cx="35%" cy="30%" r="70%"><stop offset="0" stopColor="#fff" stopOpacity=".55" /><stop offset=".5" stopColor="#fff" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity=".35" /></radialGradient>
-      <clipPath id={u('env')}><path d="M50 10C28 10 18 26 20 42c2 13 14 22 22 32h16c8-10 20-19 22-32C82 26 72 10 50 10z" /></clipPath>
+      <linearGradient id={u('sky')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1b2f7a" /><stop offset=".45" stopColor="#5a6fe0" /><stop offset=".75" stopColor="#ff9ab8" /><stop offset="1" stopColor="#ffd38a" /></linearGradient>
+      <radialGradient id={u('sun')}><stop offset="0" stopColor="#fff6d0" /><stop offset=".35" stopColor="#ffd38a" stopOpacity=".9" /><stop offset="1" stopColor="#ff9ab8" stopOpacity="0" /></radialGradient>
+      <linearGradient id={u('mt1')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6b4fb8" /><stop offset="1" stopColor="#3b2a7a" /></linearGradient>
+      <linearGradient id={u('mt2')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3a2470" /><stop offset="1" stopColor="#1c1240" /></linearGradient>
+      <linearGradient id={u('s1')} x1="0" x2="1"><stop offset="0" stopColor="#b0123f" /><stop offset=".45" stopColor="#ff4f8b" /><stop offset=".7" stopColor="#ff86b0" /><stop offset="1" stopColor="#8a0c33" /></linearGradient>
+      <linearGradient id={u('s2')} x1="0" x2="1"><stop offset="0" stopColor="#c98a00" /><stop offset=".45" stopColor="#ffd84a" /><stop offset=".7" stopColor="#fff1a8" /><stop offset="1" stopColor="#a86a00" /></linearGradient>
+      <linearGradient id={u('s3')} x1="0" x2="1"><stop offset="0" stopColor="#3a1a9c" /><stop offset=".45" stopColor="#7a52ff" /><stop offset=".7" stopColor="#a98cff" /><stop offset="1" stopColor="#2a1270" /></linearGradient>
+      <radialGradient id={u('env')} cx="34%" cy="28%" r="75%"><stop offset="0" stopColor="#fff" stopOpacity=".38" /><stop offset=".35" stopColor="#fff" stopOpacity=".04" /><stop offset=".75" stopColor="#000" stopOpacity=".05" /><stop offset="1" stopColor="#000" stopOpacity=".45" /></radialGradient>
+      <linearGradient id={u('rim')} x1="1" y1="0" x2="0" y2="0"><stop offset="0" stopColor="#ffd38a" stopOpacity=".9" /><stop offset=".25" stopColor="#ffd38a" stopOpacity="0" /></linearGradient>
+      <linearGradient id={u('bk')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#d9964f" /><stop offset="1" stopColor="#7a4518" /></linearGradient>
+      <clipPath id={u('cl')}><path d="M50 8C27 8 16 25 18 42c2 14 15 23 23 33h18c8-10 21-19 23-33C84 25 73 8 50 8z" /></clipPath>
     </defs>
-    <circle className="art-glow" cx="50" cy="44" r="42" fill={`url(#${u('h')})`} />
-    <g className="art-cloud"><path d="M8 72c0-5 6-7 9-4 2-5 10-5 11 1 4-1 7 2 6 5H9c-1 0-1-1-1-2z" fill="#fff" opacity=".85" /></g>
-    <g className="art-cloud slow"><path d="M66 24c0-4 5-6 8-3 2-4 8-4 9 1 3-1 6 2 5 4H67z" fill="#fff" opacity=".7" /></g>
-    <ellipse className="art-shadow" cx="50" cy="94" rx="14" ry="2.6" fill="#000" opacity=".25" />
-    <g className="art-float">
-      <g clipPath={`url(#${u('env')})`}>
-        <rect x="18" y="8" width="66" height="70" fill={`url(#${u('a')})`} />
-        <path d="M50 8C40 30 40 56 46 78h8c6-22 6-48-4-70z" fill={`url(#${u('b')})`} />
-        <path d="M30 10C24 32 30 58 42 78h-6C22 60 14 30 30 10zM70 10c6 22 0 48-12 68h6c14-18 22-48 6-68z" fill="#ffcf4a" opacity=".75" />
-        <path d="M50 10C28 10 18 26 20 42c2 13 14 22 22 32h16c8-10 20-19 22-32C82 26 72 10 50 10z" fill={`url(#${u('sh')})`} />
-        <rect className="art-sweep" x="-30" y="0" width="16" height="90" fill="#fff" opacity=".35" transform="skewX(-18)" />
-      </g>
-      <path d="M50 34c-3-5-11-3-10 3 1 5 10 10 10 10s9-5 10-10c1-6-7-8-10-3z" fill="#fff" />
-      <path d="M43 74l2 10M57 74l-2 10" stroke="#5a3a22" strokeWidth="1.2" />
-      <path d="M43 84h14l-2 8H45z" fill="#a8672e" /><path d="M43 84h14v2H43z" fill="#d79a5a" />
-      <path d="M46 75c2 2 6 2 8 0" stroke="#ff9a2e" strokeWidth="3" strokeLinecap="round" className="art-flame" />
+    <g className="art-bg">
+      <rect x="-10" y="-10" width="120" height="120" fill={`url(#${u('sky')})`} />
+      <circle className="art-glow" cx="74" cy="70" r="22" fill={`url(#${u('sun')})`} />
+      {[[12, 12], [30, 6], [88, 10], [62, 18], [8, 34]].map(([x, y], i) => <circle key={i} className="art-twinkle" style={{ animationDelay: `${i * 0.45}s` }} cx={x} cy={y} r=".8" fill="#fff" />)}
+      <path d="M-5 84l18-14 12 8 16-16 14 12 12-8 22 18v30H-5z" fill={`url(#${u('mt1')})`} opacity=".85" />
+      <path d="M-5 92l14-8 14 6 18-10 16 9 14-6 34 10v20H-5z" fill={`url(#${u('mt2')})`} />
     </g>
-    <Sparks pts={[[16, 30, 2.2], [86, 52, 2.6], [80, 80, 1.8]]} />
+    <g className="art-mid">
+      <g className="art-cloud"><path d="M2 60c0-5 6-8 10-4 2-6 12-6 13 1 5-1 8 3 7 6H4c-1 0-2-1-2-3z" fill="#ffe1ee" opacity=".9" /><path d="M8 62h22" stroke="#fff" strokeOpacity=".8" strokeWidth="1.2" strokeLinecap="round" /></g>
+      <g className="art-cloud slow"><path d="M70 30c0-4 5-6 8-3 2-4 9-4 10 1 3-1 6 2 5 4H71c-1 0-1-1-1-2z" fill="#fff" opacity=".75" /></g>
+      <path className="art-bird" d="M22 22q3-3 6 0q3-3 6 0" stroke="#2a1a5a" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+    </g>
+    <g className="art-float">
+      <g clipPath={`url(#${u('cl')})`}>
+        <rect x="16" y="6" width="70" height="72" fill={`url(#${u('s3')})`} />
+        <path d="M50 6C36 28 36 58 44 78h12c8-20 8-50-6-72z" fill={`url(#${u('s1')})`} />
+        <path d="M50 6c-6 24-6 52-2 72h4c4-20 4-48-2-72z" fill={`url(#${u('s2')})`} />
+        <path d="M28 8C20 30 26 58 40 78h-4C20 60 12 30 28 8zM72 8c8 22 2 50-12 70h4c16-18 24-48 8-70z" fill={`url(#${u('s2')})`} opacity=".9" />
+        <path d="M14 30h72M14 50h72" stroke="#000" strokeOpacity=".12" strokeWidth=".8" />
+        <rect x="0" y="0" width="100" height="100" fill={`url(#${u('env')})`} />
+        <rect x="0" y="0" width="100" height="100" fill={`url(#${u('rim')})`} />
+        <rect className="art-sweep" x="-30" y="0" width="14" height="90" fill="#fff" opacity=".3" transform="skewX(-18)" />
+      </g>
+      <path d="M50 8C27 8 16 25 18 42c2 14 15 23 23 33h18c8-10 21-19 23-33C84 25 73 8 50 8z" fill="none" stroke="#fff" strokeOpacity=".25" strokeWidth=".8" />
+      <g className="art-heart"><path d="M50 32c-3-5-12-3-11 4 1 6 11 11 11 11s10-5 11-11c1-7-8-9-11-4z" fill="#fff" /><path d="M43 34c1-2 3-3 5-2" stroke="#ff4f8b" strokeWidth="1.2" strokeLinecap="round" fill="none" /></g>
+      <path d="M41 75l3 9M59 75l-3 9M47 75l1 9M53 75l-1 9" stroke="#3a2412" strokeWidth=".8" />
+      <path d="M46 75c2 3 6 3 8 0" stroke="#ffb02e" strokeWidth="3.2" strokeLinecap="round" className="art-flame" />
+      <circle cx="50" cy="77" r="3" fill="#ffd38a" opacity=".5" className="art-flame" />
+      <path d="M42 84h16l-2 9H44z" fill={`url(#${u('bk')})`} />
+      <path d="M42 84h16v2.2H42z" fill="#f0b878" />
+      <path d="M44 88h12M45 91h10" stroke="#5a3110" strokeOpacity=".5" strokeWidth=".6" />
+      <path d="M58 86l6-3v4z" fill="#ff4f8b" className="art-flag" />
+    </g>
+    <Sparks pts={[[20, 44, 2.2], [84, 46, 2.6], [30, 86, 1.6]]} c="#fff6d0" />
   </>),
-
   comete: u => (<>
     <defs>
       <radialGradient id={u('h')} cx="50%" cy="50%" r="50%"><stop offset="0" stopColor="#ffd6a0" stopOpacity=".7" /><stop offset="1" stopColor="#ffae4a" stopOpacity="0" /></radialGradient>
@@ -132,41 +153,64 @@ const ART = {
 
   hibou: u => (<>
     <defs>
-      <radialGradient id={u('h')} cx="62%" cy="30%" r="45%"><stop offset="0" stopColor="#fff2c2" stopOpacity=".9" /><stop offset="1" stopColor="#9d72ff" stopOpacity="0" /></radialGradient>
-      <linearGradient id={u('b')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#8a6bff" /><stop offset="1" stopColor="#3a1f8f" /></linearGradient>
-      <radialGradient id={u('belly')} cx="50%" cy="30%" r="70%"><stop offset="0" stopColor="#e9dcff" /><stop offset="1" stopColor="#a58cff" /></radialGradient>
-      <radialGradient id={u('eye')}><stop offset="0" stopColor="#fff6c0" /><stop offset=".6" stopColor="#ffc23d" /><stop offset="1" stopColor="#c47a00" /></radialGradient>
+      <linearGradient id={u('sky')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0d0830" /><stop offset=".6" stopColor="#2b1670" /><stop offset="1" stopColor="#4a2a9c" /></linearGradient>
+      <radialGradient id={u('halo')} cx="50%" cy="50%" r="50%"><stop offset="0" stopColor="#fff4c8" stopOpacity=".55" /><stop offset="1" stopColor="#9d72ff" stopOpacity="0" /></radialGradient>
+      <radialGradient id={u('moon')} cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#fffbe8" /><stop offset=".7" stopColor="#ffe9a0" /><stop offset="1" stopColor="#e0b850" /></radialGradient>
+      <linearGradient id={u('b')} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#a68cff" /><stop offset=".5" stopColor="#6a48e0" /><stop offset="1" stopColor="#2a1478" /></linearGradient>
+      <linearGradient id={u('w')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#5a3cc8" /><stop offset="1" stopColor="#24105e" /></linearGradient>
+      <radialGradient id={u('belly')} cx="50%" cy="25%" r="80%"><stop offset="0" stopColor="#fff4ff" /><stop offset=".6" stopColor="#d7c6ff" /><stop offset="1" stopColor="#9a80f0" /></radialGradient>
+      <radialGradient id={u('eye')} cx="45%" cy="40%"><stop offset="0" stopColor="#fffbd8" /><stop offset=".45" stopColor="#ffd23f" /><stop offset=".85" stopColor="#e08a00" /><stop offset="1" stopColor="#7a3f00" /></radialGradient>
+      <radialGradient id={u('fly')}><stop offset="0" stopColor="#fbffb0" /><stop offset=".4" stopColor="#d8ff5a" stopOpacity=".8" /><stop offset="1" stopColor="#d8ff5a" stopOpacity="0" /></radialGradient>
+      <linearGradient id={u('br')} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#7a5236" /><stop offset="1" stopColor="#3a2212" /></linearGradient>
     </defs>
-    <circle className="art-glow" cx="66" cy="26" r="34" fill={`url(#${u('h')})`} />
-    <path d="M74 14a12 12 0 1 0 8 20 10 10 0 1 1-8-20z" fill="#fff4c8" className="art-moon" />
-    {[[16, 14], [34, 8], [88, 50], [12, 44]].map(([x, y], i) => <circle key={i} className="art-twinkle" style={{ animationDelay: `${i * 0.5}s` }} cx={x} cy={y} r="1" fill="#fff" />)}
-    <path d="M8 84q42-6 84 2" stroke="#5a3a22" strokeWidth="5" strokeLinecap="round" fill="none" />
-    <path d="M70 84q8-6 14-4" stroke="#5a3a22" strokeWidth="3" strokeLinecap="round" fill="none" />
-    <circle cx="82" cy="79" r="3" fill="#3ee08f" />
-    <g className="art-float">
-      <path d="M30 34l6 8M70 34l-6 8" stroke="#3a1f8f" strokeWidth="5" strokeLinecap="round" />
-      <path d="M50 30c-18 0-24 14-24 28s8 26 24 26 24-12 24-26-6-28-24-28z" fill={`url(#${u('b')})`} />
-      <path d="M50 52c-10 0-14 8-14 16s6 14 14 14 14-6 14-14-4-16-14-16z" fill={`url(#${u('belly')})`} />
-      <path d="M44 62l3 2 3-2 3 2 3-2M44 70l3 2 3-2 3 2 3-2" stroke="#7a5ae0" strokeWidth="1" fill="none" />
-      <circle cx="41" cy="46" r="9" fill="#efe6ff" /><circle cx="59" cy="46" r="9" fill="#efe6ff" />
-      <g className="art-blink">
-        <circle cx="41" cy="46" r="6.5" fill={`url(#${u('eye')})`} /><circle cx="59" cy="46" r="6.5" fill={`url(#${u('eye')})`} />
-        <circle cx="41" cy="46" r="3" fill="#1a0f3d" /><circle cx="59" cy="46" r="3" fill="#1a0f3d" />
-        <circle cx="42.4" cy="44.6" r="1.2" fill="#fff" /><circle cx="60.4" cy="44.6" r="1.2" fill="#fff" />
-      </g>
-      <path d="M47 52l3 5 3-5z" fill="#ffb23d" />
-      <path d="M44 83l-2 3M50 84v3M56 83l2 3" stroke="#ffb23d" strokeWidth="2" strokeLinecap="round" />
+    <g className="art-bg">
+      <rect x="-10" y="-10" width="120" height="120" fill={`url(#${u('sky')})`} />
+      {[[10, 10], [24, 26], [40, 8], [86, 40], [92, 14], [8, 50], [60, 30]].map(([x, y], i) => <circle key={i} className="art-twinkle" style={{ animationDelay: `${i * 0.37}s` }} cx={x} cy={y} r={i % 3 ? .7 : 1.1} fill="#fff" />)}
+      <circle className="art-glow" cx="70" cy="24" r="24" fill={`url(#${u('halo')})`} />
+      <circle cx="70" cy="24" r="12" fill={`url(#${u('moon')})`} className="art-moon" />
+      <circle cx="66" cy="21" r="2.2" fill="#e0b850" opacity=".45" /><circle cx="73" cy="28" r="1.6" fill="#e0b850" opacity=".4" /><circle cx="74" cy="19" r="1" fill="#e0b850" opacity=".4" />
+      <path d="M-5 78l8-12 6 8 7-16 8 14 6-8 8 14H-5zM70 80l8-14 6 6 7-14 9 18v8H70z" fill="#160a40" />
     </g>
-    <Sparks pts={[[22, 24, 2.4], [88, 66, 2]]} c="#fff4c8" />
+    <g className="art-mid">
+      <path d="M-2 84q30-8 70-2 20 3 34 0" stroke={`url(#${u('br')})`} strokeWidth="6" strokeLinecap="round" fill="none" />
+      <path d="M70 82q8-8 16-8" stroke="#5a3a22" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+      <path d="M84 74c3-3 7-2 8 1-3 2-6 2-8-1z" fill="#3ee08f" /><path d="M80 77c1-4 5-6 8-4-2 3-5 4-8 4z" fill="#2bb873" />
+      {[[16, 64, 0], [88, 58, .7], [26, 40, 1.3]].map(([x, y, d], i) => <circle key={i} className="art-firefly" style={{ animationDelay: `${d}s` }} cx={x} cy={y} r="3" fill={`url(#${u('fly')})`} />)}
+    </g>
+    <ellipse className="art-shadow" cx="50" cy="83" rx="15" ry="2" fill="#000" opacity=".35" />
+    <g className="art-float">
+      <path d="M33 38l-2-9 9 6zM67 38l2-9-9 6z" fill="#3a1f8f" />
+      <path d="M50 32c-19 0-25 15-25 29s9 24 25 24 25-10 25-24-6-29-25-29z" fill={`url(#${u('b')})`} />
+      <path d="M27 54c-4 8-3 20 6 26 2-10 1-20-6-26zM73 54c4 8 3 20-6 26-2-10-1-20 6-26z" fill={`url(#${u('w')})`} />
+      <path d="M29 62c2 3 3 7 3 11M71 62c-2 3-3 7-3 11" stroke="#a68cff" strokeOpacity=".5" strokeWidth=".8" fill="none" />
+      <path d="M50 54c-10 0-14 8-14 15s6 14 14 14 14-6 14-14-4-15-14-15z" fill={`url(#${u('belly')})`} />
+      {[[44, 62], [50, 60], [56, 62], [41, 68], [47, 67], [53, 67], [59, 68], [44, 74], [50, 73], [56, 74]].map(([x, y], i) => <path key={i} d={`M${x - 2} ${y}q2 2 4 0`} stroke="#8a6ae8" strokeWidth=".9" fill="none" />)}
+      <path d="M30 44c3-8 10-12 20-12s17 4 20 12c-6-3-13-4-20 2-7-6-14-5-20-2z" fill="#4a2cb0" opacity=".6" />
+      <circle cx="40.5" cy="47" r="10" fill="#f4eeff" /><circle cx="59.5" cy="47" r="10" fill="#f4eeff" />
+      <circle cx="40.5" cy="47" r="10" fill="none" stroke="#6a48e0" strokeWidth="1.4" /><circle cx="59.5" cy="47" r="10" fill="none" stroke="#6a48e0" strokeWidth="1.4" />
+      <g className="art-blink">
+        <circle cx="40.5" cy="47" r="7.2" fill={`url(#${u('eye')})`} /><circle cx="59.5" cy="47" r="7.2" fill={`url(#${u('eye')})`} />
+        <g className="art-look"><circle cx="41" cy="47" r="3.4" fill="#120a30" /><circle cx="60" cy="47" r="3.4" fill="#120a30" />
+          <circle cx="42.4" cy="45.4" r="1.4" fill="#fff" /><circle cx="61.4" cy="45.4" r="1.4" fill="#fff" /><circle cx="39.6" cy="48.6" r=".6" fill="#fff" opacity=".8" /><circle cx="58.6" cy="48.6" r=".6" fill="#fff" opacity=".8" /></g>
+      </g>
+      <path d="M47 54l3 5.5 3-5.5c-2 1-4 1-6 0z" fill="#ffb23d" /><path d="M48 54.6l2 3" stroke="#fff" strokeOpacity=".6" strokeWidth=".6" />
+      <path d="M43 84l-2 3M46 84.5l-.5 3M54 84.5l.5 3M57 84l2 3" stroke="#ffb23d" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M36 36c4-3 9-4 14-4" stroke="#fff" strokeOpacity=".35" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+    </g>
+    <Sparks pts={[[24, 20, 2.2], [90, 66, 1.8]]} c="#fff4c8" />
   </>),
 };
 
+// drawings painted edge to edge (a whole scene): they fill the card's window
+const SCENES = new Set(['montgolfiere', 'hibou']);
 export const hasArt = id => !!ART[id];
+export const isScene = id => SCENES.has(id);
 
 /** The illustration of a card (or null when it has none yet: the card then shows its emoji). */
 export function CardArt({ id, still = false }) {
   const raw = useId().replace(/:/g, '');
   if (!ART[id]) return null;
   const u = k => `${raw}${k}`;
-  return <svg className={`card-art${still ? ' still' : ''}`} viewBox="0 0 100 100" aria-hidden="true" focusable="false">{ART[id](u)}</svg>;
+  const scene = SCENES.has(id);
+  return <svg className={`card-art${still ? ' still' : ''}${scene ? ' scene' : ''}`} viewBox={scene ? '4 0 92 100' : '0 0 100 100'} preserveAspectRatio={scene ? 'xMidYMid slice' : 'xMidYMid meet'} aria-hidden="true" focusable="false">{ART[id](u)}</svg>;
 }
