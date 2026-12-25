@@ -2908,3 +2908,51 @@ test('v16 : emotes, cadres de story, traînée, avatar, boutique des récompense
     } finally { delete process.env.ADMIN_EMAILS; }
   } finally { srv2.close(); }
 });
+
+test('v17 : sagas (440 chapitres racontés) et trésors des lieux de prestige', async () => {
+  const { SAGA_CARDS } = await import('../shared/sagas.js');
+  assert.equal(SAGA_CARDS.length, 10);
+  assert.ok(SAGA_CARDS.every(s => s.items.length === 44 && s.synopsis && s.items.every(p => p.name && p.text && p.subject && p.scene)));
+  assert.ok(SAGA_CARDS.every(s => s.items[43].r === 'legendaire'));
+  // a fake Google Places: a palace, a good restaurant nearby, an ordinary café
+  const PLACES = {
+    palace: { id: 'palace', displayName: { text: 'Grand Hôtel des Rois' }, location: { latitude: 35.1700, longitude: 33.3600 }, primaryType: 'lodging', types: ['lodging', 'hotel'], rating: 4.8, userRatingCount: 2400, priceLevel: 'PRICE_LEVEL_VERY_EXPENSIVE' },
+    resto: { id: 'resto', displayName: { text: 'Le Jardin Étoilé' }, location: { latitude: 35.1730, longitude: 33.3600 }, primaryType: 'restaurant', types: ['restaurant'], rating: 4.6, userRatingCount: 800 },
+    cafe: { id: 'cafe', displayName: { text: 'Café du coin' }, location: { latitude: 35.1701, longitude: 33.3601 }, primaryType: 'restaurant', types: ['restaurant'], rating: 4.0, userRatingCount: 50 },
+  };
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('places:searchNearby')) return new Response(JSON.stringify({ places: Object.values(PLACES) }), { status: 200 });
+    const m = /places\/([a-z]+)/.exec(u);
+    if (m && PLACES[m[1]]) return new Response(JSON.stringify(PLACES[m[1]]), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  const app2 = createApp({ db, secret: 'test-secret', placesKey: 'k', placesBase: 'https://places.test/v1', fetchImpl, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'v17a@v17.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1998 })).body.token;
+    const col = (await c2('GET', '/api/collection', null, a)).body;
+    const dr = col.series.find(s => s.id === 'vaisseaux');
+    assert.equal(dr.name, 'La Saga des Dragons'); assert.ok(dr.synopsis); assert.equal(dr.items[0].name, "L'Œuf dans la neige");
+    let nb = (await c2('GET', '/api/loot/nearby?lat=35.17&lng=33.36', null, a)).body;
+    assert.equal(nb.available, true);
+    assert.deepEqual(nb.places.map(p => p.gid).sort(), ['palace', 'resto']); // the ordinary café hides nothing
+    const pal = nb.places.find(p => p.gid === 'palace');
+    assert.ok(pal.here && pal.tier === 'prestige' && !pal.done);
+    assert.equal(nb.places.find(p => p.gid === 'resto').here, false); // about 330 m away
+    // too far from the restaurant, or an ordinary place
+    assert.equal((await c2('POST', '/api/loot/claim', { gid: 'resto', lat: 35.16, lng: 33.36 }, a)).status, 403);
+    assert.equal((await c2('POST', '/api/loot/claim', { gid: 'cafe', lat: 35.17, lng: 33.36 }, a)).status, 403);
+    const cl = (await c2('POST', '/api/loot/claim', { gid: 'palace', lat: 35.1701, lng: 33.3601 }, a)).body;
+    assert.equal(cl.cards.length, 1); assert.ok(['epique', 'legendaire'].includes(cl.cards[0].r)); assert.ok(cl.cards[0].id.startsWith('f-'));
+    assert.equal(cl.place.tier, 'prestige');
+    assert.equal((await c2('POST', '/api/loot/claim', { gid: 'palace', lat: 35.1701, lng: 33.3601 }, a)).status, 409);
+    nb = (await c2('GET', '/api/loot/nearby?lat=35.17&lng=33.36', null, a)).body;
+    assert.ok(nb.places.find(p => p.gid === 'palace').done); assert.equal(nb.left, 2);
+    // a position far from the last one the server knows is refused
+    await c2('PUT', '/api/location', { lat: 48.85, lng: 2.35 }, a);
+    assert.equal((await c2('POST', '/api/loot/claim', { gid: 'resto', lat: 35.1730, lng: 33.36 }, a)).status, 403);
+  } finally { srv2.close(); }
+});

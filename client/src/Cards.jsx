@@ -17,10 +17,11 @@ export function MiniCard({ c, flip = false, small = false }) {
   return (
     <div className={`tcard ${small ? 'mini' : 'big'} have ${c.r} s-${series}${c.shiny ? ' shiny' : ''}${flip ? ' flipin' : ''}${fx ? ' fx' : ''}`} style={{ '--rc': RARITY[c.r].color }} role="img" aria-label={`${c.name}, ${RARITY[c.r].name}${c.shiny ? ', brillante' : ''}`}>
       <span className="tc-face" aria-hidden="true">
+        {fx && <span className="tc-ch">{`Chapitre ${futurOf(c.id)?.chapter || ''}`}</span>}
         <span className="tc-top"><b>{c.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[c.r])}</i></span>
         <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} /></span> : <span className="tc-e">{c.e}</span>}</span>
-        {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.shiny ? ' · brillante' : ''}</small>{c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
-        <span className="tc-foot"><span>{c.shiny ? '✦ SHINY' : ''}</span><span>{fx ? 'LOOVE·X' : 'LOOVE'}</span></span>
+        {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.shiny ? ' · brillante' : ''}</small>{fx ? futurOf(c.id)?.text : c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
+        <span className="tc-foot"><span>{c.shiny ? '✦ SHINY' : ''}</span><span>{c.isNew ? 'NOUVELLE' : 'LOOVE'}</span></span>
         {c.r !== 'commune' && <span className="tc-holo" />}<span className="tc-glare" />
       </span>
     </div>
@@ -264,6 +265,52 @@ export function LimitedBanner({ data, onClaimed }) {
       <button className="btn sm" disabled={busy} onClick={claim} data-testid="limited-claim">Récupérer</button>
     </div>}
     {pack && <PackOpen cards={pack} chest onDone={() => { setPack(null); onClaimed?.(); }} />}
+  </>;
+}
+
+/** Treasures of prestigious places: near a great hotel or a top restaurant, a rare card (or better) to pick up. */
+const herePos = () => new Promise(ok => {
+  const h = window.__looveHere;
+  if (h && Date.now() - h.at < 120_000) return ok(h);
+  if (!navigator.geolocation) return ok(null);
+  navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => ok(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 });
+});
+export function LootBanner({ onClaimed }) {
+  const [d, setD] = useState(null);
+  const [pos, setPos] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [pack, setPack] = useState(null);
+  const load = async () => {
+    const p = await herePos();
+    if (!p) return;
+    setPos(p);
+    api('GET', `/loot/nearby?lat=${p.lat}&lng=${p.lng}`).then(setD).catch(() => {});
+  };
+  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d?.available) return pack ? <PackOpen cards={pack.cards} label={pack.label} look="gold" onDone={() => { setPack(null); onClaimed?.(); }} /> : null;
+  const here = d.places.find(x => x.here && !x.done), near = d.places.find(x => !x.here && !x.done);
+  async function claim() {
+    setBusy(true);
+    try {
+      const r = await api('POST', '/loot/claim', { gid: here.gid, lat: pos.lat, lng: pos.lng });
+      setPack({ cards: r.cards, label: r.place.tier === 'prestige' ? `Trésor de prestige · ${r.place.name}` : `Trésor · ${r.place.name}` });
+      load();
+    } catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(false); }
+  }
+  return <>
+    {here ? (
+      <div className={`loot-banner ${here.tier}`} data-testid="loot">
+        <span className="loot-ic" aria-hidden="true">{here.kind === 'hotel' ? '🏨' : '🍽️'}</span>
+        <span className="loot-tx"><small>{here.tier === 'prestige' ? '✦ Lieu de prestige' : '✦ Lieu chic'}</small><b data-noi18n>{here.name}</b><span>{here.tier === 'prestige' ? 'Une carte épique ou légendaire t\'attend ici' : 'Une carte rare ou mieux t\'attend ici'}</span></span>
+        <button className="btn sm" disabled={busy || !d.left} onClick={claim} data-testid="loot-claim">{d.left ? 'Récupérer' : 'Demain'}</button>
+      </div>
+    ) : near && near.dist < 400 ? (
+      <div className="loot-banner far" data-testid="loot-near">
+        <span className="loot-ic" aria-hidden="true">📍</span>
+        <span className="loot-tx"><small>Trésor à proximité</small><b data-noi18n>{near.name}</b><span>{`À ${near.dist} m : approche-toi pour récupérer une carte rare`}</span></span>
+      </div>
+    ) : null}
+    {pack && <PackOpen cards={pack.cards} label={pack.label} look="gold" onDone={() => { setPack(null); onClaimed?.(); }} />}
   </>;
 }
 

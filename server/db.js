@@ -559,6 +559,9 @@ CREATE INDEX IF NOT EXISTS coin_orders_user ON coin_orders(user_id);
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS frame TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS trail TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_look TEXT;
+-- V54: cards found in prestigious places (one per place per month, a few a day)
+CREATE TABLE IF NOT EXISTS loot_claims (user_id TEXT NOT NULL, gid TEXT NOT NULL, name TEXT, tier TEXT, card TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS loot_claims_user ON loot_claims(user_id, at);
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -3232,7 +3232,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const total = ALL_PIECES.length;
     const inv = new Map((await db.query('SELECT piece, extra, shiny FROM card_inv WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
     const local = localNow(user.tz);
-    const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, ...(sr.futur ? { futur: true } : {}), items: sr.items.map(p => {
+    const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, ...(sr.futur ? { futur: true, synopsis: sr.synopsis } : {}), items: sr.items.map(p => {
       const h = have.get(p.id);
       const iv = inv.get(p.id);
       const copies = { ...(iv?.extra ? { extra: iv.extra } : {}), ...(iv?.shiny ? { shiny: iv.shiny } : {}) };
@@ -4091,6 +4091,72 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (photoCache.size > 500) photoCache.clear();
     photoCache.set(key, { at: Date.now(), data });
     res.json(data);
+  });
+
+  /* ---------- v17: treasures of prestigious places: in a great hotel or a top restaurant, a rare card (or better) ---------- */
+  const LOOT_RADIUS = 120, LOOT_DAY = 3, LOOT_TYPES = ['lodging', 'hotel', 'resort_hotel', 'restaurant', 'fine_dining_restaurant'];
+  const LOOT_FIELDS = 'id,displayName,location,primaryType,types,rating,userRatingCount,priceLevel';
+  // how prestigious a place is (null: an ordinary one)
+  function prestigeOf(p) {
+    const types = [p.primaryType, ...(p.types || [])];
+    const hotel = types.some(t => ['lodging', 'hotel', 'resort_hotel'].includes(t)), resto = types.some(t => ['restaurant', 'fine_dining_restaurant'].includes(t));
+    if (!hotel && !resto) return null;
+    const r = p.rating || 0, n = p.userRatingCount || 0, lux = p.priceLevel === 'PRICE_LEVEL_VERY_EXPENSIVE', exp = lux || p.priceLevel === 'PRICE_LEVEL_EXPENSIVE';
+    const fine = types.includes('fine_dining_restaurant') || types.includes('resort_hotel');
+    if ((lux && r >= 4.3) || (r >= 4.7 && n >= 1500) || (fine && r >= 4.6 && n >= 300)) return { tier: 'prestige', min: 'epique', kind: hotel ? 'hotel' : 'resto' };
+    if ((exp && r >= 4.3) || (r >= 4.5 && n >= (hotel ? 500 : 300)) || (fine && r >= 4.4)) return { tier: 'chic', min: 'rare', kind: hotel ? 'hotel' : 'resto' };
+    return null;
+  }
+  const lootCache = new Map();
+  async function lootAround(lat, lng) {
+    const key = `${lat.toFixed(3)}|${lng.toFixed(3)}`;
+    const hit = lootCache.get(key);
+    if (hit && Date.now() - hit.at < 15 * 60_000) return hit.places;
+    const r = await fetchImpl(`${placesBase}/places:searchNearby`, {
+      method: 'POST', signal: AbortSignal.timeout(10_000),
+      headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': placesKey, 'X-Goog-FieldMask': LOOT_FIELDS.split(',').map(f => `places.${f}`).join(',') },
+      body: JSON.stringify({ includedTypes: LOOT_TYPES, maxResultCount: 20, rankPreference: 'DISTANCE', languageCode: 'fr', locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: 400 } } }),
+    }).catch(() => null);
+    if (!r || !r.ok) { logger.warn?.(`loot: ${r ? r.status : 'réseau'}`); fail(502, 'Lieux indisponibles pour le moment'); }
+    const places = ((await r.json()).places || []).filter(p => p.location).map(p => ({ p, pr: prestigeOf(p) })).filter(x => x.pr)
+      .map(({ p, pr }) => ({ gid: p.id, name: p.displayName?.text || 'Lieu d\'exception', lat: p.location.latitude, lng: p.location.longitude, rating: p.rating ?? null, ...pr }));
+    if (lootCache.size > 500) lootCache.clear();
+    lootCache.set(key, { at: Date.now(), places });
+    return places;
+  }
+  const lootDone = async (uid, gid) => !!(await db.query(`SELECT 1 FROM loot_claims WHERE user_id=$1 AND gid=$2 AND at > now() - interval '30 days'`, [uid, gid]))[0];
+  app.get('/api/loot/nearby', auth, photoLimit, async (req, res) => {
+    if (!placesKey) return res.json({ available: false, places: [] });
+    const lat = coord(Number(req.query.lat), 'Latitude', 90), lng = coord(Number(req.query.lng), 'Longitude', 180);
+    const places = await lootAround(lat, lng);
+    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM loot_claims WHERE user_id=$1 AND at > now() - interval '1 day'`, [req.user.id]);
+    const out = [];
+    for (const x of places) {
+      const dist = Math.round(metres(lat, lng, x.lat, x.lng));
+      out.push({ ...x, dist, here: dist <= LOOT_RADIUS, done: await lootDone(req.user.id, x.gid) });
+    }
+    res.json({ available: true, places: out.sort((a, b) => a.dist - b.dist).slice(0, 6), left: Math.max(0, LOOT_DAY - n), radius: LOOT_RADIUS });
+  });
+  app.post('/api/loot/claim', auth, async (req, res) => {
+    if (!placesKey) fail(404, 'Fonction non disponible');
+    const gid = text(req.body?.gid, 'Lieu', 4, 300);
+    const lat = coord(Number(req.body?.lat), 'Latitude', 90), lng = coord(Number(req.body?.lng), 'Longitude', 180);
+    // the place, as Google knows it (never what the phone says)
+    const r = await fetchImpl(`${placesBase}/places/${encodeURIComponent(gid)}?languageCode=fr`, { signal: AbortSignal.timeout(10_000), headers: { 'X-Goog-Api-Key': placesKey, 'X-Goog-FieldMask': LOOT_FIELDS } }).catch(() => null);
+    if (!r || !r.ok) fail(r?.status === 404 ? 404 : 502, 'Lieu introuvable');
+    const p = await r.json(), pr = p.location && prestigeOf(p);
+    if (!pr) fail(403, 'Ce lieu ne cache pas de carte');
+    if (metres(lat, lng, p.location.latitude, p.location.longitude) > LOOT_RADIUS) fail(403, 'Approche-toi du lieu pour récupérer la carte');
+    // the last position the server knows must agree, when it is recent
+    const [u] = await db.query('SELECT loc_lat, loc_lng, loc_at FROM users WHERE id=$1', [req.user.id]);
+    if (u.loc_at && Date.now() - new Date(u.loc_at).getTime() < 10 * 60_000 && metres(u.loc_lat, u.loc_lng, lat, lng) > 600) fail(403, 'Ta position ne correspond pas');
+    if (await lootDone(req.user.id, gid)) fail(409, 'Déjà récupérée ici : reviens dans un mois');
+    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM loot_claims WHERE user_id=$1 AND at > now() - interval '1 day'`, [req.user.id]);
+    if (n >= LOOT_DAY) fail(429, `${LOOT_DAY} trésors par jour au maximum : reviens demain`);
+    await db.query('INSERT INTO loot_claims(user_id, gid, name, tier) VALUES($1,$2,$3,$4)', [req.user.id, gid, p.displayName?.text || '', pr.tier]);
+    const cards = await openPack(req.user, `loot:${gid}:${Date.now()}`, 1, pr.min, 'futur', 2);
+    await db.query('UPDATE loot_claims SET card=$3 WHERE user_id=$1 AND gid=$2 AND card IS NULL', [req.user.id, gid, cards[0].id]);
+    res.json({ cards, place: { name: p.displayName?.text || '', tier: pr.tier, kind: pr.kind } });
   });
 
   /* ---------- mood of the day → "mission du cœur" for the other ---------- */

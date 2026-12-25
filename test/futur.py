@@ -28,7 +28,7 @@ async def main():
         assert col["total"] == 494, col["total"]
         fx = [s for s in col["series"] if s.get("futur")]
         assert len(fx) == 10 and all(len(s["items"]) == 44 for s in fx)
-        # found in this test: 2 futuristic series nearly full (every rarity), a few elsewhere, some shiny doubles
+        # found in this test: 2 sagas nearly full (every rarity), a few elsewhere, some shiny doubles
         FOUND = {p["id"] for s in fx[:2] for p in s["items"][:40]} | {p["id"] for s in fx[2:] for p in s["items"] if random.random() < 0.5}
         async with async_playwright() as pw:
             br = await pw.chromium.launch(executable_path=os.environ.get("CHROME") or None, args=["--no-sandbox"])
@@ -48,7 +48,7 @@ async def main():
                 bought = {"n": 0}
                 async def buy(route):  # the booster sold for real in the API tests; here: a pack of 5 from Mécas
                     bought["n"] += 1
-                    cards = [{"id": p["id"], "name": p["name"], "e": p["e"], "r": p["r"], "series": "mecas", "shiny": i == 2, "isNew": i % 2 == 0} for i, p in enumerate(fx[1]["items"][5:10])]
+                    cards = [{"id": p["id"], "name": p["name"], "e": p["e"], "r": p["r"], "series": fx[1]["id"], "shiny": i == 2, "isNew": i % 2 == 0} for i, p in enumerate(fx[1]["items"][5:10])]
                     await route.fulfill(json={"cards": cards, "coins": 380, "pack": "mecas"})
                 await c.route("**/api/booster/buy", buy)
                 await c.route("**/api/coins", lambda r: r.fulfill(json={"coins": 560, "rules": [], "shop": []}))
@@ -73,7 +73,7 @@ async def main():
                 # jump to the first futuristic series
                 await chips.nth(7).click(); await p.wait_for_timeout(900)
                 await expect(chips.nth(7)).to_have_attribute("aria-current", "true")
-                await expect(p.get_by_test_id("bd-title")).to_have_text("Néo-Ville · 1/5")
+                await expect(p.get_by_test_id("bd-title")).to_have_text("La Saga des Dragons · 1/5")
                 cur = p.locator(".bd-page.cur")
                 await expect(cur.locator(".tcard.fx.have")).to_have_count(8)
                 await p.wait_for_timeout(600)
@@ -82,8 +82,20 @@ async def main():
                 bad = await p.evaluate(CHECK, ".collection"); assert not bad, bad[:6]
                 # swipe → page 2 of the same series
                 await p.locator(".bd-arrow").last.click(); await p.wait_for_timeout(900)
-                await expect(p.get_by_test_id("bd-title")).to_have_text("Néo-Ville · 2/5")
-                print("• Pages de 9 : Néo-Ville sur 5 pages, flèches et titre à jour")
+                await expect(p.get_by_test_id("bd-title")).to_have_text("La Saga des Dragons · 2/5")
+                print("• Pages de 9 : la Saga des Dragons sur 5 pages, flèches et titre à jour")
+                # the story of the saga: found chapters readable, the others hidden
+                await p.locator(".bd-arrow").first.click(); await p.wait_for_timeout(800)
+                await p.locator(".bd-page.cur").get_by_test_id("story-open").click()
+                st = p.get_by_test_id("story-sheet"); await expect(st).to_be_visible()
+                await expect(st).to_contain_text("La Saga des Dragons"); await expect(st).to_contain_text("bergère")
+                await expect(st.locator(".st-ch:not(.miss)")).to_have_count(40); await expect(st.locator(".st-ch.miss")).to_have_count(4)
+                await p.wait_for_timeout(400); await p.screenshot(path=f"{SHOTS}/{theme}-story.png")
+                await st.locator(".st-ch:not(.miss) button").first.click()
+                await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Chapitre 1")
+                await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
+                await st.get_by_role("button", name="Fermer").click(); await expect(st).to_have_count(0)
+                print("• L'histoire de la saga : chapitres trouvés lisibles, les autres cachés")
                 # every futuristic series, its first page (the drawings, found and to find)
                 for i in range(8, 17):
                     await chips.nth(i).click(); await p.wait_for_timeout(700)
@@ -112,10 +124,10 @@ async def main():
                 await expect(bs.locator(".bs-it")).to_have_count(14)
                 await p.wait_for_timeout(500); await p.screenshot(path=f"{SHOTS}/{theme}-shop.png")
                 bad = await p.evaluate(CHECK, ".bshop"); assert not bad, bad[:6]
-                await bs.get_by_test_id("bs-mecas").click()
-                await expect(bs.get_by_test_id("bs-mecas")).to_contain_text("Acheter ?")
+                await bs.get_by_test_id("bs-vaisseaux").click()
+                await expect(bs.get_by_test_id("bs-vaisseaux")).to_contain_text("Acheter ?")
                 assert bought["n"] == 0
-                await bs.get_by_test_id("bs-mecas").click()
+                await bs.get_by_test_id("bs-vaisseaux").click()
                 pk = p.get_by_test_id("pack"); await expect(pk).to_be_visible()
                 await p.wait_for_timeout(400); await p.screenshot(path=f"{SHOTS}/{theme}-pack.png")
                 await p.get_by_test_id("pack-tear").click()

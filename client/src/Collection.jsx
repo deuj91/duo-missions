@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt, isScene } from './cardArt.jsx';
-import { CardActions, LimitedBanner } from './Cards.jsx';
+import { CardActions, LimitedBanner, LootBanner } from './Cards.jsx';
+import { futurOf } from '../../shared/futur.js';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
@@ -39,10 +40,11 @@ function Card({ p, n, total, series, big = false, onOpen }) {
         </span>
       ) : (
         <span className="tc-face" aria-hidden="true">
+          {p.futur && <span className="tc-ch">{`Chapitre ${futurOf(p.id)?.chapter || ''}`}</span>}
           <span className="tc-top"><b>{p.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[p.r])}</i></span>
           <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className={`tc-ill${isScene(p.id) ? ' scene' : ''}`}><CardArt id={p.id} /></span> : <span className="tc-e">{p.e}</span>}</span>
-          {big && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.how}</span>}
-          <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : p.futur ? 'LOOVE·X' : 'LOOVE'}</span></span>
+          {big && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.futur ? futurOf(p.id)?.text : p.how}</span>}
+          <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'LOOVE'}</span></span>
           {p.r !== 'commune' && <span className="tc-holo" />}
           <span className="tc-glare" />
         </span>
@@ -88,6 +90,30 @@ function Reveal({ list, onDone }) {
     </div>, document.body);
 }
 
+/** « L'histoire »: a saga told by the chapters found; the others wait as « ??? ». */
+function StorySheet({ s, onClose, onCard }) {
+  const got = s.items.filter(p => p.have).length;
+  return createPortal(
+    <div className="pc-sheet story-sheet" role="dialog" aria-modal="true" aria-label={s.name} onClick={onClose} data-testid="story-sheet">
+      <div className={`pc-sheet-in st-in s-${s.id}`} onClick={e => e.stopPropagation()}>
+        <span className="st-ic" aria-hidden="true">{s.icon}</span>
+        <h3>{s.name}</h3>
+        {s.synopsis && <p className="st-syn">{s.synopsis}</p>}
+        <div className="st-prog"><span className="cv-bar" aria-hidden="true"><i style={{ width: `${(got / s.items.length) * 100}%` }} /></span><small>{`${got} chapitre${got > 1 ? 's' : ''} sur ${s.items.length}`}</small></div>
+        <ol className="st-list">
+          {s.items.map(p => {
+            const f = futurOf(p.id);
+            return p.have ? (
+              <li key={p.id} className={`st-ch ${p.r}`}><button type="button" onClick={() => onCard(p.id)}><small>{`Chapitre ${f?.chapter}`}</small><b>{p.name}</b><span>{f?.text}</span></button></li>
+            ) : <li key={p.id} className="st-ch miss"><small>{`Chapitre ${f?.chapter}`}</small><b>???</b><span>Trouve cette carte pour lire la suite.</span></li>;
+          })}
+        </ol>
+        {got === s.items.length && <p className="st-end">Fin. Tu as reconstitué toute l'histoire.</p>}
+        <button className="btn" onClick={onClose}>Fermer</button>
+      </div>
+    </div>, document.body);
+}
+
 const PER_PAGE = 9; // 3 × 3 pockets
 /** The binder's pages: each series opens with its cover, then its cards, 9 pockets a page. */
 function pagesOf(d) {
@@ -106,6 +132,7 @@ export default function Collection() {
   const [open, setOpen] = useState(null);
   const [reveal, setReveal] = useState(null);
   const [page, setPage] = useState(0);
+  const [story, setStory] = useState(null);
   const book = useRef(null);
   const chips = useRef(null);
   const load = fresh => api('GET', `/collection${fresh ? '?fresh=1' : ''}`).then(x => {
@@ -168,6 +195,7 @@ export default function Collection() {
       )}
       <CardActions onChange={() => load(false)} />
       <LimitedBanner data={d} onClaimed={() => load(false)} />
+      <LootBanner onClaimed={() => load(false)} />
       <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">
         {d.series.map((s, si) => {
           const got = s.items.filter(p => p.have).length, full = got === s.items.length;
@@ -188,12 +216,13 @@ export default function Collection() {
                 <div className="bd-grid">
                   {pg.slots.map((x, k) => !live ? <span key={k} className="tcard ghost" aria-hidden="true" />
                     : x.cover ? (
-                      <div key="cover" className={`tcard cover s-${s.id}${s.futur ? ' fx' : ''}`}>
+                      <div key="cover" className={`tcard cover s-${s.id}${s.futur ? ' fx' : ''}`} {...(s.futur ? { role: 'button', tabIndex: 0, onClick: () => setStory(s), onKeyDown: e => e.key === 'Enter' && setStory(s), 'aria-label': `${s.name} : lire l'histoire`, 'data-testid': 'story-open' } : {})}>
                         <span className="cv-ic" aria-hidden="true">{s.icon}</span>
                         <b>{s.name}</b>
                         <span className="cv-n">{got}<small>/{s.items.length}</small></span>
                         <span className="cv-bar" aria-hidden="true"><i style={{ width: `${(got / s.items.length) * 100}%` }} /></span>
                         {full && <span className="cv-done">Complète</span>}
+                        {s.futur && <span className="cv-read">Lire l'histoire</span>}
                       </div>
                     ) : <Card key={x.id} {...byId.get(x.id)} onOpen={() => setOpen(byId.get(x.id))} />)}
                 </div>
@@ -208,6 +237,7 @@ export default function Collection() {
         <button type="button" className="bd-arrow" onClick={() => go(page + 1)} disabled={page >= pages.length - 1} aria-label="Page suivante">›</button>
       </nav>
       {open && <PieceSheet c={open} onClose={() => setOpen(null)} />}
+      {story && <StorySheet s={d.series.find(x => x.id === story.id) || story} onClose={() => setStory(null)} onCard={id => { const c = byId.get(id); if (c) setOpen(c); }} />}
       {reveal && <Reveal list={reveal} onDone={seen} />}
     </div>
   );

@@ -36,20 +36,20 @@ export const SHINY_ODDS = 6; // in 100
 // boosters bought with coins in the shop: the last card is at least of the rarity given
 // pool: 'futur' (the 10 futuristic series), 'all', or a series id (themed boosters)
 export const BOOSTER_PACKS = [
-  { id: 'neo', name: 'Booster Néo', n: 5, price: 120, min: 'rare', pool: 'futur', t: '5 cartes futuristes, dont une rare ou mieux' },
+  { id: 'neo', name: 'Booster Légendes', n: 5, price: 120, min: 'rare', pool: 'futur', t: '5 cartes des dix sagas, dont une rare ou mieux' },
   { id: 'prestige', name: 'Booster Prestige', n: 7, price: 450, min: 'epique', pool: 'all', shiny: 2, t: '7 cartes, dont une épique ou mieux, et 2 fois plus de brillantes' },
   { id: 'romance', name: 'Booster Romance', n: 4, price: 160, min: 'rare', pool: 'coeur', t: '4 cartes de la série Cœur à cœur' },
   { id: 'aventure', name: 'Booster Aventure', n: 4, price: 160, min: 'rare', pool: 'explorateur', t: '4 cartes de la série Explorateur' },
-  { id: 'neon', name: 'Booster Néo-Ville', n: 5, price: 180, min: 'rare', pool: 'neon', t: '5 cartes de la série Néo-Ville' },
-  { id: 'mecas', name: 'Booster Mécas', n: 5, price: 180, min: 'rare', pool: 'mecas', t: '5 cartes de la série Mécas' },
-  { id: 'cosmos', name: 'Booster Cosmos', n: 5, price: 180, min: 'rare', pool: 'cosmos', t: '5 cartes de la série Cosmos' },
-  { id: 'cristaux', name: 'Booster Cristaux', n: 5, price: 180, min: 'rare', pool: 'cristaux', t: '5 cartes de la série Cristaux' },
-  { id: 'synth', name: 'Booster Synthwave', n: 5, price: 180, min: 'rare', pool: 'synth', t: '5 cartes de la série Synthwave' },
-  { id: 'holo', name: 'Booster Totems holo', n: 5, price: 180, min: 'rare', pool: 'holo', t: '5 cartes de la série Totems holo' },
-  { id: 'vaisseaux', name: 'Booster Vaisseaux', n: 5, price: 180, min: 'rare', pool: 'vaisseaux', t: '5 cartes de la série Vaisseaux' },
-  { id: 'glitch', name: 'Booster Glitch', n: 5, price: 180, min: 'rare', pool: 'glitch', t: '5 cartes de la série Glitch' },
-  { id: 'bio', name: 'Booster Bio-lumière', n: 5, price: 180, min: 'rare', pool: 'bio', t: '5 cartes de la série Bio-lumière' },
-  { id: 'runes', name: 'Booster Runes quantiques', n: 5, price: 180, min: 'rare', pool: 'runes', t: '5 cartes de la série Runes quantiques' },
+  { id: 'neon', name: 'Booster Néo-Ville', n: 5, price: 180, min: 'rare', pool: 'neon', t: '5 chapitres de « Les Nuits de Néo-Ville »' },
+  { id: 'mecas', name: 'Booster Mécas', n: 5, price: 180, min: 'rare', pool: 'mecas', t: '5 chapitres de « Le Cœur des Mécas »' },
+  { id: 'cosmos', name: 'Booster Odyssée', n: 5, price: 180, min: 'rare', pool: 'cosmos', t: "5 chapitres de « L'Odyssée Stellaire »" },
+  { id: 'cristaux', name: 'Booster Cristal', n: 5, price: 180, min: 'rare', pool: 'cristaux', t: '5 chapitres de « Le Royaume de Cristal »' },
+  { id: 'synth', name: 'Booster Soleil', n: 5, price: 180, min: 'rare', pool: 'synth', t: "5 chapitres de « L'Empire du Soleil »" },
+  { id: 'holo', name: 'Booster Esprits', n: 5, price: 180, min: 'rare', pool: 'holo', t: '5 chapitres de « Les Esprits Totems »' },
+  { id: 'vaisseaux', name: 'Booster Dragons', n: 5, price: 180, min: 'rare', pool: 'vaisseaux', t: '5 chapitres de « La Saga des Dragons »' },
+  { id: 'glitch', name: 'Booster Forêt Enchantée', n: 5, price: 180, min: 'rare', pool: 'glitch', t: '5 chapitres de « La Forêt Enchantée »' },
+  { id: 'bio', name: 'Booster Abysses', n: 5, price: 180, min: 'rare', pool: 'bio', t: '5 chapitres de « Le Royaume des Abysses »' },
+  { id: 'runes', name: 'Booster Arcanes', n: 5, price: 180, min: 'rare', pool: 'runes', t: '5 chapitres de « Les Arcanes »' },
 ];
 export const boosterPack = id => BOOSTER_PACKS.find(x => x.id === id) || null;
 

@@ -102,11 +102,12 @@ test('score de la semaine (lundi → dimanche) et phrase du récap', () => {
   assert.equal(recapLine(A, B, { a: 0, b: 0 }), 'Aucune mission validée cette semaine-là.');
 });
 
-test('mon marqueur sur la carte : ma photo, sinon mon initiale ; flèche seulement en mouvement ; rien d\'injectable', () => {
+test('mon marqueur sur la carte : ma photo, sinon mon initiale ; faisceau seulement avec une direction ; rien d\'injectable', () => {
   const still = meMarkerHtml({ photo: 'blob:x', name: 'Deuj', color: '#ff3d8b', heading: null });
   assert.match(still, /<img src="blob:x"/); assert.doesNotMatch(still, /me-dir/);
   const moving = meMarkerHtml({ photo: null, name: 'deuj', color: '#ff3d8b', heading: 92.4 });
-  assert.match(moving, /<b>D<\/b>/); assert.match(moving, /rotate\(92deg\)/);
+  assert.match(moving, /<b>D<\/b>/); assert.match(moving, /me-dir/); assert.doesNotMatch(moving, /rotate/); // the map turns the beam
+  assert.match(meMarkerHtml({ photo: null, name: 'deuj', color: '#ff3d8b', heading: 92.4, turn: true }), /rotate\(92deg\)/); // the simple map: turned here
   assert.doesNotMatch(meMarkerHtml({ photo: '"><script>', name: '<x>', color: '"red', heading: null }), /<script>|<x>|"red/);
 });
 
