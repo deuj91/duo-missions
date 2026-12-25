@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT, URL = 3989, "http://localhost:3989"
 SHOTS = "/tmp/binder"; os.makedirs(SHOTS, exist_ok=True)
 # which cards are « found » in this test: a bit of every rarity, a full page (Premiers pas), a secret one, one new
-FOUND = {"graine", "plume", "lanterne", "boussole", "micro", "cle", "roue", "epingle", "jumelles", "couronne", "montgolfiere", "braise", "eternel", "hibou"}
+FOUND = {"graine", "plume", "lanterne", "boussole", "micro", "cle", "roue", "epingle", "jumelles", "couronne", "montgolfiere", "braise", "eternel", "hibou", "comete", "alliance", "citrouille"}
 
 def api(m, p, b=None, t=None):
     r = urllib.request.Request(URL + p, method=m, data=json.dumps(b).encode() if b is not None else None, headers={"content-type": "application/json", **({"authorization": f"Bearer {t}"} if t else {})})
@@ -38,7 +38,7 @@ async def main():
                         for p in s["items"]:
                             if p["id"] in FOUND:
                                 p.update({"have": True, "at": "2026-12-24T10:00:00Z", "isNew": p["id"] == "couronne" and theme == "dark" and first})
-                                if p.get("secret"): p.update({"name": "Le Hibou", "e": "🦉"})
+                                if p.pop("secret", None): p.update({"name": "Le Hibou", "e": "🦉", "how": "Être actif entre minuit et 4 h"})
                     d["found"] = len(FOUND)
                     await route.fulfill(json=d)
                 fake.seen = False
@@ -96,7 +96,7 @@ async def main():
                 await expect(col.locator(".bd-title")).to_have_text("Fêtes et saisons")
 
                 print(f"• [{theme}] Toucher une carte → en grand, qui s'incline sous le doigt")
-                await col.get_by_role("button", name="Amitié, 2 sur 8").click(); await p.wait_for_timeout(900)
+                await col.get_by_role("button", name="Amitié, 3 sur 8").click(); await p.wait_for_timeout(900)
                 await col.get_by_role("button", name="Le Lien éternel, Légendaire, trouvée").click()
                 sh = p.get_by_test_id("piece-sheet")
                 await expect(sh).to_contain_text("Trouvée le")
@@ -112,6 +112,16 @@ async def main():
                 await expect(sh).to_contain_text("Envoyer 300 messages")
                 await p.screenshot(path=f"{SHOTS}/{theme}-locked.png")
                 await sh.get_by_role("button", name="Fermer").click()
+                if theme == "dark":
+                    print("• Illustrations : chaque carte dessinée en grand")
+                    for sname, cname in [("Premiers pas", "La Graine"), ("Explorateur", "La Montgolfière"), ("Amitié", "La Comète"), ("Cœur à cœur", "L'Alliance"), ("Fêtes et saisons", "La Citrouille"), ("Secrets", "Le Hibou")]:
+                        await col.locator(".bd-tab", has=p.locator("xpath=.")).first.wait_for()
+                        await col.locator(f".bd-tab[aria-label^='{sname},']").click(); await p.wait_for_timeout(800)
+                        await col.locator(f"[aria-label^=\"{cname},\"]").click()
+                        await expect(sh.locator(".tcard.big .card-art")).to_be_visible()
+                        await p.wait_for_timeout(900)
+                        await sh.locator(".tcard.big").screenshot(path=f"{SHOTS}/art-{cname[-6:].strip()}.png")
+                        await sh.get_by_role("button", name="Fermer").click()
                 assert not errs, errs
                 await c.close()
             ok = True

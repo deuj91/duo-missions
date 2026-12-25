@@ -2505,6 +2505,15 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
     const z = (await c2('POST', '/api/auth/register', { email: 'mu3@v13.fr', name: 'Zz', password: 'motdepasse1' })).body.token;
     await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, a)).body.code }, b);
     const ib = (await c2('GET', '/api/state', null, b)).body.me.id, ia = (await c2('GET', '/api/state', null, a)).body.me.id;
+    // music search: without a YouTube key the app opens YouTube; with one, the results come back (fake YouTube here)
+    delete process.env.YOUTUBE_KEY;
+    assert.equal((await c2('GET', '/api/music/search?q=chill', null, a)).body.available, false);
+    const ytSrv = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ items: [{ id: { videoId: 'dQw4w9WgXcQ' }, snippet: { title: 'Chill &amp; Love', channelTitle: 'Loove' } }, { id: {}, snippet: {} }] })); });
+    await new Promise(ok => ytSrv.listen(0, ok));
+    process.env.YOUTUBE_KEY = 'k'; process.env.YOUTUBE_URL = `http://127.0.0.1:${ytSrv.address().port}/s`;
+    const sr = (await c2('GET', '/api/music/search?q=chill', null, a)).body;
+    assert.equal(sr.available, true); assert.equal(sr.results.length, 1); assert.equal(sr.results[0].title, 'Chill & Love'); assert.match(sr.results[0].thumb, /^https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\//);
+    delete process.env.YOUTUBE_KEY; delete process.env.YOUTUBE_URL; ytSrv.close();
     assert.equal((await c2('GET', `/api/playlist?with=${ib}`, null, a)).body.playlist, null);
     assert.equal((await c2('PUT', '/api/playlist', { with: ib, url: 'https://exemple.com' }, a)).status, 400);
     assert.equal((await c2('PUT', '/api/playlist', { with: ib, url: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=1' }, a)).status, 200);

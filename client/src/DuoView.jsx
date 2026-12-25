@@ -179,7 +179,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walle
       <LevelCard />
       <LoyaltyCard />
       <CalendarRow />
-      <PlaylistCard duo={partner} toast={toast} />
+      <PlaylistCard duo={partner} conv={state.couple?.id ? `couple:${state.couple.id}` : null} toast={toast} />
       <div className="nous-tiles">
         <WheelRow />
         <OurDatesRow duo={partner} />

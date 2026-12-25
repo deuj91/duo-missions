@@ -142,9 +142,18 @@ async def main():
             if await p.locator(".hub").count(): await p.locator(".hub .xbtn").click()
             await p.locator(".tabs .nav-duo").click()
             pl = p.get_by_test_id("playlist")
-            await pl.get_by_test_id("playlist-url").fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
-            await pl.get_by_test_id("playlist-save").click()
-            await expect(pl.get_by_test_id("music")).to_contain_text("Playlist Spotify", timeout=8000)
+            await pl.get_by_test_id("music-q").fill("https://youtu.be/dQw4w9WgXcQ")
+            await pl.get_by_test_id("music-go").click()
+            await expect(pl.get_by_test_id("music-now").locator("iframe")).to_have_attribute("src", re.compile(r"youtube-nocookie\.com/embed/dQw4w9WgXcQ\?autoplay=1"))
+            await pl.get_by_test_id("music-share").click()
+            await expect(p.locator(".toast").last).to_contain_text("Envoyé", timeout=6000)
+            # no YouTube key on this server: a search opens YouTube in a new tab
+            await p.context.route("https://www.youtube.com/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<title>YouTube</title>"))
+            async with p.context.expect_page() as yt:
+                await pl.get_by_role("button", name="Chill").click()
+            assert "youtube.com/results?search_query=chill" in (await yt.value).url
+            await (await yt.value).close()
+            await expect(pl.get_by_test_id("music-out")).to_contain_text("chill music")
 
             print("• Collection : nouvel onglet, les pièces gagnées se dévoilent une par une, puis la grille et le détail")
             await expect(p.locator(".tabs .nav-collection .badge")).to_be_visible(timeout=10000)
@@ -167,6 +176,7 @@ async def main():
             await expect(p.get_by_test_id("piece-sheet")).to_contain_text("Carte secrète")
             await p.get_by_test_id("piece-sheet").get_by_role("button", name="Fermer").click()
 
+            errs = [e for e in errs if "Access is denied for this document" not in e]  # blocked player frames (no network here)
             assert not errs, errs
             ok = True
             await br.close()

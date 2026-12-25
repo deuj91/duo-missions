@@ -1,5 +1,26 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "🎵 Musique": "🎵 Music",
+  "Musique": "Music",
+  "Écoute ici, gratuitement": "Listen here, for free",
+  "Un titre, un artiste… ou un lien": "A song, an artist… or a link",
+  "Chercher une musique": "Search for music",
+  "Chercher à la voix": "Search by voice",
+  "Écouter": "Listen",
+  "Envies": "Moods",
+  "Années 2000": "2000s",
+  "Fermer le lecteur": "Close the player",
+  "Rien trouvé : essaie avec d'autres mots.": "Nothing found: try other words.",
+  "🎵 Envoyé": "🎵 Sent",
+  "Écris un titre ou un artiste": "Type a song or an artist",
+  "Je t'écoute… dis ce que tu cherches": "Listening… say what you're looking for",
+  "Je t'écoute… dis un titre ou un artiste": "Listening… say a song or an artist",
+  "🎤 Dictée": "🎤 Dictation",
+  "Micro refusé : autorise le micro pour Loove dans les réglages du téléphone.": "Microphone refused: allow the microphone for Loove in your phone settings.",
+  "Dictée bloquée par le téléphone : active « Dictée » (Réglages › Général › Clavier) ou utilise le micro du clavier.": "Dictation blocked by the phone: turn on « Dictation » (Settings › General › Keyboard) or use the keyboard's microphone.",
+  "Je n'ai rien entendu, réessaie en parlant près du téléphone.": "I didn't hear anything, try again closer to the phone.",
+  "Pas de connexion pour la dictée, réessaie.": "No connection for dictation, try again.",
+  "Dictée indisponible ici : utilise le micro du clavier.": "Dictation unavailable here: use the keyboard's microphone.",
   "Mon classeur": "My binder",
   "Joue, sors, parle à tes proches, ouvre Loove aux bons moments… et complète chaque page.": "Play, go out, talk to your people, open Loove at the right moments… and fill every page.",
   "Carte secrète, encore cachée": "Secret card, still hidden",
@@ -1596,6 +1617,11 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["Envoyer à {}", "Send to {}"],
+  ["{} peut l'écouter dans votre discussion", "{} can listen to it in your chat"],
+  ["YouTube s'est ouvert avec « {} ». Pour l'écouter ici, appuie sur « Partager » › « Copier le lien » dans YouTube, puis colle-le ci-dessus.", "YouTube opened with « {} ». To listen here, tap « Share » › « Copy link » in YouTube, then paste it above."],
+  ["« {} »", "« {} »"],
+
   ["{} cartes sur {}", "{} cards out of {}"],
   ["{} carte sur {}", "{} card out of {}"],
   ["Page {} : {}, {} sur {}", "Page {}: {}, {} of {}"],

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { RARITY } from '../../shared/collection.js';
+import { CardArt, hasArt } from './cardArt.jsx';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
@@ -18,8 +19,9 @@ function Card({ p, n, total, series, big = false, onOpen }) {
     const r = ref.current.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
     ref.current.style.setProperty('--mx', `${Math.round(x * 100)}%`); ref.current.style.setProperty('--my', `${Math.round(y * 100)}%`);
     ref.current.style.setProperty('--rx', `${((0.5 - y) * 16).toFixed(1)}deg`); ref.current.style.setProperty('--ry', `${((x - 0.5) * 18).toFixed(1)}deg`);
+    ref.current.style.setProperty('--px', `${((x - 0.5) * 10).toFixed(1)}px`); ref.current.style.setProperty('--py', `${((y - 0.5) * 10).toFixed(1)}px`);
   };
-  const rest = () => { if (ref.current) ['--rx', '--ry'].forEach(k => ref.current.style.setProperty(k, '0deg')); };
+  const rest = () => { if (ref.current) { ['--rx', '--ry'].forEach(k => ref.current.style.setProperty(k, '0deg')); ['--px', '--py'].forEach(k => ref.current.style.setProperty(k, '0px')); } };
   const label = p.secret ? 'Carte secrète, encore cachée' : `${p.name}, ${RARITY[p.r].name}${p.have ? ', trouvée' : `, à trouver : ${p.how}`}`;
   const Tag = big ? 'div' : 'button';
   return (
@@ -28,7 +30,7 @@ function Card({ p, n, total, series, big = false, onOpen }) {
       style={{ '--rc': RARITY[p.r].color }} onPointerMove={tilt} onPointerLeave={rest} onPointerUp={rest}>
       {hidden ? (
         <span className="tc-back" aria-hidden="true">
-          <span className="tc-sil">{p.secret ? '?' : p.e}</span>
+          <span className={`tc-sil${!p.secret && hasArt(p.id) ? ' art' : ''}`}>{p.secret ? '?' : hasArt(p.id) ? <CardArt id={p.id} still /> : p.e}</span>
           {!big && <span className="tc-bname">{p.secret ? '???' : p.name}</span>}
           {!p.secret && p.progress && <span className="pc-bar"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span>}
           <span className="tc-no">{pad(n)}/{total}</span>
@@ -36,10 +38,11 @@ function Card({ p, n, total, series, big = false, onOpen }) {
       ) : (
         <span className="tc-face" aria-hidden="true">
           <span className="tc-top"><b>{p.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[p.r])}</i></span>
-          <span className="tc-art"><span className="tc-pat" /><span className="tc-e">{p.e}</span></span>
+          <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className="tc-ill"><CardArt id={p.id} /></span> : <span className="tc-e">{p.e}</span>}</span>
           {big && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.how}</span>}
           <span className="tc-foot"><span>{pad(n)}/{total}</span><span>LOOVE</span></span>
           {p.r !== 'commune' && <span className="tc-holo" />}
+          <span className="tc-glare" />
         </span>
       )}
       {p.isNew && <b className="pc-new">Nouveau</b>}
@@ -131,7 +134,7 @@ export default function Collection() {
           {d.series.map((s, si) => {
             const got = s.items.filter(p => p.have).length, full = got === s.items.length;
             return (
-              <section key={s.id} className={`bd-page col-sec s-${s.id}${full ? ' full' : ''}`} aria-label={`Page ${si + 1} : ${s.name}, ${got} sur ${s.items.length}`} data-testid="binder-page">
+              <section key={s.id} className={`bd-page col-sec s-${s.id}${full ? ' full' : ''}${si === page ? ' cur' : ''}`} aria-label={`Page ${si + 1} : ${s.name}, ${got} sur ${s.items.length}`} data-testid="binder-page">
                 <div className="bd-grid">
                   <div className={`tcard cover s-${s.id}`}>
                     <span className="cv-ic" aria-hidden="true">{s.icon}</span>

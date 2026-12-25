@@ -139,28 +139,51 @@ export function Lightbox({ url, onClose }) {
   );
 }
 
-/** Voice dictation (Web Speech API, when the phone offers it). Returns null when not available. */
-export function useDictation(onText) {
+/** Voice dictation (Web Speech API, when the phone offers it). Returns null when not available.
+ *  Works around Safari on iPhone: results are read as they come (interim) and the last one is used when
+ *  listening ends, since iOS often never marks a result « final »; it stops by itself after a short silence. */
+const dictLang = () => { const l = (document.documentElement.lang || 'fr').slice(0, 2); return { fr: 'fr-FR', en: 'en-US', es: 'es-ES', el: 'el-GR', ar: 'ar-SA' }[l] || 'fr-FR'; };
+export function useDictation(onText, { onInterim } = {}) {
   const Rec = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
   const [on, setOn] = useState(false);
   const [err, setErr] = useState('');
+  const [live, setLive] = useState('');
   const rec = useRef(null);
   const cbRef = useRef(onText);
-  cbRef.current = onText;
+  const imRef = useRef(onInterim);
+  cbRef.current = onText; imRef.current = onInterim;
   useEffect(() => () => { try { rec.current?.abort(); } catch { /* already stopped */ } }, []);
   if (!Rec) return null;
+  const fail = m => { setErr(m); window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t: '🎤 Dictée', b: m, k: 'bad' } })); };
   const start = () => {
     if (on) { try { rec.current?.stop(); } catch { /* */ } return; }
-    setErr('');
-    const r = new Rec();
-    r.lang = 'fr-FR'; r.interimResults = false; r.continuous = false; r.maxAlternatives = 1;
-    r.onresult = e => { const t = Array.from(e.results).map(x => x[0]?.transcript || '').join(' ').trim(); if (t) cbRef.current(t); };
-    r.onerror = e => setErr(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Micro refusé : autorise-le dans les réglages du téléphone.' : e.error === 'no-speech' ? 'Je n\'ai rien entendu, réessaie.' : 'Dictée indisponible pour le moment.');
-    r.onend = () => setOn(false);
+    setErr(''); setLive('');
+    document.activeElement?.blur?.(); // the keyboard closed: iOS listens better
+    let r;
+    try { r = new Rec(); } catch { fail('Dictée indisponible ici : utilise le micro du clavier.'); return; }
+    r.lang = dictLang(); r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    let text = '', done = false, quiet = 0;
+    const finish = () => { if (done) return; done = true; clearTimeout(quiet); clearTimeout(maxT); setOn(false); setLive(''); const t = text.trim(); if (t) cbRef.current(t); };
+    const maxT = setTimeout(() => { try { r.stop(); } catch { finish(); } }, 12000);
+    r.onresult = e => {
+      text = Array.from(e.results).map(x => x[0]?.transcript || '').join(' ').replace(/\s+/g, ' ');
+      setLive(text.trim()); imRef.current?.(text.trim());
+      clearTimeout(quiet);
+      if (Array.from(e.results).every(x => x.isFinal)) quiet = setTimeout(() => { try { r.stop(); } catch { finish(); } }, 300);
+      else quiet = setTimeout(() => { try { r.stop(); } catch { finish(); } }, 1600); // a short silence ends it
+    };
+    r.onerror = e => {
+      if (e.error === 'aborted') return;
+      fail(e.error === 'not-allowed' ? 'Micro refusé : autorise le micro pour Loove dans les réglages du téléphone.'
+        : e.error === 'service-not-allowed' ? 'Dictée bloquée par le téléphone : active « Dictée » (Réglages › Général › Clavier) ou utilise le micro du clavier.'
+          : e.error === 'no-speech' ? 'Je n\'ai rien entendu, réessaie en parlant près du téléphone.'
+            : e.error === 'network' ? 'Pas de connexion pour la dictée, réessaie.' : 'Dictée indisponible ici : utilise le micro du clavier.');
+    };
+    r.onend = finish;
     rec.current = r;
-    try { r.start(); setOn(true); } catch { setErr('Dictée indisponible pour le moment.'); }
+    try { r.start(); setOn(true); navigator.vibrate?.(15); } catch { fail('Dictée indisponible ici : utilise le micro du clavier.'); }
   };
-  return { on, err, start };
+  return { on, err, live, start };
 }
 
 export function MicButton({ dict, label = 'Dicter' }) {

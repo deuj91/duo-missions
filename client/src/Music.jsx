@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from './lib.js';
 import { musicOf } from '../../shared/music.js';
+import { useDictation, MicButton } from './ui.jsx';
 
 const LOGO = {
   spotify: <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1DB954" /><path d="M6.5 9.3c3.7-1.1 7.9-.8 11 1M7.2 12.4c3-.8 6.4-.5 9 .9M7.8 15.3c2.4-.6 5-.4 7 .7" stroke="#0b0d24" strokeWidth="1.7" strokeLinecap="round" fill="none" /></svg>,
@@ -11,13 +12,13 @@ const LOGO = {
 const KIND = { track: 'Morceau', album: 'Album', playlist: 'Playlist', episode: 'Podcast', show: 'Podcast', artist: 'Artiste', video: 'Vidéo', station: 'Radio' };
 
 /** A music link → the service's own player, loaded on tap (nothing is fetched before). */
-export function MusicPlayer({ music, compact = false }) {
-  const [on, setOn] = useState(false);
+export function MusicPlayer({ music, compact = false, autoStart = false }) {
+  const [on, setOn] = useState(autoStart);
   if (!music) return null;
   return (
     <div className={`music-card ${music.service}${on ? ' on' : ''}${compact ? ' compact' : ''}`} data-testid="music">
       {on ? (
-        <iframe title={`Lecteur ${music.name}`} src={music.embed} height={music.h} loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" />
+        <iframe title={`Lecteur ${music.name}`} src={autoStart && music.service === 'youtube' ? `${music.embed}?autoplay=1&playsinline=1` : music.embed} height={music.h} loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" />
       ) : (
         <button type="button" className="music-open" onClick={() => setOn(true)} data-testid="music-play">
           <span className="mu-logo">{LOGO[music.service]}</span>
@@ -29,41 +30,75 @@ export function MusicPlayer({ music, compact = false }) {
   );
 }
 
-/** « Notre playlist » in « Nous »: one link per duo, played inside Loove; anyone of the two can change it. */
+/** « Musique » in « Nous »: look for a song and listen to it right here (YouTube's own player, free).
+ *  With a YouTube key on the server the results show in Loove; without one, the search opens YouTube (app or site). */
 const gToast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));
-export function PlaylistCard({ duo, toast = gToast }) {
-  const [pl, setPl] = useState(undefined);
-  const [edit, setEdit] = useState(false);
-  const [url, setUrl] = useState('');
+const MOODS = [['💞', 'Love', 'chansons d\'amour'], ['🌙', 'Chill', 'chill music'], ['🎉', 'Soirée', 'hits soirée'], ['🏋️', 'Sport', 'workout music'], ['🎤', 'Rap FR', 'rap français'], ['📼', 'Années 2000', 'tubes années 2000']];
+export function PlaylistCard({ duo, conv, toast = gToast }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState(null); // { available, results, q }
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!duo?.id) return undefined;
-    let live = true;
-    api('GET', `/playlist?with=${encodeURIComponent(duo.id)}`).then(d => live && setPl(d.playlist)).catch(() => live && setPl(null));
-    const r = e => { if (e.detail?.by === duo.id) api('GET', `/playlist?with=${encodeURIComponent(duo.id)}`).then(d => live && setPl(d.playlist)).catch(() => {}); };
-    window.addEventListener('dm-playlist', r);
-    return () => { live = false; window.removeEventListener('dm-playlist', r); };
-  }, [duo?.id]);
-  async function save(v) {
+  const [now, setNow] = useState(null); // { music, title }
+  const link = musicOf(q);
+  const dict = useDictation(t => { setQ(t); search(t); }, { onInterim: t => setQ(t) });
+  const open = (url) => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); };
+  async function search(text) {
+    const t = String(text || '').trim();
+    if (t.length < 2 || busy) return;
+    const m = musicOf(t);
+    if (m) { setNow({ music: m, title: m.name }); setRes(null); return; }
     setBusy(true);
-    try { const d = await api('PUT', '/playlist', { with: duo.id, url: v }); setPl(d.playlist); setEdit(false); setUrl(''); if (d.playlist) toast?.('🎵 Playlist enregistrée', `${duo.name} peut l'écouter aussi`); }
-    catch (e) { toast?.(e.message, '', 'bad'); }
+    try {
+      const d = await api('GET', `/music/search?q=${encodeURIComponent(t)}`);
+      if (d.available) setRes({ ...d, q: t });
+      else { setRes({ available: false, results: [], q: t }); open(`https://www.youtube.com/results?search_query=${encodeURIComponent(t)}`); }
+    } catch (e) { toast?.(e.message, '', 'bad'); }
     setBusy(false);
   }
-  if (!duo || pl === undefined) return null;
-  const valid = !!musicOf(url);
+  async function share() {
+    if (!conv || !now) return;
+    try { await api('POST', '/messages', { conv, body: now.music.url }); toast?.('🎵 Envoyé', duo ? `${duo.name} peut l'écouter dans votre discussion` : ''); }
+    catch (e) { toast?.(e.message, '', 'bad'); }
+  }
   return (
-    <section className="playlist" aria-label="Notre playlist" data-testid="playlist">
-      <div className="pl-h"><b>🎵 Notre playlist</b>{pl && !edit && <button className="pl-change" onClick={() => setEdit(true)}>Changer</button>}</div>
-      {pl && !edit ? <MusicPlayer music={pl.music} /> : (
-        <div className="pl-edit">
-          <p className="muted small">Colle le lien d'une playlist ou d'un morceau (Spotify, Apple Music, Deezer ou YouTube) : vous l'écouterez tous les deux ici.</p>
-          <div className="pl-row">
-            <input className="in" type="url" inputMode="url" placeholder="https://open.spotify.com/playlist/…" value={url} onChange={e => setUrl(e.target.value)} aria-label="Lien de la playlist" data-testid="playlist-url" />
-            <button className="btn sm" disabled={busy || !valid} onClick={() => save(url)} data-testid="playlist-save">OK</button>
+    <section className="playlist music-box" aria-label="Musique" data-testid="playlist">
+      <div className="pl-h"><b>🎵 Musique</b><small>Écoute ici, gratuitement</small></div>
+      <form className="pl-row" onSubmit={e => { e.preventDefault(); search(q); }}>
+        <input className="in" type="search" enterKeyHint="search" placeholder="Un titre, un artiste… ou un lien" value={q} onChange={e => setQ(e.target.value)} aria-label="Chercher une musique" data-testid="music-q" />
+        <MicButton dict={dict} label="Chercher à la voix" />
+        <button className="btn sm" type="submit" disabled={busy || q.trim().length < 2} data-testid="music-go">{link ? 'Écouter' : 'Chercher'}</button>
+      </form>
+      {dict?.on && <p className="small listening" role="status"><span className="dotpulse" /> {dict.live ? `« ${dict.live} »` : 'Je t\'écoute… dis un titre ou un artiste'}</p>}
+      <div className="mu-moods" role="group" aria-label="Envies">
+        {MOODS.map(([e, t, s]) => <button key={t} type="button" onClick={() => { setQ(s); search(s); }}><span aria-hidden="true">{e}</span>{t}</button>)}
+      </div>
+      {now && (
+        <div className="mu-now" data-testid="music-now">
+          <MusicPlayer key={now.music.url} music={now.music} autoStart />
+          <div className="pl-row2">
+            {conv && duo && <button className="btn ghost sm" onClick={share} data-testid="music-share">{`Envoyer à ${duo.name}`}</button>}
+            <button className="btn ghost sm" onClick={() => setNow(null)}>Fermer le lecteur</button>
           </div>
-          {url && !valid && <p className="err small">Ce lien n'est pas reconnu : copie-le depuis « Partager » dans l'app de musique.</p>}
-          {pl && <div className="pl-row2"><button className="btn ghost sm" onClick={() => setEdit(false)}>Annuler</button><button className="btn ghost sm" onClick={() => save('')}>Retirer la playlist</button></div>}
+        </div>
+      )}
+      {res?.available && (
+        <ul className="mu-res" aria-label="Résultats" data-testid="music-results">
+          {res.results.length ? res.results.map(r => (
+            <li key={r.id}><button type="button" onClick={() => { setNow({ music: musicOf(r.url), title: r.title }); window.scrollBy?.({ top: 0 }); }}>
+              <img src={r.thumb} alt="" loading="lazy" width="96" height="54" />
+              <span><b>{r.title}</b><small>{r.channel}</small></span>
+              <i className="mu-play" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M7 5v14l12-7z" fill="currentColor" /></svg></i>
+            </button></li>
+          )) : <li className="muted small">Rien trouvé : essaie avec d'autres mots.</li>}
+        </ul>
+      )}
+      {res && !res.available && (
+        <div className="mu-out" data-testid="music-out">
+          <p className="muted small">{`YouTube s'est ouvert avec « ${res.q} ». Pour l'écouter ici, appuie sur « Partager » › « Copier le lien » dans YouTube, puis colle-le ci-dessus.`}</p>
+          <div className="pl-row2">
+            <button className="btn ghost sm" onClick={() => open(`https://www.youtube.com/results?search_query=${encodeURIComponent(res.q)}`)}>{LOGO.youtube}YouTube</button>
+            <button className="btn ghost sm" onClick={() => open(`https://music.youtube.com/search?q=${encodeURIComponent(res.q)}`)}>{LOGO.youtube}YouTube Music</button>
+          </div>
         </div>
       )}
     </section>

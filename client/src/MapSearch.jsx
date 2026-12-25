@@ -14,7 +14,7 @@ export default function MapSearch({ near, onPick, onClose, picked, onResults = (
   const [res, setRes] = useState(null); // { q, places }
   const [list, setList] = useState(true);
   const input = useRef(null);
-  const dict = useDictation(t => go(t));
+  const dict = useDictation(t => go(t), { onInterim: t => setQ(t) });
   useEffect(() => { input.current?.focus(); }, []);
 
   async function go(text) {
@@ -67,6 +67,7 @@ export default function MapSearch({ near, onPick, onClose, picked, onResults = (
           {QUICK.map(x => <button key={x} type="button" className="chip" disabled={busy} onClick={() => go(x)}>{x}</button>)}
         </div>
       )}
+      {dict?.on && <p className="small listening" role="status"><span className="dotpulse" /> {dict.live ? `« ${dict.live} »` : 'Je t\'écoute… dis ce que tu cherches'}</p>}
       {err && <p className="mserr" role="alert">{err}</p>}
       {n > 0 && (
         <ul className="msres" aria-label={`Résultats pour ${res.q}, du plus proche au plus loin`}>

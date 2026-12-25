@@ -95,7 +95,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
       <StoriesBar me={me} />
       <LoyaltyCard />
       <CalendarRow />
-      <PlaylistCard duo={duo} />
+      <PlaylistCard duo={duo} conv={conv?.id} />
       <div className="nous-tiles">
         <WheelRow />
         <OurDatesRow duo={duo} />
