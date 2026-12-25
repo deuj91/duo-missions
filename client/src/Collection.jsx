@@ -30,7 +30,7 @@ function Card({ p, n, total, series, big = false, onOpen }) {
       style={{ '--rc': RARITY[p.r].color }} onPointerMove={tilt} onPointerLeave={rest} onPointerUp={rest}>
       {hidden ? (
         <span className="tc-back" aria-hidden="true">
-          <span className={`tc-sil${!p.secret && hasArt(p.id) && !isScene(p.id) ? ' art' : ''}`}>{p.secret ? '?' : hasArt(p.id) && !isScene(p.id) ? <CardArt id={p.id} still /> : p.e}</span>
+          <span className={`tc-sil${!p.secret && hasArt(p.id) ? ' art' : ''}`}>{p.secret ? '?' : hasArt(p.id) ? <CardArt id={p.id} sil /> : p.e}</span>
           {!big && <span className="tc-bname">{p.secret ? '???' : p.name}</span>}
           {!p.secret && p.progress && <span className="pc-bar"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span>}
           <span className="tc-no">{pad(n)}/{total}</span>

@@ -1,4 +1,8 @@
 import { useId } from 'react';
+import { BG } from './cardArtKit.jsx';
+import { ART2 } from './cardArt2.jsx';
+import { ART3 } from './cardArt3.jsx';
+import { ART4 } from './cardArt4.jsx';
 
 /* Loove's own card illustrations (original vector art). Every drawing is made of layers that move:
    a halo that breathes, the subject that floats above its shadow, a light that sweeps, sparkles.
@@ -9,7 +13,7 @@ const Sparks = ({ pts, c = '#fff' }) => pts.map(([x, y, s], i) => (
     d={`M${x} ${y - s}Q${x} ${y} ${x + s} ${y}Q${x} ${y} ${x} ${y + s}Q${x} ${y} ${x - s} ${y}Q${x} ${y} ${x} ${y - s}Z`} />
 ));
 
-const ART = {
+const ART1 = {
   graine: u => (<>
     <defs>
       <radialGradient id={u('h')} cx="50%" cy="55%" r="50%"><stop offset="0" stopColor="#b9ffcf" stopOpacity=".9" /><stop offset="1" stopColor="#3ee08f" stopOpacity="0" /></radialGradient>
@@ -201,16 +205,19 @@ const ART = {
   </>),
 };
 
-// drawings painted edge to edge (a whole scene): they fill the card's window
-const SCENES = new Set(['montgolfiere', 'hibou']);
+// the first drawing, put in its meadow; then all the scenes (the later files replace the first sketches)
+const graine = ART1.graine;
+const ART = { ...ART1, graine: u => (<><g className="art-bg">{BG.debuts(u)}</g>{graine(u)}</>), ...ART2, ...ART3, ...ART4 };
+// every drawing is painted edge to edge (a whole scene): it fills the card's window
+const SCENES = new Set(Object.keys(ART));
 export const hasArt = id => !!ART[id];
 export const isScene = id => SCENES.has(id);
 
 /** The illustration of a card (or null when it has none yet: the card then shows its emoji). */
-export function CardArt({ id, still = false }) {
+export function CardArt({ id, still = false, sil = false }) {
   const raw = useId().replace(/:/g, '');
   if (!ART[id]) return null;
   const u = k => `${raw}${k}`;
-  const scene = SCENES.has(id);
-  return <svg className={`card-art${still ? ' still' : ''}${scene ? ' scene' : ''}`} viewBox={scene ? '4 0 92 100' : '0 0 100 100'} preserveAspectRatio={scene ? 'xMidYMid slice' : 'xMidYMid meet'} aria-hidden="true" focusable="false">{ART[id](u)}</svg>;
+  const scene = SCENES.has(id) && !sil;
+  return <svg className={`card-art${still || sil ? ' still' : ''}${scene ? ' scene' : ''}${sil ? ' sil' : ''}`} viewBox={scene ? '4 0 92 100' : '0 0 100 100'} preserveAspectRatio={scene ? 'xMidYMid slice' : 'xMidYMid meet'} aria-hidden="true" focusable="false">{ART[id](u)}</svg>;
 }

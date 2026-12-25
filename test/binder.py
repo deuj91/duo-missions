@@ -52,6 +52,9 @@ async def main():
                     print("• Dévoilement : la nouvelle carte (légendaire) en grand")
                     rv = p.get_by_test_id("reveal")
                     await expect(rv).to_be_visible(timeout=8000)
+                    for _ in range(6):  # other new cards may come first (the season's ones)
+                        if await rv.locator(".tcard.big.legendaire.have").count(): break
+                        await p.get_by_test_id("reveal-next").click(); await p.wait_for_timeout(300)
                     await expect(rv.locator(".tcard.big.legendaire.have")).to_be_visible()
                     await p.wait_for_timeout(800); await p.screenshot(path=f"{SHOTS}/reveal.png")
                     for _ in range(6):
