@@ -25,6 +25,8 @@ import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
 import { artPrompt } from '../shared/artPrompts.js';
 import jpeg from 'jpeg-js';
+import { PNG } from 'pngjs';
+import { readFileSync, existsSync } from 'node:fs';
 import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf, COIN_PACKS, coinPack, euros } from '../shared/extras.js';
 import { HELP, findHelp } from '../shared/help.js';
 import { joinPage, joinScript } from './pages/join.js';
@@ -590,6 +592,53 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (process.env.ART_DUMP === '1') dumpArt(id, buf);
     return true;
   }
+  // paintings made in Figma (finer than the free service): server/art-import.json lists { id, url }; each one is fetched
+  // once from Figma, turned into a 704 px wide jpeg, and the free painter never paints over it
+  function toJpeg(buf, mime, width = 704) {
+    const im = mime === 'image/png' ? PNG.sync.read(buf) : jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 128 });
+    const w = Math.min(width, im.width), h = Math.round(im.height * w / im.width), out = Buffer.alloc(w * h * 4), sx = im.width / w, sy = im.height / h;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      // the mean of the source pixels under this one (a clean downscale)
+      const x0 = Math.floor(x * sx), x1 = Math.max(x0 + 1, Math.floor((x + 1) * sx)), y0 = Math.floor(y * sy), y1 = Math.max(y0 + 1, Math.floor((y + 1) * sy));
+      for (let c = 0; c < 3; c++) {
+        let t = 0, n = 0;
+        for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { t += im.data[(j * im.width + i) * 4 + c]; n++; }
+        out[(y * w + x) * 4 + c] = t / n;
+      }
+      out[(y * w + x) * 4 + 3] = 255;
+    }
+    return jpeg.encode({ data: out, width: w, height: h }, 86).data;
+  }
+  const IMPORT_FILE = new URL('./art-import.json', import.meta.url);
+  async function importArt() {
+    if (!existsSync(IMPORT_FILE)) return 0;
+    let list = [];
+    try { list = JSON.parse(readFileSync(IMPORT_FILE, 'utf8')); } catch { return 0; }
+    const done = new Map((await db.query("SELECT id, prompt FROM card_art WHERE prompt LIKE 'figma:%'")).map(r => [r.id, r.prompt]));
+    let n = 0;
+    for (const { id, url } of list) {
+      if (!artPrompt(id) || done.get(id) === `figma:${url}`) continue;
+      try {
+        const u = new URL(url);
+        if (u.protocol !== 'https:' || !/(^|\.)figma\.com$/.test(u.hostname)) throw new Error('adresse refusée');
+        const r = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const mime = (r.headers.get('content-type') || '').split(';')[0];
+        if (!/^image\/(png|jpeg)$/.test(mime)) throw new Error(`type ${mime}`);
+        const raw = Buffer.from(await r.arrayBuffer());
+        if (raw.length > 25e6) throw new Error('trop lourde');
+        const buf = toJpeg(raw, mime);
+        await db.query('INSERT INTO card_art(id, mime, data, prompt, small) VALUES($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, small=EXCLUDED.small, at=now()', [id, 'image/jpeg', buf, `figma:${url}`, thumbOf(buf)]);
+        artMem.delete(id); artMem.delete(`${id}@s`);
+        (await artIds()).add(id); art.ver.set(id, Math.floor(Date.now() / 1000).toString(36));
+        n++; logger.log?.(`illustration Figma importée : ${id} (${Math.round(buf.length / 1024)} Ko)`);
+        await new Promise(w => setTimeout(w, 200));
+      } catch (e) { logger.warn?.(`import Figma raté : ${id}: ${e.message}`); }
+    }
+    return n;
+  }
+  if (!process.env.NODE_TEST_CONTEXT) setTimeout(() => importArt().catch(e => logger.warn?.(`import Figma : ${e.message}`)), 5000).unref?.();
+
   // to look at the paintings from the team's tools: the image written in the logs, in pieces (only when ART_DUMP=1)
   // a small copy of a painting (half size, lighter jpeg) for the binder pages and the logs
   function thumbOf(buf, f = 2, q = 68) {
@@ -620,7 +669,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       // ART_REPAINT_BEFORE: the paintings older than this date are made again (a better model, say)
       const before = process.env.ART_REPAINT_BEFORE ? new Date(process.env.ART_REPAINT_BEFORE) : null;
       const old = before && !Number.isNaN(+before) ? new Set((await db.query('SELECT id FROM card_art WHERE at < $1', [before.toISOString()])).map(r => r.id)) : new Set();
-      let todo = list.filter(id => !have.has(id) || old.has(id));
+      const fig = new Set((await db.query("SELECT id FROM card_art WHERE prompt LIKE 'figma:%'")).map(r => r.id));
+      let todo = list.filter(id => !fig.has(id) && (!have.has(id) || old.has(id)));
       // the free service answers 402 when it is busy: wait a good while, and come back later for the cards it refused
       const busy = e => /402|429/.test(e.message);
       // 402 again and again: the free daily allowance is spent; wait for it to come back (the service says when), then go on
