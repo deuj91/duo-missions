@@ -15,7 +15,7 @@ export function DueChip({ iso, now, status }) {
 }
 
 /** Mission sheet shown over the map, in the style of an open-world mission card. */
-export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onWallet, onStopRepeat, onReact, toast, onReplay, onReveal, onNudge, personOf, onStep }) {
+export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, onClose, onDone, onValidate, onReject, onCancel, onPhoto, myPot = 0, budgetTx, onStopRepeat, onReact, toast, onReplay, onReveal, onNudge, personOf, onStep }) {
   const [sharing, setSharing] = useState(false);
   const share = async () => {
     setSharing(true);

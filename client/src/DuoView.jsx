@@ -3,7 +3,7 @@ import { BirthPick, birthOk } from './BirthPick.jsx';
 import { signOf } from './zodiac.js';
 import { Compat } from './Compat.jsx';
 import { ThinkButton, useThinkPress } from './Think.jsx';
-import { money, complicity, rankOf, COLORS, initial, eur, streaks, weekStartLocal, weekScore, store, seenLabel, lookOf, TITLES } from './lib.js';
+import { money, complicity, rankOf, COLORS, initial, streaks, weekStartLocal, weekScore, store, seenLabel, lookOf, TITLES } from './lib.js';
 import { useAvatar } from './ui.jsx';
 import { MOODS } from '../../shared/moods.js';
 import ShopList from './ShopList.jsx';
@@ -150,7 +150,7 @@ function BirthAsk({ busy, onBirth }) {
   );
 }
 
-export default function DuoView({ state, busy, onAvatar, onGoal, onWallet, walletTodo = 0, onGo, now = Date.now(), toast, children, brief = null, progress = null, onBirth, recap = null }) {
+export default function DuoView({ state, busy, onAvatar, onGoal, onGo, now = Date.now(), toast, children, brief = null, progress = null, onBirth, recap = null }) {
   const { me, partner, missions, balances, couple } = state;
   const bal = id => balances[id] || { earned: 0, spent: 0, balance: 0 };
   const hearts = complicity(missions);

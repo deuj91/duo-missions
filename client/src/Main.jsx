@@ -54,10 +54,10 @@ import { DeliverySettings } from './Delivery.jsx';
 import { OfferPrompt } from './Offers.jsx';
 import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
-import { Sheet, Confirm, Lightbox, useImage, Avatar, useAvatar } from './ui.jsx';
+import { Sheet, Confirm, Lightbox, Avatar, useAvatar } from './ui.jsx';
 import { MapSky } from './Fete.jsx';
 const Navigate = later(() => import('./Navigate.jsx'));
-import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, eur, parseEuros, weekStartLocal, weekScore, recapLine, rankOf } from './lib.js';
+import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, weekStartLocal, weekScore, recapLine, rankOf } from './lib.js';
 
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
 const ADDR_WAIT = 'Recherche de l\'adresse…';
@@ -137,7 +137,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
 
   // Brief and Progrès now live in « Nous »
   const [tab, setTab] = useState(() => { const t = store.get('dm_tab'); return t === 'brief' || t === 'progress' ? 'duo' : ['map', 'missions', 'duo'].includes(t) ? t : 'map'; });
-  const [sheet, setSheet] = useState(null); // 'create' | 'settings' | 'wallet' | null
+  const [sheet, setSheet] = useState(null); // 'create' | 'settings' | null
   const filter = 'all'; // every mission on the map
   const [selected, setSelected] = useState(null);
   const [focus, setFocus] = useState(null);
@@ -186,7 +186,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
     return () => { live = false; };
   }, [pointPick?.pos]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sv, setSv] = useState(null); // { pos, name }
-  const walletTodo = 0;
   const [now, setNow] = useState(Date.now());
   const [follow, setFollow] = useState(true);
   const [engine, setEngine] = useState(() => {
@@ -536,14 +535,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
   };
   useEffect(() => {
     const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
-    const w = () => { setSelected(null); setTab('duo'); setSheet('wallet'); };
     const b = () => { setSelected(null); setSheet(null); setTab('duo'); };
     const c = () => { setSelected(null); setSheet(null); };
     window.addEventListener('dm-brief', b);
     window.addEventListener('dm-open', h);
-    window.addEventListener('dm-wallet', w);
     window.addEventListener('dm-chat', c);
-    return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-wallet', w); window.removeEventListener('dm-brief', b); window.removeEventListener('dm-chat', c); };
+    return () => { window.removeEventListener('dm-open', h); window.removeEventListener('dm-brief', b); window.removeEventListener('dm-chat', c); };
   }, []);
 
   const startCreate = () => { setSelected(null); setDraft(d => ({ ...(d || emptyDraft()), to: d?.to || duo?.id || null })); setTab('map'); setSheet('create'); };
@@ -599,7 +596,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {tabs.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={k === 'duo' ? 'duo-tab nav-duo' : `nav-${k}`} onClick={() => { setPicking(false); setTab(k); }}>
               <svg className="nav-ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: NAV_ICONS[k] }} />
-              <span className="nav-l">{l}</span>{k === 'missions' && todo > 0 && <span className="badge">{todo}</span>}{k === 'collection' && colNew > 0 && <span className="badge" aria-label={`${colNew} nouvelle(s) pièce(s)`}>{colNew}</span>}{k === 'duo' && walletTodo > 0 && <span className="badge money" aria-label={`${walletTodo} transfert(s) à traiter`}>€</span>}
+              <span className="nav-l">{l}</span>{k === 'missions' && todo > 0 && <span className="badge">{todo}</span>}{k === 'collection' && colNew > 0 && <span className="badge" aria-label={`${colNew} nouvelle(s) pièce(s)`}>{colNew}</span>}
             </button>
           ))}
         </nav>
@@ -747,7 +744,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
                 return api('POST', `/missions/${sel.id}/done`, { ...(proofId ? { proofId } : {}), ...(spentCents ? { spentCents } : {}) });
               }, () => toast('Envoyée pour validation', `${nameOf(sel.fromUser)} doit confirmer`))}
               budgetTx={state.wallet?.tx?.find(t => t.missionId === sel.id && t.kind === 'credit' && t.status !== 'cancelled')}
-              onWallet={() => window.dispatchEvent(new Event('dm-wallet'))}
               onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), r => { setSelected(null); banner('Mission réussie !', `${nameOf(sel.toUser)} gagne ${money(sel.points)}${r?.next ? ' · la prochaine est prévue' : ''}`); fanfare(); })}
               onStopRepeat={() => act(() => api('POST', `/missions/${sel.id}/stop-repeat`), () => toast('Répétition arrêtée', 'Cette mission ne reviendra plus'))}
               onReact={r => act(() => (r ? api('PUT', `/missions/${sel.id}/reaction`, r) : api('DELETE', `/missions/${sel.id}/reaction`)))}
@@ -861,7 +857,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
         )}
         {tab === 'duo' && !duo && <NoDuo me={me} />}
         {tab === 'duo' && isCouple && couplePartner && (
-          <DuoView recap={<><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /><SeasonCard toast={toast} onChanged={reload} /></>} state={state} busy={busy} onAvatar={uploadAvatar} onWallet={() => setSheet('wallet')} walletTodo={walletTodo} now={now} onGo={setTab} toast={toast}
+          <DuoView recap={<><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /><SeasonCard toast={toast} onChanged={reload} /></>} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}

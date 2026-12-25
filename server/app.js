@@ -616,15 +616,26 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       // ART_REPAINT_BEFORE: the paintings older than this date are made again (a better model, say)
       const before = process.env.ART_REPAINT_BEFORE ? new Date(process.env.ART_REPAINT_BEFORE) : null;
       const old = before && !Number.isNaN(+before) ? new Set((await db.query('SELECT id FROM card_art WHERE at < $1', [before.toISOString()])).map(r => r.id)) : new Set();
-      const todo = list.filter(id => !have.has(id) || old.has(id));
-      for (const id of todo) {
-        let ok = false;
-        for (let k = 0; k < 3 && !ok; k++) {
-          try { ok = await paintOne(id); art.done++; art.last = id; } catch (e) { art.error = `${id}: ${e.message}`; logger.warn?.(`illustration ratée : ${art.error}`); await new Promise(w => setTimeout(w, delay * (k + 2))); }
+      let todo = list.filter(id => !have.has(id) || old.has(id));
+      // the free service answers 402 when it is busy: wait a good while, and come back later for the cards it refused
+      const busy = e => /402|429/.test(e.message);
+      for (let pass = 0; pass < 6 && todo.length; pass++) {
+        const missed = [];
+        for (const id of todo) {
+          let ok = false;
+          for (let k = 0; k < 2 && !ok; k++) {
+            try { ok = await paintOne(id); art.done++; art.last = id; } catch (e) {
+              art.error = `${id}: ${e.message}`; logger.warn?.(`illustration ratée : ${art.error}`);
+              await new Promise(w => setTimeout(w, busy(e) ? Math.max(delay * 5, 30_000) * (k + 1) : delay * (k + 2)));
+            }
+          }
+          if (!ok) missed.push(id);
+          await new Promise(w => setTimeout(w, delay));
         }
-        if (!ok) art.failed++;
-        await new Promise(w => setTimeout(w, delay));
+        todo = missed;
+        if (todo.length) { logger.log?.(`illustrations : ${todo.length} à reprendre (passage ${pass + 2})`); await new Promise(w => setTimeout(w, Math.max(delay * 20, 120_000))); }
       }
+      art.failed += todo.length;
     } finally { art.running = false; logger.log?.(`illustrations : ${art.done} peintes, ${art.failed} ratées`); }
   }
   // ART_ONLY: ids separated by commas; « f-glitch-* » means every card of that saga, « sagas » every saga card
