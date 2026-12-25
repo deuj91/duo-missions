@@ -793,6 +793,14 @@ export async function openDb({ url = process.env.DATABASE_URL, dir = process.env
       close: () => db.close(),
     };
   }
-  await api.exec(SCHEMA);
+  // the schema runs at every start; while the previous server is still live, an ALTER can meet its queries (deadlock or lock wait):
+  // wait a little and try again rather than failing the deploy
+  for (let i = 0; ; i++) {
+    try { await api.exec(SCHEMA); break; } catch (e) {
+      if (i >= 5 || !['40P01', '55P03', '40001'].includes(e.code)) throw e;
+      console.warn(`schéma : ${e.code}, nouvel essai (${i + 1}/5)`);
+      await new Promise(r => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
   return api;
 }
