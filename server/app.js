@@ -565,8 +565,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function paintOne(id) {
     const ap = artPrompt(id);
     if (!ap) return false;
-    const url = `${ART_URL}${encodeURIComponent(ap.prompt)}?width=512&height=720&seed=${ap.seed}&model=flux&nologo=true&private=true&enhance=false`;
-    const r = await fetchImpl(url, { signal: AbortSignal.timeout(180_000), headers: { accept: 'image/*' } }).catch(e => ({ ok: false, status: e.name }));
+    // with a (free) Pollinations key: the new gateway; without one: the old open endpoint
+    const key = process.env.ART_KEY, model = process.env.ART_MODEL || (key ? 'flux' : '');
+    const base = key ? (process.env.ART_URL || 'https://gen.pollinations.ai/image/') : ART_URL;
+    const url = `${base}${encodeURIComponent(ap.prompt)}?width=512&height=720&seed=${ap.seed}${model ? `&model=${model}` : ''}&nologo=true&private=true&enhance=false`;
+    const r = await fetchImpl(url, { signal: AbortSignal.timeout(180_000), headers: { accept: 'image/*', ...(key ? { authorization: `Bearer ${key}` } : {}) } }).catch(e => ({ ok: false, status: e.name }));
     if (!r.ok) throw new Error(`image ${r.status}`);
     const mime = (r.headers.get('content-type') || '').split(';')[0];
     if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error(`type ${mime}`);
