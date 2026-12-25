@@ -6,6 +6,8 @@ import { CardArt, hasArt, isScene } from './cardArt.jsx';
 import { CardActions, LimitedBanner, LootBanner } from './Cards.jsx';
 import { futurOf } from '../../shared/futur.js';
 import { ShareBtn } from './ShareBtn.jsx';
+import { EventBanner } from './Events.jsx';
+import SagaFilm from './SagaFilm.jsx';
 import { preloadPhotos, usePhotos } from './cardPhoto.js';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -59,7 +61,7 @@ function Card({ p, n, total, series, big = false, bare = false, onOpen }) {
   );
 }
 
-function PieceSheet({ c, onClose }) {
+function PieceSheet({ c, onClose, showcase = [], onShowcase }) {
   const { p } = c;
   // a found card can be looked at up close: one tap on it shows the painting big (name only), another tap brings it back
   const [zoom, setZoom] = useState(false);
@@ -82,9 +84,36 @@ function PieceSheet({ c, onClose }) {
         {p.have && (p.extra > 0 || p.shiny > 0) && <p className="muted small">{[p.extra > 0 ? `${p.extra} doublon${p.extra > 1 ? 's' : ''} à échanger` : '', p.shiny > 0 ? `${p.shiny} brillante${p.shiny > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>}
         {!p.have && p.progress && <div className="pc-prog"><span className="pc-bar big"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span><small>{p.progress.cur} / {p.progress.goal}</small></div>}
         {canZoom && <ShareBtn p={p} />}
+        {canZoom && onShowcase && (
+          <button type="button" className={`btn ghost show-btn${showcase.includes(p.id) ? ' on' : ''}`} onClick={() => onShowcase(p.id)} data-testid="showcase-toggle">
+            {showcase.includes(p.id) ? '★ Dans ma vitrine · retirer' : `☆ Mettre en vitrine (${showcase.length}/3)`}
+          </button>
+        )}
         <button className="btn" onClick={onClose}>Fermer</button>
       </div>
     </div>, document.body);
+}
+
+/** « Ma vitrine »: the 3 cards I'm proudest of (they show on my public profile). */
+function Showcase({ ids, all, onOpen }) {
+  usePhotos();
+  const cards = ids.map(id => all.find(c => c.p.id === id)).filter(Boolean);
+  return (
+    <section className="showcase" aria-label="Ma vitrine" data-testid="showcase">
+      <div className="sc-head"><b>Ma vitrine</b><small>{cards.length ? 'Visible sur ton profil public' : 'Touche une carte puis « Mettre en vitrine »'}</small></div>
+      {cards.length > 0 && <div className="sc-row">
+        {[0, 1, 2].map(k => {
+          const c = cards[k];
+          return c ? (
+            <button key={c.p.id} type="button" className={`sc-slot ${c.p.r}`} style={{ '--rc': RARITY[c.p.r].color }} onClick={() => onOpen(c)} aria-label={c.p.name}>
+              <span className="sc-art">{hasArt(c.p.id) ? <CardArt id={c.p.id} still /> : <i aria-hidden="true">{c.p.e}</i>}</span>
+              <b>{c.p.name}</b>
+            </button>
+          ) : <span key={k} className="sc-slot empty" aria-hidden="true">☆</span>;
+        })}
+      </div>}
+    </section>
+  );
 }
 
 /** The collectors' board: who among my people has found the most saga cards; a friend brought in = a booster for both. */
@@ -148,6 +177,7 @@ function Reveal({ list, onDone }) {
 /** « L'histoire »: a saga told by the chapters found; the others wait as « ??? ». */
 function StorySheet({ s, onClose, onCard }) {
   const got = s.items.filter(p => p.have).length;
+  const [film, setFilm] = useState(false);
   return createPortal(
     <div className="pc-sheet story-sheet" role="dialog" aria-modal="true" aria-label={s.name} onClick={onClose} data-testid="story-sheet">
       <div className={`pc-sheet-in st-in s-${s.id}`} onClick={e => e.stopPropagation()}>
@@ -164,8 +194,12 @@ function StorySheet({ s, onClose, onCard }) {
           })}
         </ol>
         {got === s.items.length && <p className="st-end">Fin. Tu as reconstitué toute l'histoire.</p>}
-        <button className="btn" onClick={onClose}>Fermer</button>
+        {got === s.items.length
+          ? <button className="btn st-film" onClick={() => setFilm(true)} data-testid="film-open">▶ Regarder le film de la saga</button>
+          : <p className="muted small st-film-lock">{`🎬 Trouve les ${s.items.length} chapitres pour débloquer le film (${got}/${s.items.length})`}</p>}
+        <button className="btn ghost" onClick={onClose}>Fermer</button>
       </div>
+      {film && <SagaFilm s={s} onClose={() => setFilm(false)} />}
     </div>, document.body);
 }
 
@@ -236,6 +270,13 @@ export default function Collection() {
   const go = (i, smooth = true) => { const el = book.current; if (!el) return; const rtl = getComputedStyle(el).direction === 'rtl'; el.scrollTo({ left: (rtl ? -1 : 1) * i * el.clientWidth, behavior: smooth ? 'smooth' : 'auto' }); };
   const goSeries = si => { const i = pages.findIndex(p => p.si === si); if (i >= 0) go(i, Math.abs(i - page) <= 2); };
   const seen = () => { setReveal(null); api('POST', '/collection/seen', {}).then(() => { window.dispatchEvent(new Event('dm-collect-seen')); load(false); }).catch(() => {}); };
+  // my showcase: up to 3 cards, on my public profile (the oldest one makes room for a new one)
+  const toggleShow = async id => {
+    const cur = d.showcase || [];
+    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(-3);
+    setD(x => ({ ...x, showcase: next }));
+    try { await api('PUT', '/showcase', { ids: next }); } catch { load(false); }
+  };
   if (!d) return <div className="collection loading" data-testid="collection"><p className="muted">Chargement…</p></div>;
   const pct = d.total ? Math.round((d.found / d.total) * 100) : 0;
   const all = cardsOf(d);
@@ -257,9 +298,11 @@ export default function Collection() {
           Admin : débloquer toutes les cartes
         </button>
       )}
+      <EventBanner />
       <CardActions onChange={() => load(false)} />
       <LimitedBanner data={d} onClaimed={() => load(false)} />
       <LootBanner onClaimed={() => load(false)} />
+      <Showcase ids={d.showcase || []} all={all} onOpen={setOpen} />
       <CollectorsBoard found={d?.series?.filter(x => x.futur).reduce((n, x) => n + x.items.filter(p => p.have).length, 0)} />
       <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">
         {d.series.map((s, si) => {
@@ -301,7 +344,7 @@ export default function Collection() {
         <p className="bd-title" aria-live="polite" data-testid="bd-title">{cur ? (cur.parts > 1 ? `${cur.s.name} · ${cur.part + 1}/${cur.parts}` : cur.s.name) : ''}</p>
         <button type="button" className="bd-arrow" onClick={() => go(page + 1)} disabled={page >= pages.length - 1} aria-label="Page suivante">›</button>
       </nav>
-      {open && <PieceSheet c={open} onClose={() => setOpen(null)} />}
+      {open && <PieceSheet c={open} onClose={() => setOpen(null)} showcase={d.showcase || []} onShowcase={toggleShow} />}
       {story && <StorySheet s={d.series.find(x => x.id === story.id) || story} onClose={() => setStory(null)} onCard={id => { const c = byId.get(id); if (c) setOpen(c); }} />}
       {reveal && <Reveal list={reveal} onDone={seen} />}
     </div>

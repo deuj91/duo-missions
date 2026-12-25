@@ -23,6 +23,10 @@ h1{margin:0;font-size:30px;letter-spacing:-.02em}.ttl{margin:2px 0 0;color:#ffd2
 .since{margin:14px 0 0;color:#8f95c0;font-size:13.5px}
 .brand{margin-top:34px;display:flex;align-items:center;justify-content:center;gap:8px;color:#c9cde8;text-decoration:none;font-weight:800;letter-spacing:.06em}
 .brand svg{width:40px;height:26px}
+.sc-h{margin:6px 0 10px;font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:#ffd36b}
+.sc{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 22px}.sc-c{display:grid;gap:6px;color:#eef0ff;text-decoration:none;font-size:12.5px;font-weight:700}
+.sc-i{position:relative;aspect-ratio:5/7;border-radius:12px;overflow:hidden;background:#161a3c;border:2px solid #8a90b8;display:grid;place-items:center}.sc-i img{position:absolute;inset:0;width:100%;height:108%;object-fit:cover;object-position:50% 0}.sc-i i{font-style:normal;font-size:40px}
+.sc-c.rare .sc-i{border-color:#4fc3ff}.sc-c.epique .sc-i{border-color:#c58cff}.sc-c.legendaire .sc-i{border-color:#ffc23d;box-shadow:0 0 18px rgba(255,194,61,.5)}
 .miss h1{font-size:24px;margin-top:40px}.miss p{color:#a9aed6}`;
 const RINGS_SVG = `<svg viewBox="0 0 44 28" aria-hidden="true"><circle cx="15" cy="14" r="10.5" fill="none" stroke="#ff3d8b" stroke-width="3.4"/><circle cx="29" cy="14" r="10.5" fill="none" stroke="#2ee6ff" stroke-width="3.4"/><path d="M22 5.6a10.5 10.5 0 0 1 0 16.8" fill="none" stroke="#ff3d8b" stroke-width="3.4"/></svg>`;
 const head = (title, desc, url) => `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -30,7 +34,7 @@ const head = (title, desc, url) => `<!DOCTYPE html><html lang="fr"><head><meta c
 <meta property="og:type" content="profile"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">${url ? `<meta property="og:url" content="${esc(url)}">` : ''}
 <meta name="robots" content="noindex"><style>${STYLE}</style></head><body>`;
 
-export function profilePage({ name, handle, tier, frame, since, stats, badges, add, origin, title: badge = null }) {
+export function profilePage({ name, handle, tier, frame, since, stats, badges, add, origin, title: badge = null, showcase = [] }) {
   const d = since ? new Date(since) : null;
   const title = `${name} (@${handle}) sur Loove`;
   const desc = `${name} est ${tier.icon} ${tier.name} sur Loove : ${stats.did} missions réussies. Ajoute-le·la et jouez ensemble dans votre ville.`;
@@ -39,6 +43,7 @@ export function profilePage({ name, handle, tier, frame, since, stats, badges, a
 <h1>${esc(name)}</h1>${badge ? `<p class="ttl">« ${esc(badge)} »</p>` : ''}<p class="at">@${esc(handle)}</p>
 <span class="tier">${tier.icon} ${esc(tier.name)}</span>
 <div class="stats"><div><b>${stats.did}</b><small>missions réussies</small></div><div><b>${stats.gave}</b><small>missions données</small></div><div><b>${stats.streak}</b><small>jours de meilleure série</small></div></div>
+${showcase.length ? `<h2 class="sc-h">Sa vitrine</h2><div class="sc">${showcase.map(c => `<a class="sc-c ${esc(c.r)}" href="/c/${encodeURIComponent(c.id)}"><span class="sc-i">${c.img ? `<img src="${esc(c.img)}" alt="">` : `<i>${esc(c.e)}</i>`}</span><b>${esc(c.name)}</b></a>`).join('')}</div>` : ''}
 ${badges.length ? `<div class="badges" aria-label="Thèmes gagnés">${badges.map(b => `<span>🎨 ${esc(b)}</span>`).join('')}</div>` : ''}
 <a class="add" href="${esc(add)}">💌 Ajouter ${esc(name)} sur Loove</a>
 ${d ? `<p class="since">Sur Loove depuis ${MONTHS[d.getMonth()]} ${d.getFullYear()}</p>` : ''}

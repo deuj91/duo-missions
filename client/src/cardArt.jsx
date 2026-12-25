@@ -4,7 +4,7 @@ import { ART2 } from './cardArt2.jsx';
 import { ART3 } from './cardArt3.jsx';
 import { ART4 } from './cardArt4.jsx';
 import { sagaArt } from './saga/index.jsx';
-import { usePhotos, photoUrl } from './cardPhoto.js';
+import { usePhotos, photoUrl, hasPhoto } from './cardPhoto.js';
 
 /* Loove's own card illustrations (original vector art). Every drawing is made of layers that move:
    a halo that breathes, the subject that floats above its shadow, a light that sweeps, sparkles.
@@ -213,8 +213,8 @@ const ART = { ...ART1, graine: u => (<><g className="art-bg">{BG.debuts(u)}</g>{
 // every drawing is painted edge to edge (a whole scene): it fills the card's window
 const SCENES = new Set(Object.keys(ART));
 const isFutur = id => id.startsWith('f-');
-export const hasArt = id => !!ART[id] || (isFutur(id) && !!sagaArt(id));
-export const isScene = id => SCENES.has(id) || isFutur(id);
+export const hasArt = id => !!ART[id] || (isFutur(id) && !!sagaArt(id)) || hasPhoto(id);
+export const isScene = id => SCENES.has(id) || isFutur(id) || id.startsWith('e-');
 
 /** The illustration of a card (or null when it has none yet: the card then shows its emoji). */
 export function CardArt({ id, still = false, sil = false, big = false }) {

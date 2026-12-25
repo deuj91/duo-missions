@@ -662,6 +662,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const all = [...ALL_PIECES.filter(p => p.futur), ...ALL_PIECES.filter(p => !p.futur)].map(p => p.id);
     if (x === 'sagas') return all.filter(id => id.startsWith('f-'));
     if (x === 'base') return all.filter(id => !id.startsWith('f-'));
+    if (x === 'events') return EVENTS.flatMap(e => e.cards.map(c => c.id));
     return x.endsWith('*') ? all.filter(id => id.startsWith(x.slice(0, -1))) : [x];
   });
   if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? expandIds(process.env.ART_ONLY) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
@@ -3293,14 +3294,19 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const look = JSON.parse(u.look || '{}');
     const badges = UNLOCKS.filter(x2 => owned.has(x2.id)).map(x2 => x2.name);
     res.type('html').send(profilePage({ name: u.name, handle: u.handle, tier, frame: look.frame || null, since: iso(u.created_at), title: titleOf(u.title)?.name || null,
-      stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}` }));
+      stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}`,
+      showcase: await Promise.all((u.showcase ? JSON.parse(u.showcase) : []).map(async id => {
+        const ec = eventCard(id), p = ALL_PIECES.find(y => y.id === id) || ec;
+        return p ? { id, name: p.name, r: p.r, e: p.e || EVENTS.find(e2 => e2.id === ec?.event)?.icon || '✨', img: (await artIds()).has(id) ? `/api/card-art/${encodeURIComponent(id)}?v=${art.ver.get(id) || '0'}&s=1` : null } : null;
+      })).then(l => l.filter(Boolean)) }));
   });
 
 
   // a card shared by someone: its painting in the link preview, and an invitation to start one's own collection
   app.get('/c/:id', profileLimit, async (req, res) => {
     const id = String(req.params.id || '').slice(0, 40);
-    const p = ALL_PIECES.find(x => x.id === id && !x.secret);
+    const ec = eventCard(id);
+    const p = ALL_PIECES.find(x => x.id === id && !x.secret) || (ec ? { ...ec, e: EVENTS.find(e2 => e2.id === ec.event)?.icon || '✨' } : null);
     if (!p) return res.redirect(302, '/');
     const code = String(req.query.i || '').toUpperCase();
     const [u] = /^[A-Z0-9]{6,12}$/.test(code) ? await db.query('SELECT name FROM users WHERE invite_code=$1', [code]) : [];
@@ -3308,7 +3314,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const origin = `${req.protocol}://${req.get('host')}`;
     const img = (await artIds()).has(id) ? `${origin}/api/card-art/${encodeURIComponent(id)}?v=${art.ver.get(id) || '0'}` : null;
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.type('html').send(cardPage({ card: { id, name: p.name, e: p.e, r: p.r, ...(sc ? { chapter: sc.chapter, text: sc.text, saga: sc.saga?.name } : {}) }, by: u?.name || null, art: img, origin, join: u ? `/i/${code}` : '/' }));
+    res.type('html').send(cardPage({ card: { id, name: p.name, e: p.e, r: p.r, ...(sc ? { chapter: sc.chapter, text: sc.text, saga: sc.saga?.name } : ec ? { text: ec.text, saga: `Événement : ${EVENTS.find(e2 => e2.id === ec.event)?.name}` } : {}) }, by: u?.name || null, art: img, origin, join: u ? `/i/${code}` : '/' }));
   });
 
   /* ---------- the collection: pieces found by playing, with friends, in love, on holidays, and secrets ---------- */
@@ -3419,7 +3425,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       if (!h && p.secret) return { id: p.id, r: p.r, secret: true, have: false };
       return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies, ...(h || k.startsWith('mark:') || k === 'since' ? {} : { progress: { cur, goal: n } }) };
     }) }));
-    const data = { series, found: have.size, total, fresh: fresh2 };
+    const [sc] = await db.query('SELECT showcase FROM users WHERE id=$1', [user.id]);
+    const data = { series, found: have.size, total, fresh: fresh2, showcase: sc?.showcase ? JSON.parse(sc.showcase) : [] };
     colCache.set(user.id, { at: Date.now(), data, ver: ver0 });
     if (colCache.size > 3000) colCache.clear();
     return data;
@@ -3436,6 +3443,18 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const list = rows.filter(r => !blocked.has(r.id)).sort((a, b) => b.found - a.found || b.legend - a.legend || a.name.localeCompare(b.name))
       .map((r, i) => ({ rank: i + 1, id: r.id, name: r.name, found: r.found, legend: r.legend, ...(r.id === req.user.id ? { me: true } : {}) }));
     res.json({ list, total: ALL_PIECES.filter(p => p.futur).length });
+  });
+  // my showcase: 3 cards of mine, shown on my public profile
+  app.put('/api/showcase', auth, async (req, res) => {
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))].slice(0, 3);
+    for (const id of ids) {
+      const ok = id.startsWith('e-') ? (await db.query('SELECT 1 FROM event_cards WHERE user_id=$1 AND piece=$2', [req.user.id, id])).length
+        : (await db.query('SELECT 1 FROM collection_found WHERE user_id=$1 AND piece=$2', [req.user.id, id])).length;
+      if (!ok) fail(403, 'Tu ne peux exposer que tes propres cartes');
+    }
+    await db.query('UPDATE users SET showcase=$2 WHERE id=$1', [req.user.id, JSON.stringify(ids)]);
+    colCache.delete(req.user.id);
+    res.json({ showcase: ids });
   });
   app.post('/api/collection/seen', auth, async (req, res) => {
     await db.query('UPDATE collection_found SET seen=true WHERE user_id=$1 AND NOT seen', [req.user.id]);

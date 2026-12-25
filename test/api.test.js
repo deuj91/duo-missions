@@ -3057,5 +3057,16 @@ test('événements de 48 h : 8 cartes, un booster gratuit par jour, puis plus ja
     assert.equal((await call('POST', '/api/event/open', {}, t)).status, g.live ? 200 : 409);
     // the binder's count is untouched
     assert.equal((await call('GET', '/api/collection', null, t)).body.total, 494);
+    // the showcase: only my own cards (an event card included), 3 at most, on my public profile
+    const mine = past.cards[0].id;
+    assert.equal((await call('PUT', '/api/showcase', { ids: ['f-vaisseaux-01'] }, t)).status, 403);
+    const sc = await call('PUT', '/api/showcase', { ids: [mine, mine] }, t);
+    assert.equal(sc.status, 200); assert.deepEqual(sc.body.showcase, [mine]);
+    assert.deepEqual((await call('GET', '/api/collection', null, t)).body.showcase, [mine]);
+    await call('PUT', '/api/profile', { handle: 'vitrine.ev', public: true }, t);
+    const prof = await (await fetch(`${B}/u/vitrine.ev`)).text();
+    assert.match(prof, /Sa vitrine/); assert.match(prof, new RegExp(`/c/${mine}`));
+    const cardPage = await (await fetch(`${B}/c/${mine}`)).text();
+    assert.match(cardPage, /Événement : Les Dragons de Givre/);
   } finally { delete process.env.EVENT_NOW_OFFSET_MS; srv2.close(); }
 });

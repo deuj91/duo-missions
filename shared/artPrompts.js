@@ -4,6 +4,7 @@
 import { sagaCard } from './sagas.js';
 import { EN } from './i18n-en.js';
 import { ALL_PIECES } from './collection.js';
+import { eventCard } from './cardEvents.js';
 
 const CUTE = 'adorable chibi fantasy creature, huge glossy expressive eyes with sparkling reflections, soft fluffy texture, iridescent scales, pastel colors, magical sparkles and glitter, soft cinematic lighting, highly detailed 3d render, pixar style, depth of field, collectible card art';
 const EPIC = 'epic fantasy digital painting, intricate details, highly detailed iridescent scales, glowing eyes, dramatic cinematic lighting, rich saturated colors, volumetric light, magical atmosphere, artstation trending, collectible card art';
@@ -62,6 +63,15 @@ export function artPrompt(id) {
     const prompt = [subjectOf(fam, v), LAND[land] && land !== 'espace' ? `in ${LAND[land]}` : '', TIME[time] || '', PART[part] ? `with ${PART[part]}` : '',
       c.saga.id === 'vaisseaux' ? '' : `${CAMERA[hash(id + 'c') % CAMERA.length]}, ${WONDER[hash(id + 'w') % WONDER.length]}`,
       `color palette of ${TINT[c.saga.id]}`, STYLE[c.saga.id] + rare, NO].filter(Boolean).join(', ');
+    return { prompt, seed: hash(id) % 1000000 };
+  }
+  // a 48-hour event card: its own scene, in the event's colours, painted as a precious limited edition
+  const EV_TINT = { givre: 'icy blue, silver and aurora green', lanternes: 'warm amber, gold and deep night blue', coeurs: 'rose pink, ruby and gold', eclipse: 'deep purple, black and fiery violet' };
+  const ev = eventCard(id);
+  if (ev) {
+    const rare = { legendaire: ', LEGENDARY: divine radiant aura, ornate golden filigree light, cosmic sparkles, breathtaking ultra detailed masterpiece', epique: ', EPIC: swirling arcane energy, iridescent holographic highlights, masterpiece', rare: ', glowing magical aura, rich fine details' }[ev.r] || '';
+    const cute = /adorable|chibi/.test(ev.art);
+    const prompt = [ev.art, `${CAMERA[hash(id + 'c') % CAMERA.length]}`, `limited edition event card, color palette of ${EV_TINT[ev.event] || 'gold and white'}`, (cute ? CUTE : EPIC) + rare, NO].join(', ');
     return { prompt, seed: hash(id) % 1000000 };
   }
   const p = ALL_PIECES.find(x => x.id === id);

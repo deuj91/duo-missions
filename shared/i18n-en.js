@@ -1,5 +1,18 @@
 // English for Loove, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
 export const EN = {
+  "🎁 Ouvrir mon booster gratuit": "🎁 Open my free booster",
+  "3 cartes, rare au minimum. Un booster gratuit chaque jour de l'événement. Un doublon rapporte 10 pièces.": "3 cards, rare at least. One free booster every day of the event. A double gives 10 coins.",
+  "Ton booster gratuit t'attend · 8 cartes introuvables après": "Your free booster is waiting · 8 cards gone forever after",
+  "Prochain événement": "Next event",
+  "Tes doublons transformés": "Your doubles, turned into coins",
+  "Fin": "The end",
+  "Revoir le film": "Watch again",
+  "Fermer le film": "Close the film",
+  "▶ Regarder le film de la saga": "▶ Watch the saga's film",
+  "Ma vitrine": "My showcase",
+  "Visible sur ton profil public": "Shown on your public profile",
+  "Touche une carte puis « Mettre en vitrine »": "Tap a card, then « Add to showcase »",
+  "★ Dans ma vitrine · retirer": "★ In my showcase · remove",
   "Classement des collectionneurs": "Collectors' leaderboard",
   "Défie tes proches": "Challenge your people",
   "Invite un ami : un booster offert à chacun": "Invite a friend: a free booster each",
@@ -2012,6 +2025,19 @@ export const EN = {
 "👀 Photo à vue unique": "👀 View-once photo"
 };
 export const EN_TPL = [
+  ["Événement 48 h · {}/8", "48-hour event · {}/8"],
+  ["Plus que {} : ensuite, ces cartes ne reviendront jamais", "Only {} left: after that, these cards never come back"],
+  ["Confirmer : {} pièces", "Confirm: {} coins"],
+  ["Un autre booster · {} pièces", "Another booster · {} coins"],
+  ["Événement · encore {}", "Event · {} left"],
+  ["{}/8 cartes · introuvables après l'événement", "{}/8 cards · gone forever after the event"],
+  ["Dans {} · 48 h seulement", "In {} · 48 hours only"],
+  ["Carte {}, {}, à trouver", "Card {}, {}, to find"],
+  ["Tu as reconstitué les {} chapitres de « {} ».", "You've pieced together all {} chapters of « {} »."],
+  ["Le film : {}", "The film: {}"],
+  ["🎬 Trouve les {} chapitres pour débloquer le film ({}/{})", "🎬 Find all {} chapters to unlock the film ({}/{})"],
+  ["☆ Mettre en vitrine ({}/3)", "☆ Add to showcase ({}/3)"],
+
   ["Tu es 1er sur {} collectionneurs", "You're 1st of {} collectors"],
   ["Tu es {}e sur {} collectionneurs", "You're #{} of {} collectors"],
 
