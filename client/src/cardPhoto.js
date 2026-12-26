@@ -40,3 +40,23 @@ export function preloadPhotos(list, big = false) {
     if (warm.size > 700) warm.delete(warm.keys().next().value);
   }
 }
+
+/** Without internet, the binder still shows its paintings: in the background, the small copy of each card I own
+ *  is fetched once (the service worker keeps it). A few at a time, when the phone is idle, never twice per version. */
+const kept = new Set();
+let keeping = false;
+export async function cacheOwnedArt(list) {
+  if (keeping || !navigator.onLine || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+  await refresh();
+  const todo = list.filter(id => ids.has(id) && !kept.has(photoUrl(id)));
+  if (!todo.length) return;
+  keeping = true;
+  const idle = () => new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 2000 }) : setTimeout(r, 300)));
+  try {
+    for (let i = 0; i < todo.length; i += 4) {
+      if (!navigator.onLine) break;
+      await idle();
+      await Promise.all(todo.slice(i, i + 4).map(id => { const u = photoUrl(id); return fetch(u).then(() => kept.add(u)).catch(() => {}); }));
+    }
+  } finally { keeping = false; }
+}

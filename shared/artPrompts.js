@@ -5,6 +5,7 @@ import { sagaCard } from './sagas.js';
 import { EN } from './i18n-en.js';
 import { ALL_PIECES } from './collection.js';
 import { eventCard, eventOf, TEASER } from './cardEvents.js';
+import { placeOf } from './travel.js';
 
 const CUTE = 'adorable chibi fantasy creature, huge glossy expressive eyes with sparkling reflections, soft fluffy texture, iridescent scales, pastel colors, magical sparkles and glitter, soft cinematic lighting, highly detailed 3d render, pixar style, depth of field, collectible card art';
 const EPIC = 'epic fantasy digital painting, intricate details, highly detailed iridescent scales, glowing eyes, dramatic cinematic lighting, rich saturated colors, volumetric light, magical atmosphere, artstation trending, collectible card art';
@@ -73,6 +74,12 @@ export function artPrompt(id) {
     const cute = /adorable|chibi/.test(ev.art);
     const prompt = [ev.art, `${CAMERA[hash(id + 'c') % CAMERA.length]}`, `limited edition event card, color palette of ${EV_TINT[ev.event] || eventOf(ev.event)?.tint || (ev.event === TEASER.id ? 'antique gold, brass and twilight blue' : 'gold and white')}`, (cute ? CUTE : EPIC) + rare, NO].join(', ');
     return { prompt, seed: hash(id) % 1000000 };
+  }
+  // a « Voyages » card: the real place, painted like a dreamy travel poster
+  const pl = placeOf(id);
+  if (pl) {
+    const rare = { legendaire: ', LEGENDARY: divine golden light rays, breathtaking ultra detailed masterpiece', epique: ', EPIC: iridescent highlights, grand dramatic scale, masterpiece', rare: ', glowing magical light, rich fine details' }[pl.r] || ', rich fine details';
+    return { prompt: [pl.art, `${CAMERA[hash(id + 'c') % CAMERA.length]}`, 'travel collectible card, vibrant dreamy digital painting, painterly travel poster style, warm cinematic light, rich saturated colors' + rare, NO].join(', '), seed: hash(id) % 1000000 };
   }
   const p = ALL_PIECES.find(x => x.id === id);
   if (!p) return null;

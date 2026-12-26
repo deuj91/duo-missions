@@ -135,7 +135,7 @@ export default function App() {
     return () => { navigator.serviceWorker?.removeEventListener('message', h); window.removeEventListener('dm-notif-open', h); };
   }, []);
 
-  const logout = useCallback(() => { stopNative(); clearLock(); setToken(null); store.set('dm_state', null); setTok(null); setState(null); }, []);
+  const logout = useCallback(() => { stopNative(); clearLock(); navigator.serviceWorker?.controller?.postMessage({ type: 'forget-api' }); setToken(null); store.set('dm_state', null); setTok(null); setState(null); }, []);
   useEffect(() => {
     window.addEventListener('dm-logout', logout);
     return () => window.removeEventListener('dm-logout', logout);

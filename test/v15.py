@@ -64,6 +64,8 @@ async def main():
             await pk.get_by_test_id("pack-tear").click()
             names = []
             for i in range(3):
+                await expect(pk.locator(".tcard.big, [data-testid=pack-veil]").first).to_be_visible()
+                if await pk.get_by_test_id("pack-veil").count(): await pk.get_by_test_id("pack-veil").click()
                 await expect(pk.locator(".tcard.big")).to_be_visible()
                 names.append(await pk.locator(".tcard.big").get_attribute("aria-label"))
                 if i == 0: await p.wait_for_timeout(800); await p.screenshot(path=f"{SHOTS}/card.png")
@@ -93,6 +95,8 @@ async def main():
                 await expect(lb).to_contain_text("Édition limitée")
                 await lb.get_by_test_id("limited-claim").click()
                 await pk.get_by_test_id("pack-tear").click()
+                await expect(pk.locator(".tcard.big, [data-testid=pack-veil]").first).to_be_visible()
+                if await pk.get_by_test_id("pack-veil").count(): await pk.get_by_test_id("pack-veil").click()
                 await expect(pk.locator(".tcard.big.limited, .tcard.big")).to_be_visible()
                 await pk.get_by_test_id("pack-next").click()
                 await expect(col.get_by_test_id("limited")).to_have_count(0)

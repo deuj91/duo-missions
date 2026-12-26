@@ -575,6 +575,8 @@ ALTER TABLE card_inv ADD COLUMN IF NOT EXISTS prism INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS duo_days (user_id TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (user_id, day));
 CREATE TABLE IF NOT EXISTS saga_rewards (user_id TEXT NOT NULL, saga TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, saga));
 CREATE TABLE IF NOT EXISTS golden_told (slot TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now());
+-- V58: « Voyages »: the real places visited (their card, once)
+CREATE TABLE IF NOT EXISTS travel_cards (user_id TEXT NOT NULL, place TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, place));
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

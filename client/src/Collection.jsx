@@ -9,6 +9,9 @@ import { ShareBtn } from './ShareBtn.jsx';
 import { EventBanner } from './Events.jsx';
 import SagaFilm from './SagaFilm.jsx';
 import { SagaNudge, WhoHas, TeaserBanner } from './Engage.jsx';
+import { TravelSection } from './Travel.jsx';
+import { ProfileSheet } from './Themes.jsx';
+import { cacheOwnedArt } from './cardPhoto.js';
 import { preloadPhotos, usePhotos } from './cardPhoto.js';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -53,6 +56,7 @@ function Card({ p, n, total, series, big = false, bare = false, onOpen }) {
           <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'LOOVE'}</span></span>
           {(p.r !== 'commune' || p.prism) && <span className="tc-holo" />}
           {p.prism > 0 && <span className="tc-prism" />}
+          {big && (p.r === 'legendaire' || p.prism > 0) && <span className="tc-live" aria-hidden="true"><i /><i /><i /></span>}
           <span className="tc-glare" />
         </span>
       )}
@@ -240,10 +244,13 @@ export default function Collection() {
   const [reveal, setReveal] = useState(null);
   const [page, setPage] = useState(0);
   const [story, setStory] = useState(null);
+  const [prof, setProf] = useState(false);
   const book = useRef(null);
   const chips = useRef(null);
   const load = fresh => api('GET', `/collection${fresh ? '?fresh=1' : ''}`).then(x => {
     setD(x);
+    // for the binder without internet: the small paintings of the cards I own, kept on the phone (once per painting)
+    cacheOwnedArt(x.series.flatMap(sr => sr.items.filter(p => p.have).map(p => p.id)));
     const news = cardsOf(x).filter(c => c.p.isNew);
     if (news.length) setReveal(news.slice(0, 12));
   }).catch(() => setD({ series: [], found: 0, total: 0 }));
@@ -308,6 +315,7 @@ export default function Collection() {
           <h2>Mon classeur</h2>
           <p className="col-count">{`${d.found} carte${d.found > 1 ? 's' : ''} sur ${d.total}`}</p>
           <small className="muted">Joue, sors, ouvre des boosters, échange tes doubles… et complète chaque série.</small>
+          <button type="button" className="col-share" onClick={() => setProf(true)} data-testid="collector-share">Partager mon profil collectionneur</button>
         </div>
       </header>
       {window.__looveAdmin && d.found < d.total && (
@@ -322,6 +330,7 @@ export default function Collection() {
       <LimitedBanner data={d} onClaimed={() => load(false)} />
       <LootBanner onClaimed={() => load(false)} />
       <Showcase ids={d.showcase || []} all={all} onOpen={setOpen} />
+      <TravelSection onClaimed={() => load(false)} />
       <TeaserBanner />
       <CollectorsBoard found={d?.series?.filter(x => x.futur).reduce((n, x) => n + x.items.filter(p => p.have).length, 0)} />
       <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">
@@ -368,6 +377,7 @@ export default function Collection() {
       {open && <PieceSheet c={open} onClose={() => setOpen(null)} showcase={d.showcase || []} onShowcase={toggleShow} />}
       {story && <StorySheet s={d.series.find(x => x.id === story.id) || story} onClose={() => setStory(null)} onCard={id => { const c = byId.get(id); if (c) setOpen(c); }} />}
       {reveal && <Reveal list={reveal} onDone={seen} />}
+      {prof && <ProfileSheet me={{ name: d.me || '' }} onClose={() => setProf(false)} />}
     </div>
   );
 }

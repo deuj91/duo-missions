@@ -22,6 +22,7 @@ import { EVENTS, EVENT_PACK_PRICE, EVENT_ODDS, liveEvent, nextEvent, eventCard, 
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack, PRISM_ODDS, SAGA_REWARD_COINS } from '../shared/cards.js';
 import { goldenAt, GOLDEN_ODDS } from '../shared/golden.js';
+import { PLACES, placeOf, metres as placeDist, TRAVEL_COINS } from '../shared/travel.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
 import { artPrompt } from '../shared/artPrompts.js';
@@ -751,6 +752,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (x === 'sagas') return all.filter(id => id.startsWith('f-'));
     if (x === 'base') return all.filter(id => !id.startsWith('f-'));
     if (x === 'events') return [...TEASER.cards.map(c => c.id), ...EVENTS.flatMap(e => e.cards.map(c => c.id))];
+    if (x === 'voyages') return PLACES.map(p => p.id);
     return x.endsWith('*') ? all.filter(id => id.startsWith(x.slice(0, -1))) : [x];
   });
   if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? expandIds(process.env.ART_ONLY) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
@@ -3381,11 +3383,19 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const owned = await ownedOf(u.id);
     const look = JSON.parse(u.look || '{}');
     const badges = UNLOCKS.filter(x2 => owned.has(x2.id)).map(x2 => x2.name);
+    // the collector: saga cards by saga, legendaries, prismatics, event cards, travel stamps, sagas completed
+    const found = new Set((await db.query(`SELECT piece FROM collection_found WHERE user_id=$1 AND piece LIKE 'f-%'`, [u.id])).map(r => r.piece));
+    const [{ prism }] = await db.query('SELECT COALESCE(sum(prism),0)::int AS prism FROM card_inv WHERE user_id=$1', [u.id]);
+    const [{ ev }] = await db.query('SELECT count(*)::int AS ev FROM event_cards WHERE user_id=$1', [u.id]);
+    const [{ trips }] = await db.query('SELECT count(*)::int AS trips FROM travel_cards WHERE user_id=$1', [u.id]);
+    const sagaTitles = (await db.query('SELECT saga FROM saga_rewards WHERE user_id=$1', [u.id])).map(r => TITLES.find(t => t.saga === r.saga)?.name).filter(Boolean);
+    const sagas = SERIES.filter(sr => sr.futur).map(sr => ({ icon: sr.icon, name: sr.name, got: sr.items.filter(p => found.has(p.id)).length, total: sr.items.length }));
+    const collector = { found: found.size, total: sagas.reduce((n, x) => n + x.total, 0), legend: ALL_PIECES.filter(p => p.futur && p.r === 'legendaire' && found.has(p.id)).length, prism, ev, trips, tripsTotal: PLACES.length, sagas, titles: sagaTitles };
     res.type('html').send(profilePage({ name: u.name, handle: u.handle, tier, frame: look.frame || null, since: iso(u.created_at), title: titleOf(u.title)?.name || null,
-      stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}`,
+      stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, collector, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}`,
       showcase: await Promise.all((u.showcase ? JSON.parse(u.showcase) : []).map(async id => {
-        const ec = eventCard(id), p = ALL_PIECES.find(y => y.id === id) || ec;
-        return p ? { id, name: p.name, r: p.r, e: p.e || EVENTS.find(e2 => e2.id === ec?.event)?.icon || '✨', img: (await artIds()).has(id) ? `/api/card-art/${encodeURIComponent(id)}?v=${art.ver.get(id) || '0'}&s=1` : null } : null;
+        const ec = eventCard(id), pl = placeOf(id), p = ALL_PIECES.find(y => y.id === id) || ec || pl;
+        return p ? { id, name: p.name, r: p.r, e: p.e || pl?.icon || EVENTS.find(e2 => e2.id === ec?.event)?.icon || '✨', img: (await artIds()).has(id) ? `/api/card-art/${encodeURIComponent(id)}?v=${art.ver.get(id) || '0'}&s=1` : null } : null;
       })).then(l => l.filter(Boolean)) }));
   });
 
@@ -3394,7 +3404,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.get('/c/:id', profileLimit, async (req, res) => {
     const id = String(req.params.id || '').slice(0, 40);
     const ec = eventCard(id);
-    const p = ALL_PIECES.find(x => x.id === id && !x.secret) || (ec ? { ...ec, e: EVENTS.find(e2 => e2.id === ec.event)?.icon || '✨' } : null);
+    const pl = placeOf(id);
+    const p = ALL_PIECES.find(x => x.id === id && !x.secret) || (ec ? { ...ec, e: EVENTS.find(e2 => e2.id === ec.event)?.icon || '✨' } : null) || (pl ? { ...pl, e: pl.icon } : null);
     if (!p) return res.redirect(302, '/');
     const code = String(req.query.i || '').toUpperCase();
     const [u] = /^[A-Z0-9]{6,12}$/.test(code) ? await db.query('SELECT name FROM users WHERE invite_code=$1', [code]) : [];
@@ -3402,7 +3413,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const origin = `${req.protocol}://${req.get('host')}`;
     const img = (await artIds()).has(id) ? `${origin}/api/card-art/${encodeURIComponent(id)}?v=${art.ver.get(id) || '0'}` : null;
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.type('html').send(cardPage({ card: { id, name: p.name, e: p.e, r: p.r, ...(sc ? { chapter: sc.chapter, text: sc.text, saga: sc.saga?.name } : ec ? { text: ec.text, saga: `Événement : ${EVENTS.find(e2 => e2.id === ec.event)?.name}` } : {}) }, by: u?.name || null, art: img, origin, join: u ? `/i/${code}` : '/' }));
+    res.type('html').send(cardPage({ card: { id, name: p.name, e: p.e, r: p.r, ...(sc ? { chapter: sc.chapter, text: sc.text, saga: sc.saga?.name } : ec ? { text: ec.text, saga: `Événement : ${EVENTS.find(e2 => e2.id === ec.event)?.name}` } : pl ? { text: pl.text, saga: `Carnet de voyage : ${pl.city}, ${pl.country}` } : {}) }, by: u?.name || null, art: img, origin, join: u ? `/i/${code}` : '/' }));
   });
 
   /* ---------- the collection: pieces found by playing, with friends, in love, on holidays, and secrets ---------- */
@@ -3515,7 +3526,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }) }));
     const [sc] = await db.query('SELECT showcase FROM users WHERE id=$1', [user.id]);
     const rewards = (await db.query('SELECT saga FROM saga_rewards WHERE user_id=$1', [user.id])).map(r => r.saga);
-    const data = { series, found: have.size, total, fresh: fresh2, showcase: sc?.showcase ? JSON.parse(sc.showcase) : [], rewards, rewardCoins: SAGA_REWARD_COINS };
+    const data = { series, found: have.size, total, fresh: fresh2, showcase: sc?.showcase ? JSON.parse(sc.showcase) : [], rewards, rewardCoins: SAGA_REWARD_COINS, me: user.name };
     colCache.set(user.id, { at: Date.now(), data, ver: ver0 });
     if (colCache.size > 3000) colCache.clear();
     return data;
@@ -3538,6 +3549,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))].slice(0, 3);
     for (const id of ids) {
       const ok = id.startsWith('e-') ? (await db.query('SELECT 1 FROM event_cards WHERE user_id=$1 AND piece=$2', [req.user.id, id])).length
+        : id.startsWith('v-') ? (await db.query('SELECT 1 FROM travel_cards WHERE user_id=$1 AND place=$2', [req.user.id, id])).length
         : (await db.query('SELECT 1 FROM collection_found WHERE user_id=$1 AND piece=$2', [req.user.id, id])).length;
       if (!ok) fail(403, 'Tu ne peux exposer que tes propres cartes');
     }
@@ -3633,6 +3645,34 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!ins) fail(409, 'Booster à deux déjà ouvert aujourd\'hui : à demain !');
     await db.query('DELETE FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, key]);
     res.json({ cards: await openPack(req.user, key, st.n, 'rare') });
+  });
+  /* ---------- « Voyages »: go to a real place, get its card (the phone's position must be within its radius) ---------- */
+  const travelLimit = limiter({ windowMs: 60_000, max: 30 });
+  const posOf = q => { const lat = Number(q.lat), lng = Number(q.lng); return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null; };
+  app.get('/api/travel', auth, travelLimit, async (req, res) => {
+    const pos = posOf(req.query);
+    const mine = new Map((await db.query('SELECT place, at FROM travel_cards WHERE user_id=$1', [req.user.id])).map(r => [r.place, r.at]));
+    const places = PLACES.map(p => {
+      const d = pos ? Math.round(placeDist(pos, p)) : null;
+      return { id: p.id, name: p.name, city: p.city, country: p.country, r: p.r, icon: p.icon, text: p.text, have: mine.has(p.id), ...(mine.has(p.id) ? { at: iso(mine.get(p.id)) } : {}), ...(d != null ? { dist: d, here: d <= p.radius } : {}) };
+    });
+    res.json({ places, found: mine.size, total: PLACES.length, coins: TRAVEL_COINS });
+  });
+  app.post('/api/travel/claim', auth, travelLimit, async (req, res) => {
+    const p = placeOf(String(req.body?.id || ''));
+    if (!p) fail(404, 'Lieu inconnu');
+    const pos = posOf(req.body || {});
+    if (!pos) fail(400, 'Position introuvable : active la localisation');
+    const d = placeDist(pos, p);
+    if (d > p.radius) fail(409, `Tu es à ${d >= 10000 ? `${Math.round(d / 1000)} km` : d >= 1000 ? `${(d / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(d)} m`} : approche-toi de ${p.name}`);
+    const [ins] = await db.query('INSERT INTO travel_cards(user_id, place) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING at', [req.user.id, p.id]);
+    if (!ins) fail(409, 'Ce tampon est déjà dans ton carnet de voyage');
+    const coins = TRAVEL_COINS[p.r] || 20;
+    await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [req.user.id, `travel:${p.id}`, coins]);
+    const [{ n }] = await db.query('SELECT count(*)::int AS n FROM travel_cards WHERE place=$1', [p.id]);
+    // who is with me (my partner) is told: a place visited together is a memory
+    if (req.user.couple_id) notifyUsers((await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [req.user.couple_id, req.user.id])).map(r => r.id), { kind: 'collect', by: req.user.id }, { title: `${p.icon} ${req.user.name} a tamponné ${p.name}`, body: `${p.city}, ${p.country} · une carte Voyages de plus` });
+    res.json({ card: { id: p.id, name: p.name, r: p.r, e: p.icon, series: 'voyages', isNew: true, no: n, city: p.city, country: p.country, text: p.text }, coins });
   });
   /* ---------- completing a saga: its title, coins and a prismatic copy of its last chapter ---------- */
   app.post('/api/saga/claim', auth, async (req, res) => {

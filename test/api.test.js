@@ -3196,3 +3196,45 @@ test('v20 : heure dorée, une par semaine, la même pour tout le monde, le soir 
   assert.equal(goldenAt(g.end + 60e3).live, false);
   assert.ok(goldenAt(g.end + 60e3).start > g.end);
 });
+
+test('v21 : carnet de voyage (sur place seulement, une fois), profil collectionneur public', async () => {
+  const { PLACES } = await import('../shared/travel.js');
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'v21a@v21.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1994 })).body.token;
+    const ia = (await c2('GET', '/api/state', null, a)).body.me.id;
+    const eiffel = PLACES.find(p => p.id === 'v-eiffel');
+    // ---- the list, with distances from where I am (Nicosia): the Walls are here, the Eiffel Tower far away
+    let t = (await c2('GET', '/api/travel?lat=35.1725&lng=33.3650', null, a)).body;
+    assert.equal(t.total, PLACES.length); assert.equal(t.found, 0);
+    assert.equal(t.places.find(p => p.id === 'v-nicosie').here, true);
+    assert.ok(t.places.find(p => p.id === 'v-eiffel').dist > 2_000_000);
+    // ---- too far: refused, with the distance
+    const far = await c2('POST', '/api/travel/claim', { id: 'v-eiffel', lat: 35.17, lng: 33.36 }, a);
+    assert.equal(far.status, 409); assert.match(far.body.error, /km/);
+    assert.equal((await c2('POST', '/api/travel/claim', { id: 'v-eiffel' }, a)).status, 400);
+    assert.equal((await c2('POST', '/api/travel/claim', { id: 'v-nope', lat: 1, lng: 1 }, a)).status, 404);
+    // ---- on the spot: the stamp, coins by rarity, once
+    const coins0 = (await c2('GET', '/api/coins', null, a)).body.coins;
+    const ok = (await c2('POST', '/api/travel/claim', { id: 'v-eiffel', lat: eiffel.lat + 0.001, lng: eiffel.lng }, a)).body;
+    assert.equal(ok.card.id, 'v-eiffel'); assert.equal(ok.card.no, 1); assert.equal(ok.coins, 80);
+    assert.equal((await c2('GET', '/api/coins', null, a)).body.coins, coins0 + 80);
+    assert.equal((await c2('POST', '/api/travel/claim', { id: 'v-eiffel', lat: eiffel.lat, lng: eiffel.lng }, a)).status, 409);
+    t = (await c2('GET', '/api/travel', null, a)).body;
+    assert.equal(t.found, 1); assert.ok(t.places.find(p => p.id === 'v-eiffel').have);
+    // ---- the public collector profile: cards, sagas, travel stamps
+    await db.query(`INSERT INTO collection_found(user_id, piece, seen) VALUES($1,'f-vaisseaux-15',true),($1,'f-vaisseaux-01',true) ON CONFLICT DO NOTHING`, [ia]);
+    assert.equal((await c2('PUT', '/api/profile', { handle: 'deujcollec', public: true }, a)).status, 200);
+    const page = await (await fetch(B + '/u/deujcollec')).text();
+    assert.match(page, /Collectionneur/);
+    assert.match(page, /2 <small>cartes sur 440/);
+    assert.match(page, /<b>1<\/b><small>voyages/);
+    assert.match(page, /collectionne 2 cartes/);
+    // ---- the painting of a travel card is described for the image AI
+    const { artPrompt } = await import('../shared/artPrompts.js');
+    assert.match(artPrompt('v-santorin').prompt, /Santorini/);
+  } finally { srv2.close(); }
+});

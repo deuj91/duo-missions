@@ -38,6 +38,9 @@ export async function api(method, url, body, { signal, timeout } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
     data = await res.json().catch(() => ({}));
+    // an answer from the phone's copy (no internet): the app says so
+    const off = res.headers.get('x-loove-offline') === '1';
+    if (off !== !!window.__looveOffline) { window.__looveOffline = off; window.dispatchEvent(new CustomEvent('dm-offline', { detail: off })); }
   } catch {
     throw new ApiError(0, ctl.signal.aborted && !signal?.aborted ? 'Le serveur met trop de temps à répondre, nouvel essai…' : 'Pas de connexion internet');
   } finally {

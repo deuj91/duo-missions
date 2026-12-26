@@ -25,7 +25,7 @@ export function MiniCard({ c, flip = false, small = false }) {
         {c.no && !small && <span className={`tc-ed${c.no <= 10 ? ' first' : ''}`}>{c.no === 1 ? '1ʳᵉ au monde' : `N° ${c.no}`}</span>}
         {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.prism ? ' · prismatique' : c.shiny ? ' · brillante' : ''}</small>{fx ? futurOf(c.id)?.text : c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
         <span className="tc-foot"><span>{c.prism ? '◈ PRISME' : c.shiny ? '✦ SHINY' : ''}</span><span>{c.isNew ? 'NOUVELLE' : 'LOOVE'}</span></span>
-        {(c.r !== 'commune' || c.prism) && <span className="tc-holo" />}{c.prism && <span className="tc-prism" />}<span className="tc-glare" />
+        {(c.r !== 'commune' || c.prism) && <span className="tc-holo" />}{c.prism && <span className="tc-prism" />}{!small && (c.r === 'legendaire' || c.prism) && <span className="tc-live" aria-hidden="true"><i /><i /><i /></span>}<span className="tc-glare" />
       </span>
     </div>
   );
@@ -40,12 +40,11 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
   const c = cards[stage];
   // a great pull keeps its secret a moment: the back of the card trembles in the colour of its rarity, a tap reveals it
   const big = x => x && (x.prism || RANK[x.r] >= 2);
-  const [veil, setVeil] = useState(false);
-  useEffect(() => {
-    if (!c) return;
-    if (big(c)) { setVeil(true); navigator.vibrate?.([12, 80, 12, 80, 12]); } else { setVeil(false); navigator.vibrate?.(15); }
-  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
-  const unveil = () => { setVeil(false); navigator.vibrate?.(c.prism ? [60, 40, 60, 40, 160] : c.r === 'legendaire' ? [40, 50, 40, 50, 120] : [30, 50, 30]); };
+  // decided at render (never a frame of the card before its veil)
+  const [shown, setShown] = useState(-1);
+  const veil = big(c) && shown !== stage;
+  useEffect(() => { if (c) navigator.vibrate?.(big(c) ? [12, 80, 12, 80, 12] : 15); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unveil = () => { setShown(stage); navigator.vibrate?.(c.prism ? [60, 40, 60, 40, 160] : c.r === 'legendaire' ? [40, 50, 40, 50, 120] : [30, 50, 30]); };
   const tagOf = x => x.prism ? '◈ Carte prismatique !' : x.shiny ? '✦ Carte brillante !' : x.no === 1 ? 'Première au monde !' : x.isNew ? 'Nouvelle carte !' : 'Doublon';
   const news = cards.filter(x => x.isNew).length;
   return createPortal(
@@ -75,7 +74,7 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
           {big(c) && <div className="pk-burst" aria-hidden="true" />}
           <span className={`pack-tag${c.prism ? ' prism' : c.shiny ? ' shiny' : c.isNew ? ' new' : ''}`}>{tagOf(c)}</span>
           <MiniCard c={c} flip />
-          <span className="pc-rar" style={{ color: RARITY[c.r].color }}>{RARITY[c.r].name}{c.isNew && c.no ? <small className="pc-no">{c.no === 1 ? ' · tu es le premier au monde à l\'avoir' : ` · exemplaire n° ${c.no} au monde`}</small> : null}</span>
+          <span className="pc-rar" style={{ color: RARITY[c.r].color }}>{RARITY[c.r].name}{c.isNew && c.no ? <small className="pc-no">{c.no === 1 ? 'Tu es le premier au monde à l\'avoir' : `Exemplaire n° ${c.no} au monde`}</small> : null}</span>
           <button className="btn" autoFocus onClick={() => (stage + 1 < cards.length ? setStage(stage + 1) : cards.length > 1 ? setStage(cards.length) : onDone())} data-testid="pack-next">{stage + 1 < cards.length ? `Carte suivante (${stage + 2}/${cards.length})` : cards.length > 1 ? 'Voir mes cartes' : 'Dans le classeur !'}</button>
           {cards.length > 2 && stage + 1 < cards.length && <button type="button" className="pack-skip" onClick={() => setStage(cards.length)} data-testid="pack-skip">Tout voir</button>}
           </>)}

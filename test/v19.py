@@ -45,6 +45,9 @@ async def main():
             await sh.get_by_test_id("event-open").click()
             pk = p.get_by_test_id("pack"); await pk.get_by_test_id("pack-tear").click()
             for _ in range(3):
+                # a great pull keeps its secret: the card trembles face down until touched
+                await expect(pk.locator(".tcard.big, [data-testid=pack-veil]").first).to_be_visible()
+                if await pk.get_by_test_id("pack-veil").count(): await pk.get_by_test_id("pack-veil").click()
                 await expect(pk.locator(".tcard.big")).to_be_visible()
                 nx = pk.get_by_test_id("pack-next")
                 if await nx.count(): await nx.click(); await p.wait_for_timeout(200)
