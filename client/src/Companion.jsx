@@ -101,6 +101,7 @@ function Adopt({ d, onDone, onClose }) {
   return (
     <div className="adopt" data-noswipe style={{ '--h1': sp.habitat[0], '--h2': sp.habitat[1], '--h3': sp.habitat[2] }} data-testid="adopt"
       onTouchStart={e => { touch.current = e.touches[0].clientX; }} onTouchEnd={e => { const dx = e.changedTouches[0].clientX - (touch.current ?? 0); if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1); }}>
+      <div className="ad-main">
       <div className="ad-top">
         <span className="ad-k">{d.mine.length ? 'Adopter un compagnon' : 'Choisis ton premier compagnon'}</span>
         {onClose && <button className="ad-x" onClick={onClose} aria-label="Fermer">✕</button>}
@@ -111,16 +112,21 @@ function Adopt({ d, onDone, onClose }) {
         <button className="ad-arrow r" onClick={() => go(1)} aria-label="Compagnon suivant">›</button>
       </div>
       <div className="ad-dots" aria-hidden="true">{d.species.map((s, k) => <i key={s.id} className={k === i ? 'on' : ''} />)}</div>
+      <div className="ad-cta">
+        {owned.has(sp.id) ? <p className="ad-owned">Déjà dans ta famille</p> : (<>
+          <div className="ad-row">
+            <input className="in ad-name" value={name} onChange={e => setName(e.target.value.slice(0, 18))} placeholder={`Son nom (${sp.name.split(' ')[0]}…)`} aria-label="Son nom" />
+            <button className="btn ad-go" disabled={busy} onClick={adopt} data-testid="adopt-go">{sp.price ? <>Adopter · <span className="coin sm" aria-hidden="true" />{sp.price}</> : 'Adopter · offert'}</button>
+          </div>
+          <small className="muted ad-bal">{`Tu as ${d.coins} pièces`}</small>
+        </>)}
+      </div>
+      </div>
       <div className="ad-card">
         <span className="ad-r" style={{ color: rc }}>{r} · {sp.saga}</span>
         <h2>{sp.icon} {sp.name}</h2>
         <p>{sp.text}</p>
         <p className="ad-likes">Adore : {sp.likes.map(id => d.foods.find(f => f.id === id)).filter(Boolean).map(f => `${f.icon} ${f.name}`).join(' · ')}</p>
-        {owned.has(sp.id) ? <p className="ad-owned">Déjà dans ta famille</p> : (<>
-          <input className="in ad-name" value={name} onChange={e => setName(e.target.value.slice(0, 18))} placeholder={`Son nom (${sp.name.split(' ')[0]}…)`} aria-label="Son nom" />
-          <button className="btn ad-go" disabled={busy} onClick={adopt} data-testid="adopt-go">{sp.price ? <>Adopter · <span className="coin sm" aria-hidden="true" />{sp.price}</> : 'Adopter · offert'}</button>
-          <small className="muted ad-bal">{`Tu as ${d.coins} pièces`}</small>
-        </>)}
       </div>
     </div>
   );
@@ -218,6 +224,7 @@ export default function Companion() {
   return (
     <div className="companion" style={{ '--h1': sp.habitat[0], '--h2': sp.habitat[1], '--h3': sp.habitat[2], '--glow': sp.look.glow }} data-testid="companion">
       <div className="pet-sky" aria-hidden="true"><i /><i /><i /></div>
+      <div className="pet-main">
       {d.asked.map(p => <AskBanner key={p.id} p={p} onDecide={decide} />)}
       <nav className="pet-family" aria-label="Mes compagnons">
         {all.map(p => {
@@ -247,7 +254,16 @@ export default function Companion() {
           <p>{`Un œuf de ${sp.name}. Réchauffe-le pour qu'il éclose (${pet.warms}/${pet.hatch}).`}</p>
           <button className="btn pet-warm" disabled={busy} onClick={() => act('warm')} data-testid="pet-warm">🔥 Réchauffer l'œuf</button>
         </section>
-      ) : (<>
+      ) : (
+        <section className="pet-acts" aria-label="S'en occuper">
+          <button className="pa feed" disabled={busy || pet.asleep} onClick={() => setFood(true)} data-testid="pet-feed"><span aria-hidden="true">🍖</span><b>Nourrir</b>{pet.cool.feed > 0 && <small>{mins(pet.cool.feed)}</small>}</button>
+          <button className="pa play" disabled={busy || pet.asleep || pet.cool.play > 0} onClick={() => act('play')} data-testid="pet-play"><span aria-hidden="true">🎾</span><b>Jouer</b>{pet.cool.play > 0 && <small>{mins(pet.cool.play)}</small>}</button>
+          <button className="pa hug" disabled={busy || pet.cool.hug > 0} onClick={() => act('hug')} data-testid="pet-hug"><span aria-hidden="true">💗</span><b>Câliner</b>{pet.cool.hug > 0 && <small>{mins(pet.cool.hug)}</small>}</button>
+          <button className="pa nap" disabled={busy} onClick={() => act(pet.asleep ? 'wake' : 'nap')} data-testid="pet-nap"><span aria-hidden="true">{pet.asleep ? '☀️' : '🌙'}</span><b>{pet.asleep ? 'Réveiller' : 'Sieste'}</b></button>
+        </section>
+      )}
+      </div>
+      {!egg && (<>
         <section className="pet-stats" aria-label="Ses besoins">
           <Stat icon="🍖" label="Satiété" v={pet.sat} tone="#ff9f43" />
           <Stat icon="💛" label="Joie" v={pet.joy} tone="#ffd23f" />
@@ -258,12 +274,6 @@ export default function Companion() {
           <div className="pg-row"><b>{pet.next ? `Vers « ${pet.next.name} »` : 'Forme ancestrale atteinte'}</b><small>{pet.next ? `${pet.xp} / ${pet.next.xp}` : '✨'}</small></div>
           <span className="pg-bar"><i style={{ width: `${growth}%` }} /></span>
           <small className="muted">{pet.next ? 'Il grandit quand il est bien nourri, joyeux et reposé.' : 'Il a atteint sa forme la plus rare.'}</small>
-        </section>
-        <section className="pet-acts" aria-label="S'en occuper">
-          <button className="pa feed" disabled={busy || pet.asleep} onClick={() => setFood(true)} data-testid="pet-feed"><span aria-hidden="true">🍖</span><b>Nourrir</b>{pet.cool.feed > 0 && <small>{mins(pet.cool.feed)}</small>}</button>
-          <button className="pa play" disabled={busy || pet.asleep || pet.cool.play > 0} onClick={() => act('play')} data-testid="pet-play"><span aria-hidden="true">🎾</span><b>Jouer</b>{pet.cool.play > 0 && <small>{mins(pet.cool.play)}</small>}</button>
-          <button className="pa hug" disabled={busy || pet.cool.hug > 0} onClick={() => act('hug')} data-testid="pet-hug"><span aria-hidden="true">💗</span><b>Câliner</b>{pet.cool.hug > 0 && <small>{mins(pet.cool.hug)}</small>}</button>
-          <button className="pa nap" disabled={busy} onClick={() => act(pet.asleep ? 'wake' : 'nap')} data-testid="pet-nap"><span aria-hidden="true">{pet.asleep ? '☀️' : '🌙'}</span><b>{pet.asleep ? 'Réveiller' : 'Sieste'}</b></button>
         </section>
       </>)}
       <footer className="pet-foot">
