@@ -3307,5 +3307,9 @@ test('v22 : compagnons (adopter, éclore, nourrir, jouer, sieste, grandir, confi
     const feed = (await c2('GET', '/api/activity', null, b)).body.items;
     assert.ok(feed.some(x => x.who.name === 'Deuj' && /éclore Ember/.test(x.text)));
     assert.ok(feed.some(x => /Jeune/.test(x.text)));
+    const { artPrompt } = await import('../shared/artPrompts.js');
+    assert.match(artPrompt('p-braise-1').prompt, /newborn baby dragon/);
+    assert.match(artPrompt('p-kitsune-4').prompt, /halo/);
+    assert.equal(artPrompt('p-nope-1'), null);
   } finally { srv2.close(); }
 });

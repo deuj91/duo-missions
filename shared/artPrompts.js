@@ -6,6 +6,7 @@ import { EN } from './i18n-en.js';
 import { ALL_PIECES } from './collection.js';
 import { eventCard, eventOf, TEASER } from './cardEvents.js';
 import { placeOf } from './travel.js';
+import { speciesOf } from './pets.js';
 
 const CUTE = 'adorable chibi fantasy creature, huge glossy expressive eyes with sparkling reflections, soft fluffy texture, iridescent scales, pastel colors, magical sparkles and glitter, soft cinematic lighting, highly detailed 3d render, pixar style, depth of field, collectible card art';
 const EPIC = 'epic fantasy digital painting, intricate details, highly detailed iridescent scales, glowing eyes, dramatic cinematic lighting, rich saturated colors, volumetric light, magical atmosphere, artstation trending, collectible card art';
@@ -74,6 +75,15 @@ export function artPrompt(id) {
     const cute = /adorable|chibi/.test(ev.art);
     const prompt = [ev.art, `${CAMERA[hash(id + 'c') % CAMERA.length]}`, `limited edition event card, color palette of ${EV_TINT[ev.event] || eventOf(ev.event)?.tint || (ev.event === TEASER.id ? 'antique gold, brass and twilight blue' : 'gold and white')}`, (cute ? CUTE : EPIC) + rare, NO].join(', ');
     return { prompt, seed: hash(id) % 1000000 };
+  }
+  // a companion, at each of its ages (p-<species>-<stage>): the same creature as in the 3D room, painted like the cards
+  const pm = /^p-([a-z]+)-([1-4])$/.exec(id);
+  if (pm && speciesOf(pm[1])) {
+    const EN = { braise: 'a dragon with orange scales, cream belly, little ivory horns and red bat wings', givre: 'an ice dragon with pale blue scales, crystal horns and translucent blue wings', phenix: 'a golden phoenix bird with a flame crest, fiery red wing tips and glowing tail feathers', kitsune: 'a white spirit fox with three fluffy tails tipped with glowing cyan light and a glowing mark on its forehead', axolotl: 'a pink axolotl with frilly magenta gills and a glossy skin', meca: 'a copper robot with a round body, a glowing antenna and a face screen with cyan smiling eyes', licorne: 'a white unicorn with a golden spiral horn and a pastel rainbow mane', hibou: 'a violet owl with golden eyes, ear tufts and a glowing rune on its forehead', golem: 'a crystal golem made of turquoise crystals with a glowing heart inside', chatneon: 'a dark purple cat with glowing neon pink stripes and cyan eyes' }[pm[1]];
+    const AGE = { 1: 'a tiny newborn baby', 2: 'a young', 3: 'a proud grown-up', 4: 'a legendary ancient divine' }[pm[2]];
+    const extra = { 1: 'just hatched next to its broken shell', 2: 'playful and curious', 3: 'confident, wings and horns fully grown', 4: 'with a golden halo, glowing runes orbiting around it, divine aura' }[pm[2]];
+    const sp = speciesOf(pm[1]);
+    return { prompt: `${AGE} ${EN.replace(/^an? /, '')}, ${extra}, adorable chibi fantasy creature, huge glossy expressive eyes with sparkling reflections, centered full body portrait, color palette of ${sp.look.body} and ${sp.look.accent}, pastel colors, magical sparkles and glitter, soft cinematic lighting, highly detailed 3d render, depth of field, collectible card art, ${NO}`, seed: hash(id) % 1000000 };
   }
   // a « Voyages » card: the real place, painted like a dreamy travel poster
   const pl = placeOf(id);

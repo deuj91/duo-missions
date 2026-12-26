@@ -754,6 +754,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (x === 'base') return all.filter(id => !id.startsWith('f-'));
     if (x === 'events') return [...TEASER.cards.map(c => c.id), ...EVENTS.flatMap(e => e.cards.map(c => c.id))];
     if (x === 'voyages') return PLACES.map(p => p.id);
+    if (x === 'pets') return SPECIES.flatMap(sp => [1, 2, 3, 4].map(st => `p-${sp.id}-${st}`));
     return x.endsWith('*') ? all.filter(id => id.startsWith(x.slice(0, -1))) : [x];
   });
   if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? expandIds(process.env.ART_ONLY) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);

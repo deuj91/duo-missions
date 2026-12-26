@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { createPet } from './pet3d.js';
+import { CardArt, hasArt } from './cardArt.jsx';
+import { usePhotos } from './cardPhoto.js';
 
 /* « Compagnon »: my fantastic creature in 3D. I feed it (fantastic food, bought with Loove coins), play with it,
    cuddle it, let it nap; it grows when it is well looked after. I can adopt others, and leave one with someone close
@@ -12,14 +14,14 @@ const MOOD_E = { radieux: '😍', heureux: '😊', bien: '🙂', triste: '😢',
 const mins = ms => (ms >= 60e3 ? `${Math.ceil(ms / 60e3)} min` : `${Math.ceil(ms / 1000)} s`);
 
 /** The 3D creature (three.js), with what it does. */
-function Pet3D({ look, stage, smile, asleep, sad, warms, react, className = '' }) {
+function Pet3D({ look, stage, smile, asleep, sad, warms, habitat, react, className = '' }) {
   const ref = useRef(null), pet = useRef(null);
   useEffect(() => {
     let p = null;
-    try { p = createPet(ref.current, { look, stage, smile, asleep, warms }); pet.current = p; } catch { /* no WebGL: the picture stays empty */ }
+    try { p = createPet(ref.current, { look, stage, smile, asleep, warms, habitat }); pet.current = p; } catch { /* no WebGL: the picture stays empty */ }
     return () => { p?.dispose(); pet.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { pet.current?.set({ look, stage, smile, asleep, sad, warms }); }, [look, stage, smile, asleep, sad, warms]);
+  useEffect(() => { pet.current?.set({ look, stage, smile, asleep, sad, warms, habitat }); }, [look, stage, smile, asleep, sad, warms, habitat]);
   useEffect(() => { if (react) pet.current?.react(react.kind); }, [react]);
   return <canvas ref={ref} className={`pet-canvas ${className}`} aria-hidden="true" />;
 }
@@ -105,7 +107,7 @@ function Adopt({ d, onDone, onClose }) {
       </div>
       <div className="ad-stage" data-noswipe>
         <button className="ad-arrow l" onClick={() => go(-1)} aria-label="Compagnon précédent">‹</button>
-        <Pet3D look={sp.look} stage={2} smile={0.8} asleep={false} className="ad-canvas" />
+        <Pet3D look={sp.look} habitat={sp.habitat} stage={2} smile={0.8} asleep={false} className="ad-canvas" />
         <button className="ad-arrow r" onClick={() => go(1)} aria-label="Compagnon suivant">›</button>
       </div>
       <div className="ad-dots" aria-hidden="true">{d.species.map((s, k) => <i key={s.id} className={k === i ? 'on' : ''} />)}</div>
@@ -236,7 +238,7 @@ export default function Companion() {
         {mine && pet.sitter && <p className="pet-guest">{`En ce moment chez ${pet.sitterName}, qui s'en occupe`}</p>}
       </header>
       <div className="pet-stage" data-noswipe onClick={() => !egg && !busy && act('hug')} role="button" tabIndex={-1} aria-label={`${pet.name} : le câliner`}>
-        <Pet3D look={sp.look} stage={pet.stage} smile={pet.mood?.smile ?? 0.6} asleep={pet.asleep} sad={['triste', 'faim'].includes(pet.mood?.id)} warms={pet.warms} react={react} />
+        <Pet3D look={sp.look} habitat={sp.habitat} stage={pet.stage} smile={pet.mood?.smile ?? 0.6} asleep={pet.asleep} sad={['triste', 'faim'].includes(pet.mood?.id)} warms={pet.warms} react={react} />
         {pet.asleep && <div className="pet-zzz" aria-hidden="true"><i>z</i><i>z</i><i>Z</i></div>}
         <Bursts list={bursts} />
       </div>
@@ -251,6 +253,7 @@ export default function Companion() {
           <Stat icon="💛" label="Joie" v={pet.joy} tone="#ffd23f" />
           <Stat icon="⚡" label="Énergie" v={pet.nrg} tone="#3ee6ff" />
         </section>
+        <PetCard pet={pet} sp={sp} />
         <section className="pet-grow" aria-label="Croissance">
           <div className="pg-row"><b>{pet.next ? `Vers « ${pet.next.name} »` : 'Forme ancestrale atteinte'}</b><small>{pet.next ? `${pet.xp} / ${pet.next.xp}` : '✨'}</small></div>
           <span className="pg-bar"><i style={{ width: `${growth}%` }} /></span>
@@ -282,4 +285,23 @@ function AskBanner({ p, onDecide }) {
       <span className="pa-btns"><button className="btn sm" onClick={() => onDecide(p, 'accept')} data-testid="pet-ask-ok">Oui</button><button className="btn ghost sm" onClick={() => onDecide(p, 'decline')}>Non</button></span>
     </div>
   );
+}
+
+/** Its card: the companion painted like the cards of the sagas, at its age (appears once painted). */
+function PetCard({ pet, sp }) {
+  usePhotos();
+  const [big, setBig] = useState(false);
+  const id = `p-${pet.species}-${pet.stage}`;
+  if (!hasArt(id)) return null;
+  return <>
+    <button type="button" className="pet-card" onClick={() => setBig(true)} data-testid="pet-card" aria-label={`La carte de ${pet.name}`}>
+      <span className="pc-art"><CardArt id={id} still /></span>
+      <span className="pc-tx"><small>Sa carte</small><b>{pet.name}</b><span>{`${sp.name} · ${pet.stageName}`}</span></span>
+      <i aria-hidden="true">›</i>
+    </button>
+    {big && createPortal(
+      <div className="pet-sheet pet-zoomcard" role="dialog" aria-modal="true" aria-label={`La carte de ${pet.name}`} onClick={() => setBig(false)}>
+        <div className="pzc" style={{ '--glow': sp.look.glow }}><CardArt id={id} big /><b>{pet.name}</b><small>{`${sp.name} · ${pet.stageName}`}</small></div>
+      </div>, document.body)}
+  </>;
 }
