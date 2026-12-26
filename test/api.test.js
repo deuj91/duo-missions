@@ -3070,3 +3070,33 @@ test('événements de 48 h : 8 cartes, un booster gratuit par jour, puis plus ja
     assert.match(cardPage, /Événement : Les Dragons de Givre/);
   } finally { delete process.env.EVENT_NOW_OFFSET_MS; srv2.close(); }
 });
+
+test('illustrations : Cloudflare peint d\'abord, puis Pollinations prend le relais quand le crédit du jour est épuisé', async () => {
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(20000, 9)]);
+  const asked = []; let cf = 0;
+  const fetchImpl = async (url, opt) => {
+    url = String(url); asked.push(url);
+    if (url.includes('api.cloudflare.com')) {
+      assert.match(opt.headers.authorization, /^Bearer cf-tok$/);
+      assert.equal(opt.body.get('width'), '704');
+      if (cf++ === 0) return new Response(JSON.stringify({ success: true, result: { image: jpg.toString('base64') } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 4006, message: 'you have used up your daily free allocation of 10,000 neurons' }] }), { status: 429 });
+    }
+    return new Response(jpg, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  };
+  Object.assign(process.env, { ART_URL: 'https://art.test/prompt/', ADMIN_EMAILS: 'cf@art.fr', CF_ACCOUNT_ID: 'acc1', CF_AI_TOKEN: 'cf-tok' });
+  const app2 = createApp({ db, secret: 'test-secret', fetchImpl, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  try {
+    const t = (await (await fetch(B + '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'cf@art.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1990 }) })).json()).token;
+    const h = { 'content-type': 'application/json', authorization: `Bearer ${t}` };
+    await fetch(B + '/api/admin/art/start', { method: 'POST', headers: h, body: JSON.stringify({ ids: ['f-glitch-01', 'f-glitch-02', 'f-glitch-04'] }) });
+    const has = async () => (await (await fetch(B + '/api/card-art')).json()).ids;
+    for (let i = 0; i < 80; i++) { const ids = await has(); if (['f-glitch-01', 'f-glitch-02', 'f-glitch-04'].every(x => ids.includes(x))) break; await new Promise(w => setTimeout(w, 100)); }
+    const ids = await has();
+    for (const x of ['f-glitch-01', 'f-glitch-02', 'f-glitch-04']) assert.ok(ids.includes(x), x);
+    assert.equal(asked.filter(u => u.includes('cloudflare')).length, 2, 'Cloudflare : 1 réussite, 1 refus quota, puis plus rien aujourd\'hui');
+    assert.equal(asked.filter(u => u.includes('art.test')).length, 2, 'Pollinations prend le relais');
+  } finally { delete process.env.CF_ACCOUNT_ID; delete process.env.CF_AI_TOKEN; srv2.close(); }
+});

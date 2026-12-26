@@ -571,9 +571,42 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!art.ids) { const rows = await db.query('SELECT id, at FROM card_art'); art.ids = new Set(rows.map(r => r.id)); art.ver = new Map(rows.map(r => [r.id, Math.floor(+new Date(r.at) / 1000).toString(36)])); }
     return art.ids;
   };
+  const cfOn = () => !!(process.env.CF_ACCOUNT_ID && process.env.CF_AI_TOKEN) && !(art.cfUntil > Date.now());
+  const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 2, 0, 0); return +d; };
+  async function cfPaint(ap) {
+    const model = process.env.CF_MODEL || 'flux-2-klein-4b';
+    const form = new FormData();
+    form.append('prompt', ap.prompt.slice(0, 2048));
+    form.append('width', '704'); form.append('height', '1024');
+    form.append('seed', String(ap.seed));
+    const r = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/${model}`, {
+      method: 'POST', body: form, headers: { authorization: `Bearer ${process.env.CF_AI_TOKEN}` }, signal: AbortSignal.timeout(180_000),
+    }).catch(e => ({ ok: false, status: e.name, text: async () => '' }));
+    const txt = await r.text();
+    if (!r.ok) {
+      // the free daily allowance (10 000 neurons) is spent: Cloudflare answers 429 / error 4006
+      if (r.status === 429 || /4006|neurons|daily free allocation/i.test(txt)) throw new Error('quota cloudflare');
+      throw new Error(`cloudflare ${r.status} ${txt.slice(0, 160)}`);
+    }
+    let b64 = null; try { const j = JSON.parse(txt); b64 = j.result?.image || j.image; } catch { /* below */ }
+    if (!b64) throw new Error(`cloudflare réponse ${txt.slice(0, 120)}`);
+    let buf = Buffer.from(b64, 'base64'), mime = buf[0] === 0x89 ? 'image/png' : buf[0] === 0xff ? 'image/jpeg' : buf.slice(8, 12).toString() === 'WEBP' ? 'image/webp' : '';
+    if (mime === 'image/png') { buf = Buffer.from(toJpeg(buf, mime)); mime = 'image/jpeg'; }
+    if (!mime || buf.length < 8000) throw new Error(`cloudflare image ${mime} ${buf.length}`);
+    return { mime, buf, src: `cloudflare ${model}` };
+  }
   async function paintOne(id) {
     const ap = artPrompt(id);
     if (!ap) return false;
+    // Cloudflare Workers AI (free daily allowance, FLUX.2 klein) first; once its allowance is spent for the day, Pollinations
+    let got = null;
+    if (cfOn()) {
+      try { got = await cfPaint(ap); } catch (e) {
+        if (!/quota/.test(e.message)) throw e;
+        art.cfUntil = nextUtcMidnight(); logger.log?.(`illustrations : crédit Cloudflare du jour épuisé, Pollinations jusqu'à ${new Date(art.cfUntil).toISOString()}`);
+      }
+    }
+    if (got) return storeArt(id, ap, got.mime, got.buf, got.src);
     // with a (free) Pollinations key: the new gateway; without one: the old open endpoint
     const key = process.env.ART_KEY, model = process.env.ART_MODEL || (key ? 'flux' : '');
     const base = key ? (process.env.ART_URL || 'https://gen.pollinations.ai/image/') : ART_URL;
@@ -584,11 +617,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new Error(`type ${mime}`);
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 8000 || buf.length > 3_000_000) throw new Error(`taille ${buf.length}`);
+    return storeArt(id, ap, mime, buf, 'pollinations');
+  }
+  async function storeArt(id, ap, mime, buf, src) {
     const small = mime === 'image/jpeg' ? thumbOf(buf) : null;
     await db.query('INSERT INTO card_art(id, mime, data, prompt, small) VALUES($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, small=EXCLUDED.small, at=now()', [id, mime, buf, ap.prompt, small]);
     artMem.delete(id);
     (await artIds()).add(id); art.ver.set(id, Math.floor(Date.now() / 1000).toString(36));
-    logger.log?.(`illustration peinte : ${id} (${Math.round(buf.length / 1024)} Ko)`);
+    logger.log?.(`illustration peinte : ${id} (${Math.round(buf.length / 1024)} Ko, ${src})`);
     if (process.env.ART_DUMP === '1') dumpArt(id, buf);
     return true;
   }
@@ -694,7 +730,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
           for (let k = 0; k < 2 && !ok; k++) {
             try { ok = await paintOne(id); art.done++; art.last = id; in402 = 0; } catch (e) {
               art.error = `${id}: ${e.message}`; logger.warn?.(`illustration ratée : ${art.error}`);
-              if (/402/.test(e.message) && ++in402 >= 6 && process.env.ART_KEY) { await waitRefill(); continue; }
+              if (/402/.test(e.message) && ++in402 >= 6 && process.env.ART_KEY && !cfOn()) { await waitRefill(); continue; }
               await new Promise(w => setTimeout(w, busy(e) ? Math.max(delay * 5, 30_000) * (k + 1) : delay * (k + 2)));
             }
           }
