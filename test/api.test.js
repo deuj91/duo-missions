@@ -3100,3 +3100,99 @@ test('illustrations : Cloudflare peint d\'abord, puis Pollinations prend le rela
     assert.equal(asked.filter(u => u.includes('art.test')).length, 2, 'Pollinations prend le relais');
   } finally { delete process.env.CF_ACCOUNT_ID; delete process.env.CF_AI_TOKEN; srv2.close(); }
 });
+
+test('v20 : booster à deux, heure dorée, carte prismatique, n° d\'édition, récompense de saga, qui l\'a en double, teaser', async () => {
+  const { SERIES } = await import('../shared/collection.js');
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'v20a@v20.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1998 })).body.token;
+    const b = (await c2('POST', '/api/auth/register', { email: 'v20b@v20.fr', name: 'Lyna', password: 'motdepasse1', birthYear: 1999 })).body.token;
+    const ia = (await c2('GET', '/api/state', null, a)).body.me.id, ib = (await c2('GET', '/api/state', null, b)).body.me.id;
+    // ---- no couple yet: no duo booster
+    assert.equal((await c2('GET', '/api/booster', null, a)).body.duo, null);
+    const code = (await c2('POST', '/api/couple', null, a)).body.code;
+    assert.equal((await c2('POST', '/api/couple/join', { code }, b)).status, 200);
+    await db.query(`UPDATE users SET tz='UTC' WHERE id = ANY($1)`, [[ia, ib]]);
+    await db.query('DELETE FROM duo_days WHERE user_id = ANY($1)', [[ia, ib]]);
+    // ---- the duo booster waits for Lyna, then opens once (4 cards, a rare one at least)
+    let bs = (await c2('GET', '/api/booster', null, a)).body;
+    assert.deepEqual(bs.duo, { partner: 'Lyna', ready: false, opened: false, n: 4 });
+    assert.equal((await c2('POST', '/api/booster/duo', {}, a)).status, 409);
+    assert.equal((await c2('GET', '/api/booster', null, b)).body.duo.ready, true, 'Deuj est passé aujourd\'hui');
+    bs = (await c2('GET', '/api/booster', null, a)).body;
+    assert.equal(bs.duo.ready, true);
+    const duo = (await c2('POST', '/api/booster/duo', {}, a)).body;
+    assert.equal(duo.cards.length, 4);
+    assert.ok(['rare', 'epique', 'legendaire'].includes(duo.cards[3].r));
+    assert.equal((await c2('POST', '/api/booster/duo', {}, a)).status, 409);
+    assert.equal((await c2('GET', '/api/booster', null, a)).body.duo.opened, true);
+    assert.equal((await c2('POST', '/api/booster/duo', {}, b)).body.cards.length, 4, 'chacun le sien');
+    // a new saga card carries its edition number
+    const fresh = duo.cards.find(c => c.isNew && c.id.startsWith('f-'));
+    if (fresh) assert.ok(fresh.no >= 1);
+    // ---- the golden hour: announced, and live it doubles the legendaries
+    assert.ok(bs.golden.start && bs.golden.end && typeof bs.golden.live === 'boolean');
+    process.env.GOLDEN_FORCE = '1';
+    const gl = (await c2('GET', '/api/booster', null, a)).body;
+    assert.equal(gl.golden.live, true);
+    assert.deepEqual(gl.odds.find(o => o[0] === 'legendaire'), ['legendaire', 4]);
+    delete process.env.GOLDEN_FORCE;
+    // ---- a prismatic card counts in the binder and gives the « Éclat prismatique » title
+    await db.query(`INSERT INTO collection_found(user_id, piece, seen) VALUES($1,'f-glitch-01',true) ON CONFLICT DO NOTHING`, [ia]);
+    await db.query(`INSERT INTO card_inv(user_id, piece, extra, shiny, prism) VALUES($1,'f-glitch-01',0,0,1) ON CONFLICT (user_id, piece) DO UPDATE SET prism=1`, [ia]);
+    let col = (await c2('GET', '/api/collection?fresh=1', null, a)).body;
+    assert.equal(col.series.flatMap(s => s.items).find(p => p.id === 'f-glitch-01').prism, 1);
+    assert.ok((await c2('GET', '/api/titles', null, a)).body.titles.find(t => t.id === 'prisme').earned);
+    // ---- completing a saga: refused before, then title + 300 coins + a prismatic last chapter, once
+    const saga = SERIES.find(s => s.id === 'cosmos');
+    assert.equal((await c2('POST', '/api/saga/claim', { id: 'cosmos' }, a)).status, 409);
+    for (const p of saga.items.slice(0, -2)) await db.query('INSERT INTO collection_found(user_id, piece, seen) VALUES($1,$2,true) ON CONFLICT DO NOTHING', [ia, p.id]);
+    col = (await c2('GET', '/api/collection?fresh=1', null, a)).body;
+    assert.equal(col.series.find(s => s.id === 'cosmos').items.filter(p => !p.have).length, 2, '« plus que 2 cartes »');
+    assert.deepEqual(col.rewards, []);
+    for (const p of saga.items.slice(-2)) await db.query('INSERT INTO collection_found(user_id, piece, seen) VALUES($1,$2,true) ON CONFLICT DO NOTHING', [ia, p.id]);
+    const coins0 = (await c2('GET', '/api/coins', null, a)).body.coins;
+    const rw = (await c2('POST', '/api/saga/claim', { id: 'cosmos' }, a)).body;
+    assert.equal(rw.coins, 300); assert.equal(rw.title, 'Voyageur des étoiles'); assert.equal(rw.card.id, 'f-cosmos-44'); assert.equal(rw.card.prism, true);
+    assert.equal((await c2('GET', '/api/coins', null, a)).body.coins, coins0 + 300);
+    assert.equal((await c2('POST', '/api/saga/claim', { id: 'cosmos' }, a)).status, 409);
+    col = (await c2('GET', '/api/collection?fresh=1', null, a)).body;
+    assert.deepEqual(col.rewards, ['cosmos']);
+    assert.equal(col.series.flatMap(s => s.items).find(p => p.id === 'f-cosmos-44').prism, 1);
+    assert.ok((await c2('GET', '/api/titles', null, a)).body.titles.find(t => t.id === 'saga-cosmos').earned);
+    // ---- who has a card I lack in double, and the trade proposed from there
+    await db.query(`INSERT INTO collection_found(user_id, piece, seen) VALUES($1,'f-runes-05',true) ON CONFLICT DO NOTHING`, [ib]);
+    await db.query(`INSERT INTO card_inv(user_id, piece, extra) VALUES($1,'f-runes-05',2) ON CONFLICT (user_id, piece) DO UPDATE SET extra=2`, [ib]);
+    await db.query(`INSERT INTO card_inv(user_id, piece, extra) VALUES($1,'f-cosmos-01',1) ON CONFLICT (user_id, piece) DO UPDATE SET extra=1`, [ia]);
+    const who = (await c2('GET', '/api/trades/who/f-runes-05', null, a)).body;
+    assert.deepEqual(who.who, [{ id: ib, name: 'Lyna', n: 2 }]);
+    assert.ok(who.mine.find(c => c.id === 'f-cosmos-01'));
+    assert.equal((await c2('POST', '/api/trades', { to: ib, give: 'f-cosmos-01', want: 'f-runes-05' }, a)).status, 201);
+    assert.equal((await c2('GET', '/api/trades/who/nope', null, a)).status, 404);
+    // ---- the next saga's teaser: only the chapters already revealed are told
+    const ev = (await c2('GET', '/api/event', null, a)).body;
+    if (ev.teaser) {
+      assert.equal(ev.teaser.cards.length, 3);
+      for (const c of ev.teaser.cards) { if (c.shown) assert.ok(c.name && c.text); else { assert.equal(c.name, undefined); assert.ok(c.reveal); } }
+    }
+  } finally { delete process.env.GOLDEN_FORCE; srv2.close(); }
+});
+
+test('v20 : heure dorée, une par semaine, la même pour tout le monde, le soir en Europe', async () => {
+  const { goldenAt, goldenWeek } = await import('../shared/golden.js');
+  const seen = new Set();
+  for (let w = 0; w < 30; w++) {
+    const g = goldenWeek(w), h = new Date(g.start).getUTCHours();
+    assert.ok(h >= 16 && h <= 20, `semaine ${w} : ${h} h`);
+    assert.equal(g.end - g.start, 3600e3);
+    seen.add(new Date(g.start).getUTCDay());
+  }
+  assert.ok(seen.size >= 4, 'des jours différents');
+  const g = goldenWeek(3);
+  assert.equal(goldenAt(g.start + 60e3).live, true);
+  assert.equal(goldenAt(g.end + 60e3).live, false);
+  assert.ok(goldenAt(g.end + 60e3).start > g.end);
+});

@@ -4,7 +4,7 @@
 import { sagaCard } from './sagas.js';
 import { EN } from './i18n-en.js';
 import { ALL_PIECES } from './collection.js';
-import { eventCard } from './cardEvents.js';
+import { eventCard, eventOf, TEASER } from './cardEvents.js';
 
 const CUTE = 'adorable chibi fantasy creature, huge glossy expressive eyes with sparkling reflections, soft fluffy texture, iridescent scales, pastel colors, magical sparkles and glitter, soft cinematic lighting, highly detailed 3d render, pixar style, depth of field, collectible card art';
 const EPIC = 'epic fantasy digital painting, intricate details, highly detailed iridescent scales, glowing eyes, dramatic cinematic lighting, rich saturated colors, volumetric light, magical atmosphere, artstation trending, collectible card art';
@@ -71,7 +71,7 @@ export function artPrompt(id) {
   if (ev) {
     const rare = { legendaire: ', LEGENDARY: divine radiant aura, ornate golden filigree light, cosmic sparkles, breathtaking ultra detailed masterpiece', epique: ', EPIC: swirling arcane energy, iridescent holographic highlights, masterpiece', rare: ', glowing magical aura, rich fine details' }[ev.r] || '';
     const cute = /adorable|chibi/.test(ev.art);
-    const prompt = [ev.art, `${CAMERA[hash(id + 'c') % CAMERA.length]}`, `limited edition event card, color palette of ${EV_TINT[ev.event] || 'gold and white'}`, (cute ? CUTE : EPIC) + rare, NO].join(', ');
+    const prompt = [ev.art, `${CAMERA[hash(id + 'c') % CAMERA.length]}`, `limited edition event card, color palette of ${EV_TINT[ev.event] || eventOf(ev.event)?.tint || (ev.event === TEASER.id ? 'antique gold, brass and twilight blue' : 'gold and white')}`, (cute ? CUTE : EPIC) + rare, NO].join(', ');
     return { prompt, seed: hash(id) % 1000000 };
   }
   const p = ALL_PIECES.find(x => x.id === id);

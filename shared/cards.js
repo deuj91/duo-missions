@@ -32,6 +32,8 @@ export function eventDates(ev, local) {
 export const BOOSTER_SIZE = 3;
 export const BOOSTER_ODDS = [['commune', 60], ['rare', 28], ['epique', 10], ['legendaire', 2]];
 export const SHINY_ODDS = 6; // in 100
+// a prismatic card: the rarest finish of all, 1 card in 100 (any rarity)
+export const PRISM_ODDS = 1; // in 100
 
 // boosters bought with coins in the shop: the last card is at least of the rarity given
 // pool: 'futur' (the 10 futuristic series), 'all', or a series id (themed boosters)
@@ -82,5 +84,19 @@ export const TITLES = [
   { id: 'romantique', name: 'Grand romantique', how: '10 rendez-vous acceptés' },
   { id: 'agent', name: 'Agent spécial', how: 'Palier 4 du passe de saison' },
   { id: 'legende', name: 'Légende de la ville', how: 'Palier 9 du passe de saison' },
+  { id: 'prisme', name: 'Éclat prismatique', how: 'Une carte prismatique' },
+  // one per saga, for whoever completes it (the 44 chapters)
+  { id: 'saga-vaisseaux', name: 'Dompteur de dragons', how: 'La Saga des Dragons complète', saga: 'vaisseaux' },
+  { id: 'saga-glitch', name: 'Gardien de la forêt', how: 'La Forêt Enchantée complète', saga: 'glitch' },
+  { id: 'saga-bio', name: 'Souverain des abysses', how: 'Le Royaume des Abysses complet', saga: 'bio' },
+  { id: 'saga-cosmos', name: 'Voyageur des étoiles', how: 'L\'Odyssée Stellaire complète', saga: 'cosmos' },
+  { id: 'saga-neon', name: 'Légende de Néo-Ville', how: 'Les Nuits de Néo-Ville complètes', saga: 'neon' },
+  { id: 'saga-mecas', name: 'Cœur de méca', how: 'Le Cœur des Mécas complet', saga: 'mecas' },
+  { id: 'saga-runes', name: 'Maître des arcanes', how: 'Les Arcanes complètes', saga: 'runes' },
+  { id: 'saga-cristaux', name: 'Âme de cristal', how: 'Le Royaume de Cristal complet', saga: 'cristaux' },
+  { id: 'saga-holo', name: 'Ami des esprits', how: 'Les Esprits Totems complets', saga: 'holo' },
+  { id: 'saga-synth', name: 'Enfant du soleil', how: 'L\'Empire du Soleil complet', saga: 'synth' },
 ];
+// what completing a saga gives: these coins, the saga's title and a prismatic copy of its last chapter
+export const SAGA_REWARD_COINS = 300;
 export const titleOf = id => TITLES.find(t => t.id === id) || null;

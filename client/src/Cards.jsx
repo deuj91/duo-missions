@@ -6,6 +6,7 @@ import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt } from './cardArt.jsx';
 import { ShareBtn } from './ShareBtn.jsx';
 import { futurOf } from '../../shared/futur.js';
+import { GoldenBanner, DuoTile } from './Engage.jsx';
 
 const toast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));
 const GEMS = { commune: 1, rare: 2, epique: 3, legendaire: 4 };
@@ -16,14 +17,15 @@ export function MiniCard({ c, flip = false, small = false }) {
   const fx = c.id?.startsWith('f-');
   const series = c.series || futurOf(c.id)?.series || 'debuts';
   return (
-    <div className={`tcard ${small ? 'mini' : 'big'} have ${c.r} s-${series}${c.shiny ? ' shiny' : ''}${flip ? ' flipin' : ''}${fx ? ' fx' : ''}`} style={{ '--rc': RARITY[c.r].color }} role="img" aria-label={`${c.name}, ${RARITY[c.r].name}${c.shiny ? ', brillante' : ''}`}>
+    <div className={`tcard ${small ? 'mini' : 'big'} have ${c.r} s-${series}${c.shiny ? ' shiny' : ''}${c.prism ? ' prism' : ''}${flip ? ' flipin' : ''}${fx ? ' fx' : ''}`} style={{ '--rc': RARITY[c.r].color }} role="img" aria-label={`${c.name}, ${RARITY[c.r].name}${c.prism ? ', prismatique' : c.shiny ? ', brillante' : ''}`}>
       <span className="tc-face" aria-hidden="true">
         {fx && <span className="tc-ch">{`Chapitre ${futurOf(c.id)?.chapter || ''}`}</span>}
         <span className="tc-top"><b>{c.name}</b><i className="tc-gems">{'◆'.repeat(GEMS[c.r])}</i></span>
         <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} big={!small} /></span> : <span className="tc-e">{c.e}</span>}</span>
-        {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.shiny ? ' · brillante' : ''}</small>{fx ? futurOf(c.id)?.text : c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
-        <span className="tc-foot"><span>{c.shiny ? '✦ SHINY' : ''}</span><span>{c.isNew ? 'NOUVELLE' : 'LOOVE'}</span></span>
-        {c.r !== 'commune' && <span className="tc-holo" />}<span className="tc-glare" />
+        {c.no && !small && <span className={`tc-ed${c.no <= 10 ? ' first' : ''}`}>{c.no === 1 ? '1ʳᵉ au monde' : `N° ${c.no}`}</span>}
+        {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.prism ? ' · prismatique' : c.shiny ? ' · brillante' : ''}</small>{fx ? futurOf(c.id)?.text : c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
+        <span className="tc-foot"><span>{c.prism ? '◈ PRISME' : c.shiny ? '✦ SHINY' : ''}</span><span>{c.isNew ? 'NOUVELLE' : 'LOOVE'}</span></span>
+        {(c.r !== 'commune' || c.prism) && <span className="tc-holo" />}{c.prism && <span className="tc-prism" />}<span className="tc-glare" />
       </span>
     </div>
   );
@@ -33,10 +35,18 @@ export function MiniCard({ c, flip = false, small = false }) {
 const RANK = { commune: 0, rare: 1, epique: 2, legendaire: 3 };
 export function PackOpen({ cards, onDone, chest = false, label = null, look = null }) {
   // the pull worth showing off: the rarest card of the pack, from rare up
-  const best = [...cards].filter(x => RANK[x.r] >= 1).sort((a, b) => RANK[b.r] - RANK[a.r] || (b.shiny ? 1 : 0) - (a.shiny ? 1 : 0))[0] || null;
+  const best = [...cards].filter(x => RANK[x.r] >= 1 || x.prism).sort((a, b) => (b.prism ? 9 : 0) - (a.prism ? 9 : 0) || RANK[b.r] - RANK[a.r] || (b.shiny ? 1 : 0) - (a.shiny ? 1 : 0))[0] || null;
   const [stage, setStage] = useState(-1); // -1: the closed pack · cards.length: the summary
   const c = cards[stage];
-  useEffect(() => { if (c) navigator.vibrate?.(c.shiny || c.r === 'legendaire' ? [30, 50, 30] : 15); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a great pull keeps its secret a moment: the back of the card trembles in the colour of its rarity, a tap reveals it
+  const big = x => x && (x.prism || RANK[x.r] >= 2);
+  const [veil, setVeil] = useState(false);
+  useEffect(() => {
+    if (!c) return;
+    if (big(c)) { setVeil(true); navigator.vibrate?.([12, 80, 12, 80, 12]); } else { setVeil(false); navigator.vibrate?.(15); }
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unveil = () => { setVeil(false); navigator.vibrate?.(c.prism ? [60, 40, 60, 40, 160] : c.r === 'legendaire' ? [40, 50, 40, 50, 120] : [30, 50, 30]); };
+  const tagOf = x => x.prism ? '◈ Carte prismatique !' : x.shiny ? '✦ Carte brillante !' : x.no === 1 ? 'Première au monde !' : x.isNew ? 'Nouvelle carte !' : 'Doublon';
   const news = cards.filter(x => x.isNew).length;
   return createPortal(
     <div className="pack-wrap" role="dialog" aria-modal="true" aria-label={chest ? 'Le coffre' : label || 'Booster'} data-testid="pack">
@@ -53,13 +63,22 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
           <button className="btn" autoFocus onClick={onDone} data-testid="pack-done">Dans le classeur !</button>
         </div>
       ) : (
-        <div className="pack-cards" key={stage}>
-          <div className="pc-rays" aria-hidden="true" style={{ '--rc': RARITY[c.r].color }} />
-          <span className={`pack-tag${c.shiny ? ' shiny' : c.isNew ? ' new' : ''}`}>{c.shiny ? '✦ Carte brillante !' : c.isNew ? 'Nouvelle carte !' : 'Doublon'}</span>
+        <div className={`pack-cards${big(c) ? ` epic-pull r-${c.prism ? 'prism' : c.r}` : ''}`} key={stage} style={{ '--rc': RARITY[c.r].color }}>
+          {veil ? (
+            <button type="button" className={`pk-veil${c.prism ? ' prism' : ''}`} onClick={unveil} data-testid="pack-veil" aria-label="Révéler la carte">
+              <span className="pk-aura" aria-hidden="true" />
+              <span className="pk-back" aria-hidden="true"><b>L</b></span>
+              <span className="pk-hint">{c.prism ? 'Quelque chose d\'unique…' : c.r === 'legendaire' ? 'Une lueur dorée…' : 'Ça brille…'}<small>Touche pour révéler</small></span>
+            </button>
+          ) : (<>
+          <div className="pc-rays" aria-hidden="true" />
+          {big(c) && <div className="pk-burst" aria-hidden="true" />}
+          <span className={`pack-tag${c.prism ? ' prism' : c.shiny ? ' shiny' : c.isNew ? ' new' : ''}`}>{tagOf(c)}</span>
           <MiniCard c={c} flip />
-          <span className="pc-rar" style={{ color: RARITY[c.r].color }}>{RARITY[c.r].name}</span>
+          <span className="pc-rar" style={{ color: RARITY[c.r].color }}>{RARITY[c.r].name}{c.isNew && c.no ? <small className="pc-no">{c.no === 1 ? ' · tu es le premier au monde à l\'avoir' : ` · exemplaire n° ${c.no} au monde`}</small> : null}</span>
           <button className="btn" autoFocus onClick={() => (stage + 1 < cards.length ? setStage(stage + 1) : cards.length > 1 ? setStage(cards.length) : onDone())} data-testid="pack-next">{stage + 1 < cards.length ? `Carte suivante (${stage + 2}/${cards.length})` : cards.length > 1 ? 'Voir mes cartes' : 'Dans le classeur !'}</button>
           {cards.length > 2 && stage + 1 < cards.length && <button type="button" className="pack-skip" onClick={() => setStage(cards.length)} data-testid="pack-skip">Tout voir</button>}
+          </>)}
         </div>
       )}
     </div>, document.body);
@@ -100,7 +119,7 @@ export function BoosterShop({ onClose, onOpened }) {
           <h4>Boosters à thème</h4>
           <p className="muted small">Toutes les cartes viennent de la même série : idéal pour la compléter.</p>
           <div className="bs-list">{packs.filter(p => !['neo', 'prestige'].includes(p.id)).map(pk => <Item key={pk.id} pk={pk} />)}</div>
-          <p className="muted small bs-odds">{`Chances par carte : commune ${d.odds[0][1]} %, rare ${d.odds[1][1]} %, épique ${d.odds[2][1]} %, légendaire ${d.odds[3][1]} %. La dernière carte est garantie au niveau indiqué. Une carte sur ${Math.round(100 / d.shiny)} environ est brillante.`}</p>
+          <p className="muted small bs-odds">{`Chances par carte : commune ${d.odds[0][1]} %, rare ${d.odds[1][1]} %, épique ${d.odds[2][1]} %, légendaire ${d.odds[3][1]} %. La dernière carte est garantie au niveau indiqué. Une carte sur ${Math.round(100 / d.shiny)} environ est brillante, une sur ${Math.round(100 / (d.prism || 1))} prismatique.`}</p>
         </>)}
       </div>
     </Sheet>
@@ -129,17 +148,23 @@ export function CardActions({ onChange }) {
     return () => { window.removeEventListener('dm-trades', r); window.removeEventListener('dm-boosters-open', shop); };
   }, []);
   async function openBooster() {
-    try { const r = await api('POST', '/booster/open', {}); setPack({ cards: r.cards }); load(); }
+    try { const r = await api('POST', '/booster/open', {}); setPack({ cards: r.cards, label: b?.golden?.live ? 'Booster · heure dorée' : null, look: b?.golden?.live ? 'gold' : null }); load(); }
+    catch (e) { toast(e.message, '', 'bad'); }
+  }
+  async function openDuo() {
+    try { const r = await api('POST', '/booster/duo', {}); setPack({ cards: r.cards, label: `Booster à deux · avec ${b.duo.partner}`, look: 'coeur' }); load(); }
     catch (e) { toast(e.message, '', 'bad'); }
   }
   const boosters = b ? (b.daily ? 1 : 0) + b.extra : 0;
   const incoming = (t?.trades || []).filter(x => x.status === 'pending' && x.to.id === window.__looveMe).length;
-  return (
-    <div className="ca-strip" data-testid="card-actions">
+  return (<>
+    <GoldenBanner g={b?.golden} />
+    <div className={`ca-strip${b?.duo ? ' five' : ''}`} data-testid="card-actions">
       <button type="button" className={`ca-tile pack-tile${boosters ? ' ready' : ''}`} onClick={boosters ? openBooster : () => toast('Booster ouvert', 'Le prochain arrive demain')} data-testid="booster-btn">
         <span className="ca-pack" aria-hidden="true"><b>L</b></span>
         <b>Booster</b><small>{boosters ? (boosters > 1 ? `${boosters} à ouvrir` : 'À ouvrir !') : 'Demain'}</small>
       </button>
+      <DuoTile duo={b?.duo} onOpen={openDuo} />
       <button type="button" className={`ca-tile${d && !d.claimed ? ' ready' : ''}`} onClick={() => setOpen('daily')} data-testid="daily-btn">
         <span className="ca-ic" aria-hidden="true">🎁</span>
         <b>Jour {d?.day || 1}/7</b><small>{d && !d.claimed ? 'À récupérer' : 'Récupéré'}</small>
@@ -153,12 +178,12 @@ export function CardActions({ onChange }) {
         <span className="ca-pack fx" aria-hidden="true"><b>X</b></span>
         <b>Boosters</b><small>Boutique</small>
       </button>
-      {pack && <PackOpen cards={pack.cards} chest={pack.chest} onDone={() => { setPack(null); onChange?.(); }} />}
+      {pack && <PackOpen cards={pack.cards} chest={pack.chest} label={pack.label} look={pack.look} onDone={() => { setPack(null); onChange?.(); }} />}
       {open === 'shop' && <BoosterShop onClose={() => setOpen(null)} onOpened={() => { load(); onChange?.(); }} />}
       {open === 'daily' && d && <DailySheet d={d} onClose={() => setOpen(null)} onWon={(nd, cards) => { setD(nd); load(); onChange?.(); if (cards?.length) setPack({ cards, chest: true }); }} />}
       {open === 'trades' && <TradeSheet data={t} onClose={() => setOpen(null)} onChange={() => { load(); onChange?.(); }} />}
     </div>
-  );
+  </>);
 }
 
 function DailySheet({ d, onClose, onWon }) {

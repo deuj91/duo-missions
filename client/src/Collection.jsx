@@ -8,6 +8,7 @@ import { futurOf } from '../../shared/futur.js';
 import { ShareBtn } from './ShareBtn.jsx';
 import { EventBanner } from './Events.jsx';
 import SagaFilm from './SagaFilm.jsx';
+import { SagaNudge, WhoHas, TeaserBanner } from './Engage.jsx';
 import { preloadPhotos, usePhotos } from './cardPhoto.js';
 
 const fmt = iso => new Date(iso).toLocaleDateString(document.documentElement.lang || 'fr', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -32,7 +33,7 @@ function Card({ p, n, total, series, big = false, bare = false, onOpen }) {
   const Tag = big ? 'div' : 'button';
   return (
     <Tag ref={ref} {...(big ? { role: 'img' } : { type: 'button', onClick: () => onOpen?.(p) })} aria-label={label} data-testid="piece"
-      className={`pc tcard ${p.r} s-${series}${p.have ? ' have' : ' locked'}${p.secret ? ' secret' : ''}${p.isNew ? ' new' : ''}${big ? ' big' : ''}${p.shiny ? ' shiny' : ''}${p.limited ? ' limited' : ''}${p.futur ? ' fx' : ''}${bare ? ' bare' : ''}`}
+      className={`pc tcard ${p.r} s-${series}${p.have ? ' have' : ' locked'}${p.secret ? ' secret' : ''}${p.isNew ? ' new' : ''}${big ? ' big' : ''}${p.shiny ? ' shiny' : ''}${p.prism ? ' prism' : ''}${p.limited ? ' limited' : ''}${p.futur ? ' fx' : ''}${bare ? ' bare' : ''}`}
       style={{ '--rc': RARITY[p.r].color }} onPointerMove={tilt} onPointerLeave={rest} onPointerUp={rest}>
       {hidden ? (
         <span className="tc-back" aria-hidden="true">
@@ -50,12 +51,13 @@ function Card({ p, n, total, series, big = false, bare = false, onOpen }) {
           {p.no && <span className={`tc-ed${p.no <= 10 ? ' first' : ''}`} data-testid="tc-ed">{p.no <= 10 && big ? 'Première édition · ' : ''}{`N° ${p.no}`}</span>}
           {big && !bare && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.futur ? futurOf(p.id)?.text : p.how}</span>}
           <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'LOOVE'}</span></span>
-          {p.r !== 'commune' && <span className="tc-holo" />}
+          {(p.r !== 'commune' || p.prism) && <span className="tc-holo" />}
+          {p.prism > 0 && <span className="tc-prism" />}
           <span className="tc-glare" />
         </span>
       )}
       {p.isNew && <b className="pc-new">Nouveau</b>}
-      {!big && p.have && (p.extra > 0 || p.shiny > 0) && <b className={`pc-dup${p.shiny ? ' shiny' : ''}`} aria-hidden="true">{p.shiny ? '✦' : ''}{p.extra > 0 ? `×${p.extra + 1}` : ''}</b>}
+      {!big && p.have && (p.extra > 0 || p.shiny > 0 || p.prism > 0) && <b className={`pc-dup${p.prism ? ' prism' : p.shiny ? ' shiny' : ''}`} aria-hidden="true">{p.prism ? '◈' : p.shiny ? '✦' : ''}{p.extra > 0 ? `×${p.extra + 1}` : ''}</b>}
       {p.limited && !big && <b className="pc-lim" aria-hidden="true">⏳</b>}
     </Tag>
   );
@@ -96,7 +98,8 @@ function PieceSheet({ c, onClose, showcase = [], onShowcase }) {
         <span className="pc-rar" style={{ color: RARITY[p.r].color }}>{RARITY[p.r].name}</span>
         <p>{p.secret ? 'Elle se dévoile quand tu la trouves. Explore Loove à des moments inattendus…' : p.have ? `Trouvée le ${fmt(p.at)}` : p.how}</p>
         {p.have && p.no && <p className="pc-ed-line" data-testid="pc-ed-line">{`Exemplaire n° ${p.no} sur ${p.owners} dans le monde`}</p>}
-        {p.have && (p.extra > 0 || p.shiny > 0) && <p className="muted small">{[p.extra > 0 ? `${p.extra} doublon${p.extra > 1 ? 's' : ''} à échanger` : '', p.shiny > 0 ? `${p.shiny} brillante${p.shiny > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>}
+        {p.have && (p.extra > 0 || p.shiny > 0 || p.prism > 0) && <p className="muted small">{[p.extra > 0 ? `${p.extra} doublon${p.extra > 1 ? 's' : ''} à échanger` : '', p.shiny > 0 ? `${p.shiny} brillante${p.shiny > 1 ? 's' : ''}` : '', p.prism > 0 ? `${p.prism} prismatique${p.prism > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>}
+        {!p.have && p.futur && !p.secret && <WhoHas p={p} />}
         {!p.have && p.progress && <div className="pc-prog"><span className="pc-bar big"><i style={{ width: `${(p.progress.cur / p.progress.goal) * 100}%` }} /></span><small>{p.progress.cur} / {p.progress.goal}</small></div>}
         {canZoom && <ShareBtn p={p} />}
         {canZoom && onShowcase && (
@@ -314,10 +317,12 @@ export default function Collection() {
         </button>
       )}
       <EventBanner />
+      <SagaNudge data={d} onGo={goSeries} onClaimed={() => load(false)} />
       <CardActions onChange={() => load(false)} />
       <LimitedBanner data={d} onClaimed={() => load(false)} />
       <LootBanner onClaimed={() => load(false)} />
       <Showcase ids={d.showcase || []} all={all} onOpen={setOpen} />
+      <TeaserBanner />
       <CollectorsBoard found={d?.series?.filter(x => x.futur).reduce((n, x) => n + x.items.filter(p => p.have).length, 0)} />
       <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">
         {d.series.map((s, si) => {
@@ -345,6 +350,7 @@ export default function Collection() {
                         <span className="cv-n">{got}<small>/{s.items.length}</small></span>
                         <span className="cv-bar" aria-hidden="true"><i style={{ width: `${(got / s.items.length) * 100}%` }} /></span>
                         {full && <span className="cv-done">Complète</span>}
+                        {s.futur && !full && s.items.length - got <= 5 && <span className="cv-near">{`Plus que ${s.items.length - got}`}</span>}
                         {s.futur && <span className="cv-read">Lire l'histoire</span>}
                       </div>
                     ) : <Card key={x.id} {...byId.get(x.id)} onOpen={() => setOpen(byId.get(x.id))} />)}

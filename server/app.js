@@ -18,9 +18,10 @@ import { UNLOCKS, lockedAccent, lockedWall, WHEEL, WHEEL_ODDS, WHEEL_MISSIONS } 
 import { profilePage, profileMissing } from './pages/profile.js';
 import { cardPage } from './pages/card.js';
 import { sagaCard } from '../shared/sagas.js';
-import { EVENTS, EVENT_PACK_PRICE, EVENT_ODDS, liveEvent, nextEvent, eventCard } from '../shared/cardEvents.js';
+import { EVENTS, EVENT_PACK_PRICE, EVENT_ODDS, liveEvent, nextEvent, eventCard, TEASER } from '../shared/cardEvents.js';
 import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
-import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack } from '../shared/cards.js';
+import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack, PRISM_ODDS, SAGA_REWARD_COINS } from '../shared/cards.js';
+import { goldenAt, GOLDEN_ODDS } from '../shared/golden.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
 import { artPrompt } from '../shared/artPrompts.js';
@@ -365,6 +366,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (now === was) return;
     seen.set(user.id, Date.now());
     await db.query('UPDATE users SET seen_at=now() WHERE id=$1', [user.id]).catch(() => {});
+    if (now) markDuoDay(user).catch(() => {});
     const ev = { kind: 'presence', by: user.id, online: now, seenAt: new Date().toISOString() };
     if (user.couple_id) notify(user.couple_id, ev);
     notifyUsers(await relatedIds(user.id).catch(() => []), ev);
@@ -748,7 +750,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const all = [...ALL_PIECES.filter(p => p.futur), ...ALL_PIECES.filter(p => !p.futur)].map(p => p.id);
     if (x === 'sagas') return all.filter(id => id.startsWith('f-'));
     if (x === 'base') return all.filter(id => !id.startsWith('f-'));
-    if (x === 'events') return EVENTS.flatMap(e => e.cards.map(c => c.id));
+    if (x === 'events') return [...TEASER.cards.map(c => c.id), ...EVENTS.flatMap(e => e.cards.map(c => c.id))];
     return x.endsWith('*') ? all.filter(id => id.startsWith(x.slice(0, -1))) : [x];
   });
   if (process.env.ART_AUTOGEN === '1') setTimeout(() => artJob({ only: process.env.ART_ONLY ? expandIds(process.env.ART_ONLY) : null }).catch(e => logger.warn?.(`illustrations : ${e.message}`)), 30_000);
@@ -3488,7 +3490,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       notifyUsers([user.id], { kind: 'collect', by: null, ids: fresh2 }, { title: `${best.e} Nouvelle carte : ${best.name}`, body: fresh2.length > 1 ? `Et ${fresh2.length - 1} autre${fresh2.length > 2 ? 's' : ''} dans ta collection !` : `${RARITY[best.r].name} · ton classeur grandit` });
     }
     const total = ALL_PIECES.length;
-    const inv = new Map((await db.query('SELECT piece, extra, shiny FROM card_inv WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
+    const inv = new Map((await db.query('SELECT piece, extra, shiny, prism FROM card_inv WHERE user_id=$1', [user.id])).map(r => [r.piece, r]));
     // collector: the edition number of each saga card (1 = the first person in the world to find it) and how many exist
     const nos = new Map((await db.query(`SELECT piece, no, owners FROM (SELECT piece, user_id, ROW_NUMBER() OVER (PARTITION BY piece ORDER BY at, user_id)::int AS no, COUNT(*) OVER (PARTITION BY piece)::int AS owners
       FROM collection_found WHERE piece LIKE 'f-%') x WHERE user_id=$1`, [user.id])).map(r => [r.piece, r]));
@@ -3496,7 +3498,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const series = SERIES.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, ...(sr.futur ? { futur: true, synopsis: sr.synopsis } : {}), items: sr.items.map(p => {
       const h = have.get(p.id);
       const iv = inv.get(p.id);
-      const copies = { ...(iv?.extra ? { extra: iv.extra } : {}), ...(iv?.shiny ? { shiny: iv.shiny } : {}) };
+      const copies = { ...(iv?.extra ? { extra: iv.extra } : {}), ...(iv?.shiny ? { shiny: iv.shiny } : {}), ...(iv?.prism ? { prism: iv.prism } : {}) };
       if (p.limited) {
         const ev = eventDates(p.limited, local);
         return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies,
@@ -3512,7 +3514,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       return { id: p.id, name: p.name, e: p.e, r: p.r, how: p.how, have: !!h, at: h ? iso(h.at) : null, isNew: !!h && !h.seen, ...copies, ...(h || k.startsWith('mark:') || k === 'since' ? {} : { progress: { cur, goal: n } }) };
     }) }));
     const [sc] = await db.query('SELECT showcase FROM users WHERE id=$1', [user.id]);
-    const data = { series, found: have.size, total, fresh: fresh2, showcase: sc?.showcase ? JSON.parse(sc.showcase) : [] };
+    const rewards = (await db.query('SELECT saga FROM saga_rewards WHERE user_id=$1', [user.id])).map(r => r.saga);
+    const data = { series, found: have.size, total, fresh: fresh2, showcase: sc?.showcase ? JSON.parse(sc.showcase) : [], rewards, rewardCoins: SAGA_REWARD_COINS };
     colCache.set(user.id, { at: Date.now(), data, ver: ver0 });
     if (colCache.size > 3000) colCache.clear();
     return data;
@@ -3553,12 +3556,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   const BOOSTER_POOL = ALL_PIECES.filter(p => !p.limited && !p.secret);
   const POOLS = { all: BOOSTER_POOL, futur: BOOSTER_POOL.filter(p => p.futur) };
   const poolOf = k => POOLS[k] || (POOLS[k] = BOOSTER_POOL.filter(p => p.series === k));
-  const rollRarity = () => { let x = crypto.randomInt(100); for (const [r, w] of BOOSTER_ODDS) { if (x < w) return r; x -= w; } return 'commune'; };
+  // the golden hour (once a week, for everybody): legendaries twice as often
+  const goldenNow = () => process.env.GOLDEN_FORCE === '1' || goldenAt(evNow()).live;
+  const rollRarity = (odds = goldenNow() ? GOLDEN_ODDS : BOOSTER_ODDS) => { let x = crypto.randomInt(100); for (const [r, w] of odds) { if (x < w) return r; x -= w; } return 'commune'; };
   // give a card: the first copy goes in the binder, the next ones are doubles (shiny ones counted too)
-  async function giveCard(uid, piece, shiny = false, q = db.query.bind(db)) {
+  async function giveCard(uid, piece, shiny = false, q = db.query.bind(db), prism = false) {
     const [first] = await q('INSERT INTO collection_found(user_id, piece, seen) VALUES($1,$2,true) ON CONFLICT DO NOTHING RETURNING at', [uid, piece]);
-    await q(`INSERT INTO card_inv(user_id, piece, extra, shiny) VALUES($1,$2,$3,$4) ON CONFLICT (user_id, piece) DO UPDATE SET extra=card_inv.extra+EXCLUDED.extra, shiny=card_inv.shiny+EXCLUDED.shiny`,
-      [uid, piece, first ? 0 : 1, shiny ? 1 : 0]);
+    await q(`INSERT INTO card_inv(user_id, piece, extra, shiny, prism) VALUES($1,$2,$3,$4,$5) ON CONFLICT (user_id, piece) DO UPDATE SET extra=card_inv.extra+EXCLUDED.extra, shiny=card_inv.shiny+EXCLUDED.shiny, prism=card_inv.prism+EXCLUDED.prism`,
+      [uid, piece, first ? 0 : 1, shiny ? 1 : 0, prism ? 1 : 0]);
     colCache.delete(uid);
     return !!first;
   }
@@ -3576,9 +3581,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cards = [];
     for (let i = 0; i < n; i++) {
       const p = drawCard(i === n - 1 ? minRarity : null, poolKey);
-      const shiny = crypto.randomInt(100) < SHINY_ODDS * shinyX;
-      const isNew = await giveCard(user.id, p.id, shiny);
-      cards.push({ id: p.id, name: p.name, e: p.e, r: p.r, series: p.series, shiny, isNew });
+      // 1 card in 100 is prismatic (the rarest finish); otherwise sometimes shiny
+      const prism = crypto.randomInt(10000) < PRISM_ODDS * 100;
+      const shiny = !prism && crypto.randomInt(100) < SHINY_ODDS * shinyX;
+      const isNew = await giveCard(user.id, p.id, shiny, undefined, prism);
+      // a new saga card: its edition number, shown when it turns over (« 1er au monde ! »)
+      const ed = isNew && p.id.startsWith('f-') ? (await db.query('SELECT count(*)::int AS n FROM collection_found WHERE piece=$1', [p.id]))[0] : null;
+      cards.push({ id: p.id, name: p.name, e: p.e, r: p.r, series: p.series, shiny, isNew, ...(prism ? { prism: true } : {}), ...(ed ? { no: ed.n } : {}) });
     }
     await db.query('INSERT INTO boosters(user_id, key, cards) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [user.id, key, JSON.stringify(cards)]);
     return cards;
@@ -3588,7 +3597,57 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [b] = await db.query('SELECT 1 FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, `day:${day}`]);
     const [u] = await db.query('SELECT boosters_extra FROM users WHERE id=$1', [req.user.id]);
     const [{ n }] = await db.query('SELECT count(*)::int AS n FROM boosters WHERE user_id=$1', [req.user.id]);
-    res.json({ daily: !b, extra: u.boosters_extra, opened: n, odds: BOOSTER_ODDS, shiny: SHINY_ODDS, packs: BOOSTER_PACKS });
+    const g = goldenAt(evNow());
+    res.json({ daily: !b, extra: u.boosters_extra, opened: n, odds: goldenNow() ? GOLDEN_ODDS : BOOSTER_ODDS, shiny: SHINY_ODDS, prism: PRISM_ODDS, packs: BOOSTER_PACKS,
+      golden: { start: new Date(g.start).toISOString(), end: new Date(g.end).toISOString(), live: goldenNow() }, duo: await duoState(req.user) });
+  });
+  /* ---------- the duo booster: once a day, when both partners have opened Loove that day ---------- */
+  async function markDuoDay(user) {
+    if (!user.couple_id) return;
+    const day = dayOfTz(user.tz);
+    const [ins] = await db.query('INSERT INTO duo_days(user_id, day) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [user.id, day]);
+    if (!ins) return;
+    const [p] = await db.query('SELECT id, name, tz FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id]);
+    if (!p) return;
+    const [here] = await db.query('SELECT 1 FROM duo_days WHERE user_id=$1 AND day=$2', [p.id, dayOfTz(p.tz)]);
+    // the second one to come: the duo booster is ready for both, tell the partner
+    if (here) notifyUsers([p.id], { kind: 'duo-booster', by: user.id }, { title: '💞 Le booster à deux est prêt', body: `${user.name} est passé·e aujourd'hui : ouvrez votre booster à deux !` });
+  }
+  async function duoState(user) {
+    if (!user.couple_id) return null;
+    await markDuoDay(user);
+    const [p] = await db.query('SELECT id, name, tz FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id]);
+    if (!p) return null;
+    const day = dayOfTz(user.tz);
+    const [here] = await db.query('SELECT 1 FROM duo_days WHERE user_id=$1 AND day=$2', [p.id, dayOfTz(p.tz)]);
+    const [done] = await db.query('SELECT 1 FROM boosters WHERE user_id=$1 AND key=$2', [user.id, `duo:${day}`]);
+    return { partner: p.name, ready: !!here, opened: !!done, n: 4 };
+  }
+  app.post('/api/booster/duo', auth, async (req, res) => {
+    const st = await duoState(req.user);
+    if (!st) fail(409, 'Le booster à deux, c\'est pour les couples');
+    if (st.opened) fail(409, 'Booster à deux déjà ouvert aujourd\'hui : à demain !');
+    if (!st.ready) fail(409, `${st.partner} n'est pas encore passé·e aujourd'hui`);
+    const key = `duo:${dayOfTz(req.user.tz)}`;
+    const [ins] = await db.query(`INSERT INTO boosters(user_id, key, cards) VALUES($1,$2,'[]') ON CONFLICT DO NOTHING RETURNING key`, [req.user.id, key]);
+    if (!ins) fail(409, 'Booster à deux déjà ouvert aujourd\'hui : à demain !');
+    await db.query('DELETE FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, key]);
+    res.json({ cards: await openPack(req.user, key, st.n, 'rare') });
+  });
+  /* ---------- completing a saga: its title, coins and a prismatic copy of its last chapter ---------- */
+  app.post('/api/saga/claim', auth, async (req, res) => {
+    const sr = SERIES.find(x => x.futur && x.id === String(req.body?.id || ''));
+    if (!sr) fail(404, 'Saga introuvable');
+    const found = new Set((await db.query('SELECT piece FROM collection_found WHERE user_id=$1 AND piece LIKE $2', [req.user.id, `f-${sr.id}-%`])).map(r => r.piece));
+    const left = sr.items.filter(p => !found.has(p.id)).length;
+    if (left) fail(409, `Encore ${left} carte${left > 1 ? 's' : ''} pour terminer la saga`);
+    const [ins] = await db.query('INSERT INTO saga_rewards(user_id, saga) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [req.user.id, sr.id]);
+    if (!ins) fail(409, 'Récompense déjà récupérée');
+    await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [req.user.id, `saga:${sr.id}`, SAGA_REWARD_COINS]);
+    const last = sr.items[sr.items.length - 1];
+    await giveCard(req.user.id, last.id, false, undefined, true);
+    const title = TITLES.find(t => t.saga === sr.id);
+    res.json({ coins: SAGA_REWARD_COINS, title: title?.name || null, card: { id: last.id, name: last.name, e: last.e, r: last.r, series: sr.id, prism: true, isNew: false } });
   });
   // a booster bought with coins
   app.post('/api/booster/buy', auth, async (req, res) => {
@@ -3606,6 +3665,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const cards = await openPack(req.user, key, pk.n, pk.min, pk.pool, pk.shiny || 1);
     res.json({ cards, coins: left, pack: pk.id });
   });
+  // the golden hour starts: tell everyone seen in the last two weeks, once
+  async function tellGolden() {
+    const g = goldenAt(evNow());
+    if (!g.live) return;
+    const [ins] = await db.query('INSERT INTO golden_told(slot) VALUES($1) ON CONFLICT DO NOTHING RETURNING 1', [`w${g.week}`]);
+    if (!ins) return;
+    const ids = (await db.query(`SELECT id FROM users WHERE seen_at > now() - interval '14 days' LIMIT 5000`)).map(r => r.id);
+    if (ids.length) notifyUsers(ids, { kind: 'golden' }, { title: '✨ L\'heure dorée commence', body: 'Pendant une heure, 2 fois plus de légendaires dans tous les boosters' });
+    logger.log?.(`heure dorée : ${ids.length} personnes prévenues`);
+  }
   /* ---------- 48-hour events: 8 cards that can only be found while the event lasts (never again afterwards) ---------- */
   const evNow = () => Number(process.env.EVENT_NOW_OFFSET_MS || 0) + Date.now();
   async function eventView(user, ev) {
@@ -3622,7 +3691,10 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // the events gone by: only what was found (the rest can never be found again)
     const past = [];
     for (const ev of EVENTS.filter(e => Date.parse(e.end) <= now)) { const v = await eventView(req.user, ev); if (v.found) past.push({ ...v, cards: v.cards.filter(c => c.have) }); }
-    res.json({ live: live ? { ...(await eventView(req.user, live)), free, price: EVENT_PACK_PRICE } : null, next: next ? { id: next.id, name: next.name, icon: next.icon, start: next.start } : null, past, now: new Date(now).toISOString() });
+    // the next saga: one more chapter shown each week before it comes out (the others stay a secret, even here)
+    const teaser = Date.parse(TEASER.release) > now ? { id: TEASER.id, name: TEASER.name, icon: TEASER.icon, color: TEASER.color, release: TEASER.release, synopsis: TEASER.synopsis,
+      cards: TEASER.cards.map(c => (Date.parse(c.reveal) <= now ? { id: c.id, name: c.name, r: c.r, text: c.text, shown: true } : { reveal: c.reveal, shown: false })) } : null;
+    res.json({ live: live ? { ...(await eventView(req.user, live)), free, price: EVENT_PACK_PRICE } : null, next: next ? { id: next.id, name: next.name, icon: next.icon, color: next.color, synopsis: next.synopsis, start: next.start } : null, past, teaser, now: new Date(now).toISOString() });
   });
   app.post('/api/event/open', auth, async (req, res) => {
     const live = liveEvent(evNow());
@@ -3724,6 +3796,14 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const haveMine = new Set((await db.query('SELECT piece FROM collection_found WHERE user_id=$1', [req.user.id])).map(r => r.piece));
     res.json({ mine: (await dupsOf(req.user.id)).map(d => ({ ...cardInfo(d.id), n: d.n })), theirs: (await dupsOf(o)).map(d => ({ ...cardInfo(d.id), n: d.n, missing: !haveMine.has(d.id) })) });
   });
+  // a card I lack: which of my people have it as a double (to propose a trade straight from the card)
+  app.get('/api/trades/who/:piece', auth, async (req, res) => {
+    const piece = String(req.params.piece);
+    if (!cardInfo(piece)) fail(404, 'Carte introuvable');
+    const ids = await peopleOf(req.user);
+    const rows = ids.length ? await db.query('SELECT u.id, u.name, i.extra FROM card_inv i JOIN users u ON u.id=i.user_id WHERE i.piece=$1 AND i.extra>0 AND i.user_id = ANY($2) ORDER BY i.extra DESC LIMIT 20', [piece, ids]) : [];
+    res.json({ who: rows.map(r => ({ id: r.id, name: r.name, n: r.extra })), mine: (await dupsOf(req.user.id)).map(d => ({ ...cardInfo(d.id), n: d.n })) });
+  });
   app.post('/api/trades', auth, async (req, res) => {
     const to = String(req.body?.to || ''), give = String(req.body?.give || ''), want = String(req.body?.want || '');
     if (!(await peopleOf(req.user)).includes(to)) fail(403, 'Tu ne peux échanger qu\'avec tes proches');
@@ -3772,7 +3852,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   async function titlesOf(user) {
     const st = await collectionStats(user);
     const found = new Set((await db.query('SELECT piece FROM collection_found WHERE user_id=$1', [user.id])).map(r => r.piece));
-    const [{ shiny }] = await db.query('SELECT COALESCE(sum(shiny),0)::int AS shiny FROM card_inv WHERE user_id=$1', [user.id]);
+    const [{ shiny, prism }] = await db.query('SELECT COALESCE(sum(shiny),0)::int AS shiny, COALESCE(sum(prism),0)::int AS prism FROM card_inv WHERE user_id=$1', [user.id]);
+    const sagaDone = new Set((await db.query('SELECT saga FROM saga_rewards WHERE user_id=$1', [user.id])).map(r => r.saga));
     const [{ trades }] = await db.query(`SELECT count(*)::int AS trades FROM card_trades WHERE (from_user=$1 OR to_user=$1) AND status='done'`, [user.id]);
     const [u] = await db.query('SELECT login_best, title, owned FROM users WHERE id=$1', [user.id]);
     const owned = new Set(JSON.parse(u.owned || '[]'));
@@ -3781,7 +3862,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const fxFull = SERIES.some(sr => sr.futur && sr.items.every(p => found.has(p.id)));
     const ok = { recrue: true, aventurier: st.done >= 25, collectionneur: base >= 24, maitre: base >= BASE_PIECES.length, futuriste: fx >= 100, archiviste: fxFull, chanceux: shiny > 0, negociant: trades >= 3,
       fidele: u.login_best >= 7, chasseur: eph >= 3, nocturne: found.has('hibou'), levetot: found.has('coq'), ami: st.streak >= 30, romantique: st.dates >= 10,
-      agent: owned.has('title-agent'), legende: owned.has('title-legend') };
+      agent: owned.has('title-agent'), legende: owned.has('title-legend'), prisme: prism > 0 };
+    for (const t of TITLES) if (t.saga) ok[t.id] = sagaDone.has(t.saga);
     return { titles: TITLES.map(t => ({ ...t, earned: !!ok[t.id] })), current: u.title && ok[u.title] ? u.title : null };
   }
   app.get('/api/titles', auth, async (req, res) => res.json(await titlesOf(req.user)));
@@ -5435,7 +5517,7 @@ ${helpText}`;
     runAttention().catch(e => logger.warn?.(`attentions: ${e.message}`));
   }, 5 * 60_000);
   recapTimer.unref();
-  const remindTimer = setInterval(() => runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)), 60_000);
+  const remindTimer = setInterval(() => { runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)); tellGolden().catch(e => logger.warn?.(`heure dorée: ${e.message}`)); }, 60_000);
   remindTimer.unref();
   const tripTimer = setInterval(() => {
     sweepTrips().catch(e => logger.warn?.(`trajets: ${e.message}`));

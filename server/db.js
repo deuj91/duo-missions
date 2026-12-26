@@ -570,6 +570,11 @@ CREATE TABLE IF NOT EXISTS event_packs (user_id TEXT NOT NULL, event TEXT NOT NU
 ALTER TABLE users ADD COLUMN IF NOT EXISTS showcase TEXT;
 -- the small copy of each painting (binder pages), made once
 ALTER TABLE card_art ADD COLUMN IF NOT EXISTS small BYTEA;
+-- V57: prismatic cards (1 in 100), the duo booster (both partners came the same day), saga rewards, golden hours told
+ALTER TABLE card_inv ADD COLUMN IF NOT EXISTS prism INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS duo_days (user_id TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (user_id, day));
+CREATE TABLE IF NOT EXISTS saga_rewards (user_id TEXT NOT NULL, saga TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, saga));
+CREATE TABLE IF NOT EXISTS golden_told (slot TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

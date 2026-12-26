@@ -56,6 +56,7 @@ import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, Avatar, useAvatar } from './ui.jsx';
 import { MapSky } from './Fete.jsx';
+import { EventHome } from './Engage.jsx';
 const Navigate = later(() => import('./Navigate.jsx'));
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, weekStartLocal, weekScore, recapLine, rankOf } from './lib.js';
 
@@ -532,7 +533,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       setFocus({ lat: place.lat, lng: place.lng, zoom: 17, k: Date.now() });
     } else if (m) openMission(m);
     else if (String(kind || '').startsWith('reward')) { setSheet(null); setTab('duo'); }
-    else if (kind === 'sponsor' || kind === 'collect') { setSheet(null); setSelected(null); setTab('collection'); }
+    else if (kind === 'sponsor' || kind === 'collect' || kind === 'duo-booster' || kind === 'golden') { setSheet(null); setSelected(null); setTab('collection'); }
   };
   useEffect(() => {
     const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
@@ -854,11 +855,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && !isCouple && duo && (
-          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /><TerritoryCard me={me} duo={duo} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
+          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<><EventHome onGo={() => setTab('collection')} /><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /><TerritoryCard me={me} duo={duo} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
         )}
         {tab === 'duo' && !duo && <NoDuo me={me} />}
         {tab === 'duo' && isCouple && couplePartner && (
-          <DuoView recap={<><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /></>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
+          <DuoView recap={<><EventHome onGo={() => setTab('collection')} /><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /></>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}

@@ -217,7 +217,7 @@ const ART = { ...ART1, graine: u => (<><g className="art-bg">{BG.debuts(u)}</g>{
 const SCENES = new Set(Object.keys(ART));
 const isFutur = id => id.startsWith('f-');
 export const hasArt = id => !!ART[id] || (isFutur(id) && !!sagaArt(id)) || hasPhoto(id);
-export const isScene = id => SCENES.has(id) || isFutur(id) || id.startsWith('e-');
+export const isScene = id => SCENES.has(id) || isFutur(id) || id.startsWith('e-') || id.startsWith('t-');
 
 /** The illustration of a card (or null when it has none yet: the card then shows its emoji). */
 export function CardArt({ id, still = false, sil = false, big = false }) {

@@ -1,6 +1,6 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls are never cached: missions always come fresh from the server.
-const CACHE = 'duo-missions-v17.0.0';
+const CACHE = 'duo-missions-v18.0.0';
 // the card paintings: their address changes when a card is painted again, so a copy on the phone is always right
 const ART_CACHE = 'loove-art-1';
 const ART_MAX = 1500;
