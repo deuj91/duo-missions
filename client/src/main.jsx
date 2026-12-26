@@ -9,6 +9,8 @@ import '@fontsource/oswald/latin-700.css';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-800.css';
+import '@fontsource/faculty-glyphic/latin-400.css';
+import '@fontsource/faculty-glyphic/latin-ext-400.css';
 import './styles.css';
 import { initTheme } from './theme.js';
 

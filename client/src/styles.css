@@ -3780,3 +3780,10 @@ html[data-theme=light] .parcours .pc-tabs button.on { color: #fff; }
 .pc-zoom .card-photo .cp-cut { animation: relief-float 5s ease-in-out infinite !important; }
 @keyframes relief-float { 50% { translate: 0 -4px; } }
 @media (prefers-reduced-motion: reduce) { .card-photo .cp-cut, .card-photo.relief img:first-child { transform: none; animation: none !important; } }
+
+/* Typo « légende » (choix Adobe Fonts : Faculty Glyphic, auto-hébergée) pour les sagas et événements */
+:root { --lore: 'Faculty Glyphic', Georgia, serif; }
+.tcard.fx .tc-top b, .tcard.legendaire .tc-top b, .tcard.epique .tc-top b { font-family: var(--lore); font-weight: 400; letter-spacing: .005em; text-shadow: 0 1px 0 rgb(0 0 0 / .5), 0 0 1.2cqw rgb(0 0 0 / .55); }
+.tcard.fx .tc-ch { font-family: var(--lore); letter-spacing: .04em; }
+.saga-film .sf-title h2, .saga-film .sf-cap b { font-family: var(--lore); font-weight: 400; letter-spacing: .01em; }
+.pc-sheet h3 { font-family: var(--lore); font-weight: 400; }
