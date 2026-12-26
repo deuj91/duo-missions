@@ -61,11 +61,26 @@ function Card({ p, n, total, series, big = false, bare = false, onOpen }) {
   );
 }
 
+const askMotion = () => { try { const D = window.DeviceOrientationEvent; if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {}); } catch { /* not offered here */ } };
 function PieceSheet({ c, onClose, showcase = [], onShowcase }) {
   const { p } = c;
   // a found card can be looked at up close: one tap on it shows the painting big (name only), another tap brings it back
   const [zoom, setZoom] = useState(false);
   const canZoom = p.have && !p.secret;
+  // the zoomed card leans with the phone (iPhone asks once): the painting and its relief move apart
+  useEffect(() => {
+    if (!zoom) return undefined;
+    const on = e => {
+      const el = document.querySelector('.pc-zoom .tcard');
+      if (!el || e.gamma == null) return;
+      const x = Math.max(-1, Math.min(1, e.gamma / 25)), y = Math.max(-1, Math.min(1, (e.beta - 50) / 25));
+      el.style.setProperty('--rx', `${(-y * 8).toFixed(1)}deg`); el.style.setProperty('--ry', `${(x * 9).toFixed(1)}deg`);
+      el.style.setProperty('--px', `${(x * 6).toFixed(1)}px`); el.style.setProperty('--py', `${(y * 6).toFixed(1)}px`);
+      el.style.setProperty('--mx', `${Math.round(50 + x * 40)}%`); el.style.setProperty('--my', `${Math.round(50 + y * 40)}%`);
+    };
+    window.addEventListener('deviceorientation', on);
+    return () => window.removeEventListener('deviceorientation', on);
+  }, [zoom]);
   return createPortal(
     <div className="pc-sheet" role="dialog" aria-modal="true" aria-label={p.secret ? 'Carte secrète' : p.name} onClick={onClose} data-testid="piece-sheet">
       {zoom && (
@@ -75,7 +90,7 @@ function PieceSheet({ c, onClose, showcase = [], onShowcase }) {
       )}
       <div className={`pc-sheet-in${zoom ? ' behind' : ''}`} onClick={e => e.stopPropagation()}>
         {canZoom
-          ? <button type="button" className="pc-zoomable" onClick={() => setZoom(true)} aria-label={`Agrandir l'image : ${p.name}`} data-testid="card-zoom-open"><Card {...c} big /></button>
+          ? <button type="button" className="pc-zoomable" onClick={() => { askMotion(); setZoom(true); }} aria-label={`Agrandir l'image : ${p.name}`} data-testid="card-zoom-open"><Card {...c} big /></button>
           : <Card {...c} big />}
         <h3>{p.secret ? 'Carte secrète' : p.name}</h3>
         <span className="pc-rar" style={{ color: RARITY[p.r].color }}>{RARITY[p.r].name}</span>

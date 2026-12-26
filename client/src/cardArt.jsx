@@ -6,6 +6,9 @@ import { ART4 } from './cardArt4.jsx';
 import { sagaArt } from './saga/index.jsx';
 import { usePhotos, photoUrl, hasPhoto } from './cardPhoto.js';
 
+// the cards whose hero was cut out of the painting (client/public/cuts/<id>.webp)
+const CUTS = new Set(['f-vaisseaux-44', 'f-glitch-15', 'f-bio-30', 'f-holo-15', 'e-givre-03', 'e-coeurs-03']);
+
 /* Loove's own card illustrations (original vector art). Every drawing is made of layers that move:
    a halo that breathes, the subject that floats above its shadow, a light that sweeps, sparkles.
    Gradient ids are made unique per card (useId), since many cards share the page. */
@@ -221,7 +224,17 @@ export function CardArt({ id, still = false, sil = false, big = false }) {
   const raw = useId().replace(/:/g, '');
   const photos = usePhotos();
   // the painted illustration, when the server has it: it lives (slow camera, light) and stays veiled until found
-  if (photos.has(id)) return <span className={`card-photo${sil ? ' sil' : ''}${still ? ' still' : ''}`} aria-hidden="true"><img src={photoUrl(id, big)} alt="" decoding="async" draggable="false" /><i className="cp-light" /></span>;
+  if (photos.has(id)) {
+    // a few legendaries have their hero cut out: on the big card it floats above its painting (relief, follows the tilt)
+    const relief = big && !sil && CUTS.has(id);
+    return (
+      <span className={`card-photo${sil ? ' sil' : ''}${still ? ' still' : ''}${relief ? ' relief' : ''}`} aria-hidden="true">
+        <img src={photoUrl(id, big)} alt="" decoding="async" draggable="false" />
+        {relief && <img className="cp-cut" src={`/cuts/${id}.webp`} alt="" decoding="async" draggable="false" />}
+        <i className="cp-light" />
+      </span>
+    );
+  }
   const fx = isFutur(id);
   const draw = fx ? sagaArt(id) : ART[id];
   if (!draw) return null;

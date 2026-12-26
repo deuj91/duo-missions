@@ -3773,3 +3773,10 @@ html[data-theme=light] .parcours .pc-tabs button.on { color: #fff; }
 .showcase .sc-slot b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .show-btn.on { color: #ffd36b; border-color: rgb(255 211 107 / .5); }
 .showcase:not(:has(.sc-row)) { padding-bottom: 12px; } .showcase:not(:has(.sc-row)) .sc-head { margin: 0; }
+/* relief: the hero of a legendary, cut out of its painting, floats above it and moves with the tilt */
+.card-photo.relief img:first-child { transform: scale(1.04) translate(calc(var(--px, 0px) * -0.7), calc(var(--py, 0px) * -0.7)); transition: transform .15s ease-out; }
+.card-photo .cp-cut { position: absolute; left: 0; top: 0; width: 100%; height: 108%; object-fit: cover; object-position: 50% 0; z-index: 1; pointer-events: none;
+  transform: scale(1.05) translate(calc(var(--px, 0px) * 1.3), calc(var(--py, 0px) * 1.3)); transition: transform .15s ease-out; filter: drop-shadow(0 8px 12px rgb(0 0 0 / .45)); animation: none !important; }
+.pc-zoom .card-photo .cp-cut { animation: relief-float 5s ease-in-out infinite !important; }
+@keyframes relief-float { 50% { translate: 0 -4px; } }
+@media (prefers-reduced-motion: reduce) { .card-photo .cp-cut, .card-photo.relief img:first-child { transform: none; animation: none !important; } }
