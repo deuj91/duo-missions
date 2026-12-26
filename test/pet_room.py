@@ -54,9 +54,9 @@ async def main():
                 try: await p.wait_for_selector("[data-testid=food-give]:not([disabled])", timeout=8000)
                 except Exception: fails.append(f"{w}x{h}: bouton Donner resté désactivé")
                 await p.wait_for_timeout(500); await tap(p,"[data-testid=food-give]","Donner à manger",f"{w}x{h}"); await p.wait_for_timeout(1500)
-                toast=await p.evaluate("()=>[...document.querySelectorAll('.toast, [role=status]')].map(e=>e.textContent).join(' | ')")
-                if await p.locator(".pet-sheet").count(): print(w,h,"toast:",toast[:200])
-                if await p.locator(".pet-sheet").count(): fails.append(f"{w}x{h}: la feuille nourriture reste ouverte"); await p.keyboard.press("Escape"); await p.mouse.click(w/2,40); await p.wait_for_timeout(600)
+                if await p.locator(".pet-sheet").count():
+                    fails.append(f"{w}x{h}: la feuille nourriture reste ouverte (le toucher sur Donner s'est perdu)")
+                    await p.mouse.click(w/2,40); await p.wait_for_timeout(600)
                 await tap(p,"[data-testid=pet-nap]","Sieste",f"{w}x{h}"); await p.wait_for_timeout(2500)
                 await p.screenshot(path=f"{OUT}/{w}x{h}-5-sieste.png")
                 await tap(p,"[data-testid=pet-nap]","Réveiller",f"{w}x{h}"); await p.wait_for_timeout(1500)

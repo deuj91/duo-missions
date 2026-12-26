@@ -13,8 +13,9 @@ export default function MissionsView({ missions, me, partner, newIds, myPos, now
   const past = missions.filter(m => m.status === 'validated' || m.status === 'cancelled').sort((a, b) => (endAt(b) || '').localeCompare(endAt(a) || '')).slice(0, 150);
   const won = past.filter(m => m.status === 'validated').length;
   const props = { me, partner, newIds, myPos, now, onOpen, who };
-  const Section = ({ title, list, empty }) => (
-    <section className="bsec">
+  // a plain function (a component defined in render would remount the cards every tick and swallow taps)
+  const section = (title, list, empty) => (
+    <section className="bsec" key={title}>
       <h3>{title}<span className="count">{list.length}</span></h3>
       {list.length ? <div className="list">{list.map(m => <Brief key={m.id} m={m} {...props} />)}</div> : <p className="muted empty-line">{empty}</p>}
     </section>
@@ -30,9 +31,9 @@ export default function MissionsView({ missions, me, partner, newIds, myPos, now
         <button role="tab" aria-selected={part === 'past'} onClick={() => setPart('past')}>Passées <span>{past.length}</span></button>
       </div>
       {part === 'now' ? (<>
-        {toValidate.length > 0 && <Section title="À valider par toi" list={toValidate} />}
-        <Section title="Pour toi" list={forMe} empty="Rien à faire pour le moment." />
-        <Section title="Données par toi" list={theirs} empty="Aucune mission en cours chez tes proches." />
+        {toValidate.length > 0 && section('À valider par toi', toValidate)}
+        {section('Pour toi', forMe, 'Rien à faire pour le moment.')}
+        {section('Données par toi', theirs, 'Aucune mission en cours chez tes proches.')}
       </>) : (
         <section className="bsec">
           <p className="muted past-sum">{won} réussie{won > 1 ? 's' : ''}{past.length - won ? ` · ${past.length - won} annulée${past.length - won > 1 ? 's' : ''}` : ''}</p>

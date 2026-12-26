@@ -44,7 +44,7 @@ function Stat({ icon, label, v, tone }) {
 }
 
 function FoodSheet({ pet, d, onClose, onFeed, onBought }) {
-  const [tab, setTab] = useState(Object.keys(d.food).length ? 'pantry' : 'shop');
+  const [tab, setTab] = useState('pantry'); // the free biscuit is always in the pantry
   const [busy, setBusy] = useState(false);
   const sp = d.species.find(s => s.id === pet.species);
   const pantry = [d.foods.find(f => f.id === 'biscuit'), ...d.foods.filter(f => d.food[f.id] > 0)];
@@ -53,10 +53,12 @@ function FoodSheet({ pet, d, onClose, onFeed, onBought }) {
     try { const r = await api('POST', '/food/buy', { food: f.id, n }); onBought(f.id, r.n, r.coins); navigator.vibrate?.(15); toast(`${f.icon} ${f.name} ×${n}`, 'Rangé dans ton garde-manger'); }
     catch (e) { toast(e.message, e.status === 402 ? 'Gagne des pièces en jouant, en tamponnant des lieux ou dans la boutique' : '', 'bad'); } finally { setBusy(false); }
   }
-  const Item = ({ f, shop }) => {
+  // a plain function, not a component: a component defined here would be a new type on every render, and the
+  // list would be rebuilt under the finger (a tap on « Donner » could be lost while the room re-renders)
+  const item = (f, shop = false) => {
     const fav = sp.likes.includes(f.id);
     return (
-      <div className={`food${fav ? ' fav' : ''}`} data-testid={shop ? 'food-shop' : 'food-item'}>
+      <div key={f.id} className={`food${fav ? ' fav' : ''}`} data-testid={shop ? 'food-shop' : 'food-item'}>
         <span className="fd-ic" aria-hidden="true">{f.icon}</span>
         <span className="fd-tx"><b>{f.name}{fav && <i className="fd-fav">Son plat préféré</i>}</b><small>{f.text}</small>
           <span className="fd-fx"><i>🍖 +{f.sat}</i><i>💛 +{f.joy}</i>{f.nrg > 0 && <i>⚡ +{f.nrg}</i>}<i>🌱 +{f.xp}</i></span></span>
@@ -78,7 +80,7 @@ function FoodSheet({ pet, d, onClose, onFeed, onBought }) {
           <button role="tab" aria-selected={tab === 'shop'} onClick={() => setTab('shop')} data-testid="food-shop-tab">Épicerie</button>
         </div>
         <div className="fs-list">
-          {tab === 'pantry' ? pantry.map(f => <Item key={f.id} f={f} />) : d.foods.filter(f => f.price).sort((a, b) => (sp.likes.includes(b.id) ? 1 : 0) - (sp.likes.includes(a.id) ? 1 : 0)).map(f => <Item key={f.id} f={f} shop />)}
+          {tab === 'pantry' ? pantry.map(f => item(f)) : d.foods.filter(f => f.price).sort((a, b) => (sp.likes.includes(b.id) ? 1 : 0) - (sp.likes.includes(a.id) ? 1 : 0)).map(f => item(f, true))}
         </div>
       </div>
     </div>, document.body);

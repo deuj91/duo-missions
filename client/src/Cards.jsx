@@ -100,8 +100,9 @@ export function BoosterShop({ onClose, onOpened }) {
     catch (e) { toast(e.message, e.status === 402 ? 'Gagne des pièces en jouant ou recharge dans la boutique' : '', 'bad'); } finally { setBusy(false); }
   }
   const packs = d?.packs || [];
-  const Item = ({ pk }) => (
-    <button type="button" className={`bs-it${ask === pk.id ? ' ask' : ''}${coins != null && pk.price > coins ? ' poor' : ''}`} disabled={busy} onClick={() => buy(pk)} data-testid={`bs-${pk.id}`}
+  // plain functions, not components defined in render (those remount on every render and can swallow taps)
+  const item = pk => (
+    <button key={pk.id} type="button" className={`bs-it${ask === pk.id ? ' ask' : ''}${coins != null && pk.price > coins ? ' poor' : ''}`} disabled={busy} onClick={() => buy(pk)} data-testid={`bs-${pk.id}`}
       aria-label={ask === pk.id ? `Confirmer : ${pk.name} pour ${pk.price} pièces` : `${pk.name}, ${pk.t}, ${pk.price} pièces`}>
       <span className={`bs-pack pk-${PACK_LOOK[pk.id] || pk.pool}`} aria-hidden="true"><b>L</b><i>{pk.n}</i></span>
       <span className="bs-tx"><b>{pk.name}</b><small>{pk.t}</small></span>
@@ -114,10 +115,10 @@ export function BoosterShop({ onClose, onOpened }) {
         <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="bs-coins">{coins ?? '…'}</b><small>pièces Loove</small></div>
         {!d ? <p className="muted">Chargement…</p> : (<>
           <h4>Les incontournables</h4>
-          <div className="bs-list">{packs.filter(p => ['neo', 'prestige'].includes(p.id)).map(pk => <Item key={pk.id} pk={pk} />)}</div>
+          <div className="bs-list">{packs.filter(p => ['neo', 'prestige'].includes(p.id)).map(pk => item(pk))}</div>
           <h4>Boosters à thème</h4>
           <p className="muted small">Toutes les cartes viennent de la même série : idéal pour la compléter.</p>
-          <div className="bs-list">{packs.filter(p => !['neo', 'prestige'].includes(p.id)).map(pk => <Item key={pk.id} pk={pk} />)}</div>
+          <div className="bs-list">{packs.filter(p => !['neo', 'prestige'].includes(p.id)).map(pk => item(pk))}</div>
           <p className="muted small bs-odds">{`Chances par carte : commune ${d.odds[0][1]} %, rare ${d.odds[1][1]} %, épique ${d.odds[2][1]} %, légendaire ${d.odds[3][1]} %. La dernière carte est garantie au niveau indiqué. Une carte sur ${Math.round(100 / d.shiny)} environ est brillante, une sur ${Math.round(100 / (d.prism || 1))} prismatique.`}</p>
         </>)}
       </div>
@@ -239,8 +240,8 @@ function TradeSheet({ data, onClose, onChange }) {
     catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(false); }
   }
   const pend = (data?.trades || []).filter(x => x.status === 'pending');
-  const Chip = ({ c, on, onClick, tag }) => (
-    <button type="button" className={`tr-card ${c.r}${on ? ' on' : ''}`} onClick={onClick} aria-pressed={on} style={{ '--rc': RARITY[c.r].color }}>
+  const chip = ({ c, on, onClick, tag }) => (
+    <button key={c.id} type="button" className={`tr-card ${c.r}${on ? ' on' : ''}`} onClick={onClick} aria-pressed={on} style={{ '--rc': RARITY[c.r].color }}>
       <span className="tr-art" aria-hidden="true">{hasArt(c.id) ? <CardArt id={c.id} still /> : c.e}</span>
       <b>{c.name}</b><small>{tag}</small>
     </button>
@@ -264,10 +265,10 @@ function TradeSheet({ data, onClose, onChange }) {
           {who && !opts && <p className="muted small">Chargement…</p>}
           {who && opts && (<>
             <h5>{`Les doublons de ${who.name}`}</h5>
-            {opts.theirs.length ? <div className="tr-grid">{opts.theirs.map(c => <Chip key={c.id} c={c} on={want?.id === c.id} onClick={() => setWant(c)} tag={c.missing ? 'Il te manque !' : `×${c.n}`} />)}</div>
+            {opts.theirs.length ? <div className="tr-grid">{opts.theirs.map(c => chip({ c, on: want?.id === c.id, onClick: () => setWant(c), tag: c.missing ? 'Il te manque !' : `×${c.n}` }))}</div>
               : <p className="muted small">{`${who.name} n'a pas encore de doublon.`}</p>}
             <h5>Tes doublons</h5>
-            {opts.mine.length ? <div className="tr-grid">{opts.mine.map(c => <Chip key={c.id} c={c} on={give?.id === c.id} onClick={() => setGive(c)} tag={`×${c.n}`} />)}</div>
+            {opts.mine.length ? <div className="tr-grid">{opts.mine.map(c => chip({ c, on: give?.id === c.id, onClick: () => setGive(c), tag: `×${c.n}` }))}</div>
               : <p className="muted small">Tu n'as pas encore de doublon : ouvre ton booster du jour.</p>}
             <button className="btn" disabled={busy || !give || !want} onClick={propose} data-testid="trade-send">{give && want ? `Proposer ${give.name} contre ${want.name}` : 'Choisis une carte de chaque côté'}</button>
           </>)}
