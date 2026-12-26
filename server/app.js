@@ -283,12 +283,12 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(self)');
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self'",
+      "script-src 'self' 'wasm-unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
       "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org https://server.arcgisonline.com https://*.giphy.com https://i.ytimg.com", // the simple fallback map, satellite
       "media-src 'self' blob:",
-      "connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org https://server.arcgisonline.com",
+      "connect-src 'self' blob: https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org https://server.arcgisonline.com",
       `frame-src https://www.google.com ${MUSIC_HOSTS.join(' ')}`, // Street View (Google's own viewer), music players (Spotify, Apple Music, Deezer, YouTube)
       "manifest-src 'self'",
       "worker-src 'self' blob:",

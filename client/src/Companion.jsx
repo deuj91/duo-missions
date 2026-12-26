@@ -18,7 +18,7 @@ function Pet3D({ look, stage, smile, asleep, sad, warms, habitat, react, classNa
   const ref = useRef(null), pet = useRef(null);
   useEffect(() => {
     let p = null;
-    try { p = createPet(ref.current, { look, stage, smile, asleep, warms, habitat }); pet.current = p; } catch { /* no WebGL: the picture stays empty */ }
+    try { p = createPet(ref.current, { look, stage, smile, asleep, warms, habitat }); pet.current = p; if (localStorage.getItem('loove_test_pet')) window.__pet = p; } catch { /* no WebGL: the picture stays empty */ }
     return () => { p?.dispose(); pet.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { pet.current?.set({ look, stage, smile, asleep, sad, warms, habitat }); }, [look, stage, smile, asleep, sad, warms, habitat]);

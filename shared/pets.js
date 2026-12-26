@@ -7,7 +7,14 @@
 export const SPECIES = [
   { id: 'braise', name: 'Dragon de Braise', saga: 'La Saga des Dragons', price: 0, r: 'commune', icon: '🐉',
     look: { body: '#ff7a3d', belly: '#ffd27a', accent: '#c2410c', eye: '#e08a2a', horns: 'dragon', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: true, glow: '#ffb347' },
-    habitat: ['#3a1206', '#7a2a0c', '#ff8a3d'], likes: ['braise', 'piment', 'coeurlave'], text: 'Un petit dragon qui crache des étincelles quand il est content.' },
+    habitat: ['#3a1206', '#7a2a0c', '#ff8a3d'], likes: ['braise', 'piment', 'coeurlave'],
+    // sculpted model (made from the card's painting) and where its wings, tail, head and mouth are
+    model: { url: '/pets/braise.glb', rig: {
+      wing: { x: [0.19, 0.27], z: [-0.15, -0.12, -0.01, 0.04], y: [-0.26, -0.2, 0.19, 0.22], hinge: [0.2, -0.05, -0.06] },
+      tail: { z: [-0.13, -0.21], x: [0.18, 0.3], xz: [-0.11, -0.15], y: [-0.1, -0.05], pivot: [0.02, -0.3, -0.12] },
+      head: { y: [0.0, 0.07], pivot: [0, 0.02, 0.03] },
+      mouth: [0, 0.13, 0.29],
+    } }, text: 'Un petit dragon qui crache des étincelles quand il est content.' },
   { id: 'givre', name: 'Dragonne de Givre', saga: 'Les Dragons de Givre', price: 600, r: 'rare', icon: '❄️',
     look: { body: '#9fe6ff', belly: '#eafaff', accent: '#4fb3e8', eye: '#3a9be8', horns: 'crystal', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: false, glow: '#c8f4ff' },
     habitat: ['#06192e', '#12406a', '#9fe6ff'], likes: ['flocon', 'aurore', 'baies'], text: 'Elle éternue des flocons et adore les nuits d\'aurore.' },
@@ -36,6 +43,8 @@ export const SPECIES = [
     look: { body: '#463d6e', belly: '#6c6199', accent: '#ff2ea6', eye: '#3ee6ff', horns: 'none', wings: 'none', tail: 'cat', ears: 'cat', snout: true, stripes: true, glow: '#ff2ea6' },
     habitat: ['#0d0820', '#2a0c4a', '#ff2ea6'], likes: ['lanterne', 'etincelle', 'corail'], text: 'Il dort le jour et brille de mille néons la nuit.' },
 ];
+// the 3D view only receives the look: it carries the sculpted model too
+for (const s of SPECIES) if (s.model) s.look.model = s.model;
 export const speciesOf = id => SPECIES.find(s => s.id === id) || null;
 
 // food: fantastic, each with its effects (satiety, joy, energy, growth); « biscuit » is free and always there

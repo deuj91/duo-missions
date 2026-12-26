@@ -8,6 +8,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { loadPetModel, rigMaterial, mouthOf } from './petModel.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -140,6 +141,41 @@ export function createPet(canvas, opts) {
   const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
   const spMat = new THREE.PointsMaterial({ map: T.spark, size: 0.09, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffffff });
   const sparks = new THREE.Points(spGeo, spMat); scene.add(sparks);
+  // flames it breathes when it's happy (additive points that bloom)
+  const NF = 260, fPos = new Float32Array(NF * 3), fCol = new Float32Array(NF * 3), fVel = new Float32Array(NF * 3), fLife = new Float32Array(NF), fMax = new Float32Array(NF);
+  const fGeo = new THREE.BufferGeometry();
+  fGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3)); fGeo.setAttribute('color', new THREE.BufferAttribute(fCol, 3));
+  const fMat = new THREE.PointsMaterial({ map: T.spark, size: 0.5, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const flames = new THREE.Points(fGeo, fMat); flames.frustumCulled = false; scene.add(flames);
+  const fireLight = new THREE.PointLight(0xff8a2a, 0, 4, 1.6); scene.add(fireLight);
+  let fNext = 0;
+  const mPos = new THREE.Vector3(), mDir = new THREE.Vector3();
+  function emitFire(n, from, dir, power = 1) {
+    for (let k = 0; k < n; k++) {
+      const i = fNext; fNext = (fNext + 1) % NF;
+      fPos[i * 3] = from.x + (Math.random() - 0.5) * 0.04; fPos[i * 3 + 1] = from.y + (Math.random() - 0.5) * 0.04; fPos[i * 3 + 2] = from.z;
+      const sp = (2.2 + Math.random() * 0.9) * power;
+      fVel[i * 3] = dir.x * sp + (Math.random() - 0.5) * 1.0; fVel[i * 3 + 1] = dir.y * sp + (Math.random() - 0.5) * 0.9; fVel[i * 3 + 2] = dir.z * sp + (Math.random() - 0.5) * 0.9;
+      fMax[i] = fLife[i] = 0.5 + Math.random() * 0.35;
+    }
+  }
+  function stepFire(dt) {
+    let any = false;
+    for (let i = 0; i < NF; i++) {
+      if (fLife[i] <= 0) { fCol[i * 3] = fCol[i * 3 + 1] = fCol[i * 3 + 2] = 0; continue; }
+      any = true; fLife[i] -= dt;
+      const l = Math.max(0, fLife[i] / fMax[i]);
+      fPos[i * 3] += fVel[i * 3] * dt; fPos[i * 3 + 1] += fVel[i * 3 + 1] * dt; fPos[i * 3 + 2] += fVel[i * 3 + 2] * dt;
+      fVel[i * 3] *= 0.95; fVel[i * 3 + 2] *= 0.95; fVel[i * 3 + 1] = fVel[i * 3 + 1] * 0.95 + 0.9 * dt;
+      // white-yellow at the mouth, orange, then red as it fades
+      fCol[i * 3] = 1.6 * l; fCol[i * 3 + 1] = (0.18 + 0.85 * l * l) * l; fCol[i * 3 + 2] = 0.5 * l * l * l * l;
+    }
+    fGeo.attributes.position.needsUpdate = true; fGeo.attributes.color.needsUpdate = true;
+    return any;
+  }
+  // little "z" floating up while it sleeps
+  const zTex = canvasTex(64, 64, (c) => { c.fillStyle = '#fff'; c.font = 'bold 52px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('z', 32, 34); });
+  const zzz = [0, 1, 2].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: zTex, transparent: true, depthWrite: false, opacity: 0 })); scene.add(sp); return sp; });
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.5, 1.25); composer.addPass(bloom);
@@ -418,11 +454,38 @@ export function createPet(canvas, opts) {
     return g;
   }
 
+  /* A sculpted companion: the model loads (once, then from memory) and is bent by its rig. */
+  function buildModel() {
+    const g = new THREE.Group();
+    const spinner = new THREE.Group(); spinner.position.y = 1.0; g.add(spinner);
+    const L = look, st = stage, rig = L.model.rig;
+    P = { model: true, spinner, mesh: null, rig, u: null, h: { x: 0, y: 0, z: 0 }, headM: new THREE.Matrix3(), born: 0 };
+    const mine = P;
+    loadPetModel(L.model.url).then(({ geo, map }) => {
+      if (P !== mine) return;
+      const { m, u } = rigMaterial(map, rig); keep(m);
+      const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      const k = 2.05 / size.y;
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.scale.setScalar(k); mesh.position.set(-c.x * k, -1.0 - bb.min.y * k, -c.z * k);
+      spinner.add(mesh); P.mesh = mesh; P.u = u; P.born = now();
+    }).catch(() => { if (P === mine) { scene.remove(pet); disposables.splice(0).forEach(x => x.dispose?.()); P = {}; pet = buildCreature(); pet.userData.scale = [0.95, 0.82, 0.92, 1.0, 1.05][stage] || 1; pet.scale.setScalar(pet.userData.scale); scene.add(pet); } });
+    if (st >= 3) {
+      const aura = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: T.soft, color: col(L.glow), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));
+      aura.scale.set(3.6, 3.6, 1); aura.position.set(0, 1.1, -0.8); g.add(aura); P.aura = aura;
+    }
+    if (st >= 4) {
+      const halo = mesh(G(new THREE.TorusGeometry(0.32, 0.022, 10, 64)), skin('#ffe08a', 'glow', { emissiveIntensity: 2.6 }), [0, 2.25, 0.05], [1, 1, 1], [Math.PI / 2.3, 0, 0]);
+      spinner.add(halo); halo.position.y = 1.25; P.halo = halo;
+    }
+    return g;
+  }
+
   function build() {
     if (pet) scene.remove(pet);
     disposables.splice(0).forEach(x => x.dispose?.());
     P = {};
-    pet = stage === 0 ? buildEgg() : buildCreature();
+    pet = stage === 0 ? buildEgg() : look.model ? buildModel() : buildCreature();
     const sc = [0.95, 0.82, 0.92, 1.0, 1.05][stage] || 1;
     pet.userData.scale = sc; pet.scale.setScalar(sc);
     scene.add(pet);
@@ -437,8 +500,17 @@ export function createPet(canvas, opts) {
     target = { x: ((e.clientX - r.left) / r.width - 0.5) * 2, y: ((e.clientY - r.top) / r.height - 0.5) * 2 };
     if (drag != null) { spin += (e.clientX - drag) * 0.012; drag = e.clientX; }
   };
-  const onDown = e => { drag = e.clientX; };
-  const onUp = () => { drag = null; };
+  let tap = null;
+  const onDown = e => { drag = e.clientX; tap = { x: e.clientX, y: e.clientY, t: performance.now() }; };
+  const onUp = e => {
+    drag = null;
+    // a quick tap on a sculpted companion: it shows off (if it's awake and in the mood)
+    if (tap && e && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 350 && P.model && P.mesh && !asleep && stage > 0 && (!react || react.idle)) {
+      const r = Math.random(), kind = sad ? 'sigh' : smile > 0.55 ? (r < 0.4 ? 'salto' : r < 0.7 ? 'fire' : 'fly') : 'hop';
+      react = { kind, t0: now() }; nextIdle = 7;
+    }
+    tap = null;
+  };
   canvas.addEventListener('pointermove', onMove); canvas.addEventListener('pointerdown', onDown); window.addEventListener('pointerup', onUp);
 
   let react = null, nextBlink = 2, blinkT = -1, nextIdle = 5, idle = null, lastFace = '';
@@ -447,10 +519,113 @@ export function createPet(canvas, opts) {
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const lerp = (a, b, k) => a + (b - a) * k;
 
+  const ease = u => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+  const euler = new THREE.Euler(0, 0, 0, 'YXZ'), m4 = new THREE.Matrix4();
+  let fireOn = 0;
+  // what a happy companion does by itself, now and then
+  function pickIdle() {
+    if (sad) return 'sigh';
+    if (smile > 0.55) { const r = Math.random(); return r < 0.22 ? 'fly' : r < 0.42 ? 'fire' : r < 0.58 ? 'salto' : r < 0.8 ? 'look' : 'hop'; }
+    return Math.random() < 0.5 ? 'look' : 'hop';
+  }
+  function modelFrame(t, dt, sp) {
+    let y = asleep ? -0.1 : Math.sin(t * 1.7 * sp) * 0.035, sx = 1, sy = 1, px = 0, pitch = asleep ? 0.14 : 0, roll = 0, extraSpin = 0;
+    const breathe = asleep ? Math.sin(t * 1.1) * 0.035 : Math.sin(t * 2.2) * 0.018;
+    sy += breathe; sx -= breathe * 0.4;
+    let flap = asleep ? -0.4 : sad ? -0.28 + Math.sin(t * 1.4) * 0.03 : Math.sin(t * 2.3 * sp) * 0.12;
+    let fold = asleep ? 0.8 : sad ? 0.4 : 0.06 + Math.sin(t * 1.1) * 0.04;
+    const wag = asleep ? 0.06 : sad ? 0.1 : 0.22 + Math.max(0, smile) * 0.35;
+    let tail = Math.sin(t * (asleep ? 0.8 : 2.4 + smile * 2.2) * sp) * wag;
+    let hx = asleep ? 0.5 : sad ? 0.34 : target.y * 0.28, hy = asleep ? 0.28 : target.x * 0.55, hz = asleep ? 0.22 : 0;
+    let fire = 0;
+    if (!asleep && !react) { nextIdle -= dt; if (nextIdle <= 0) { react = { kind: pickIdle(), t0: t, idle: true }; nextIdle = 6 + Math.random() * 6; } }
+    if (react) {
+      const k = t - react.t0, kind = react.kind;
+      if (kind === 'play' || kind === 'salto') {
+        // a backflip, wings beating, and a little landing squash
+        const u = Math.min(k / 1.1, 1);
+        y += Math.sin(u * Math.PI) * 0.62; pitch = -TAU * ease(u); flap = Math.sin(t * 24) * 0.75; fold = -0.05; tail *= 2;
+        if (k > 1.1) { const v = Math.min((k - 1.1) / 0.22, 1); sy *= 1 - Math.sin(v * Math.PI) * 0.12; sx *= 1 + Math.sin(v * Math.PI) * 0.08; }
+        if (k > 1.32) react = smile > 0.6 && (kind === 'play' || Math.random() < 0.5) ? { kind: 'fire', t0: t, idle: react.idle } : null;
+      } else if (kind === 'fly') {
+        // takes off, hovers in a figure of eight, breathes fire mid-air, lands
+        const h = k < 0.7 ? ease(k / 0.7) * 0.42 : k < 3.4 ? 0.42 + Math.sin((k - 0.7) * 3) * 0.06 : 0.42 * (1 - ease(Math.min((k - 3.4) / 0.7, 1)));
+        y += h; flap = Math.sin(t * (k < 0.7 ? 20 : 15)) * (k < 0.7 ? 0.85 : 0.65); fold = -0.08;
+        if (k > 0.7 && k < 3.4) { const q = k - 0.7; px = Math.sin(q * 2.3) * 0.32; roll = -Math.cos(q * 2.3) * 0.25; pitch = 0.16; extraSpin = Math.sin(q * 2.3) * 0.35; }
+        if (k > 1.6 && k < 2.9) { const side = react.side || (react.side = Math.random() < 0.5 ? -1 : 1); extraSpin = side * 1.0 * Math.sin(Math.min((k - 1.6) / 1.3, 1) * Math.PI); px *= 0.4; if (k > 1.8 && k < 2.7) { fire = 1; hx = -0.05; hy = Math.sin((k - 1.8) * 4) * 0.15; } }
+        tail = Math.sin(t * 6) * 0.35;
+        if (k > 4.1) react = null;
+      } else if (kind === 'fire') {
+        // breathes in (head back, chest up) then a jet of flames
+        // turns to the side so the flames are seen in profile, then back
+        const side = react.side || (react.side = Math.random() < 0.5 ? -1 : 1);
+        extraSpin = side * 1.0 * (k < 0.35 ? ease(k / 0.35) : k < 1.5 ? 1 : 1 - ease(Math.min((k - 1.5) / 0.35, 1)));
+        if (k < 0.35) { hx = -0.32 * ease(k / 0.35); sy *= 1 + 0.06 * ease(k / 0.35); flap = 0.15; }
+        else if (k < 1.45) { fire = 1; hx = 0.06; hy = Math.sin((k - 0.35) * 3.2) * 0.18; flap = 0.25 + Math.sin(t * 14) * 0.15; y += 0.03; }
+        if (k > 1.9) react = null;
+      } else if (kind === 'hug') {
+        const u = Math.min(k / 0.9, 1);
+        sx *= 1 + Math.sin(u * Math.PI) * 0.08; sy *= 1 - Math.sin(u * Math.PI) * 0.07;
+        flap = Math.sin(t * 22) * 0.3; tail = Math.sin(t * 12) * 0.45; hx = -0.1; hz = Math.sin(u * Math.PI) * 0.15;
+        if (smile > 0.7 && k > 0.5 && k < 0.85) fire = 0.5;
+        if (k > 1.0) react = null;
+      } else if (kind === 'eat') {
+        hx = 0.12 + Math.max(0, Math.sin(k * 14)) * 0.3; tail = Math.sin(t * 9) * 0.4;
+        if (k > 1.3) react = null;
+      } else if (kind === 'evolve') {
+        const u = Math.min(k / 1.6, 1); extraSpin = u * TAU * 2; y += Math.sin(u * Math.PI) * 0.5; flap = Math.sin(t * 20) * 0.7;
+        bloom.strength = 0.6 + Math.sin(u * Math.PI) * 1.4;
+        if (k > 1.6 && k < 2.6) fire = 1;
+        if (k > 2.7) { react = null; bloom.strength = stage >= 3 ? 0.75 : 0.55; }
+      } else if (kind === 'sad') { hy = Math.sin(k * 10) * 0.25; hx = 0.25; if (k > 0.8) react = null; }
+      else if (kind === 'sigh') { hx = 0.3 + Math.sin(Math.min(k / 1.6, 1) * Math.PI) * 0.15; hy = Math.sin(k * 3) * 0.2; if (k > 1.6) react = null; }
+      else if (kind === 'hop') { y += Math.max(0, Math.sin(Math.min(k / 0.5, 1) * Math.PI)) * 0.2; flap = Math.sin(t * 18) * 0.3; if (k > 0.6) react = null; }
+      else if (kind === 'look') { hy += Math.sin(Math.min(k / 1.6, 1) * TAU) * 0.5; if (k > 1.6) react = null; }
+      else react = null;
+    }
+    // pop in when the model appears
+    const born = P.mesh ? Math.min((t - P.born) / 0.45, 1) : 0;
+    const pop = born < 1 ? 1 - Math.pow(1 - born, 3) * Math.cos(born * 7) : 1;
+    if (P.mesh) P.mesh.visible = born > 0;
+    sx *= pop; sy *= pop;
+    pet.position.x = px; pet.rotation.y = spin + extraSpin;
+    P.spinner.rotation.set(pitch, 0, roll);
+    P.h.x = lerp(P.h.x, hx, 0.12); P.h.y = lerp(P.h.y, hy, 0.12); P.h.z = lerp(P.h.z, hz, 0.08);
+    euler.set(P.h.x, P.h.y, P.h.z); P.headM.setFromMatrix4(m4.makeRotationFromEuler(euler));
+    if (P.u) { P.u.uFlap.value = flap; P.u.uFold.value = fold; P.u.uTail.value = tail; P.u.uHead.value.copy(P.headM); }
+    if (P.aura) P.aura.material.opacity = 0.38 + Math.sin(t * 1.4) * 0.14;
+    if (P.halo) P.halo.rotation.z = t * 0.8;
+    // flames from the mouth, in the direction the head points
+    fireOn = lerp(fireOn, fire, 0.25);
+    if (P.mesh && fire > 0) {
+      pet.position.y = y; pet.scale.set(pet.userData.scale * sx, pet.userData.scale * sy, pet.userData.scale * sx);
+      pet.updateMatrixWorld(true);
+      mouthOf(P.rig, P.headM, mPos, mDir);
+      P.mesh.localToWorld(mPos); mDir.transformDirection(P.mesh.matrixWorld);
+      emitFire(Math.max(1, Math.round(dt * 220 * fire)), mPos, mDir, 0.8 + fire * 0.4);
+      fireLight.position.copy(mPos).addScaledVector(mDir, 0.4);
+    }
+    fireLight.intensity = fireOn * 2.5;
+    // z's above its head while it sleeps
+    zzz.forEach((z, i) => {
+      if (!asleep) { z.material.opacity = 0; return; }
+      const q = ((t * 0.35 + i / 3) % 1);
+      z.position.set(0.35 + q * 0.35 + Math.sin(q * 6) * 0.05, 1.8 + q * 0.8, 0.3);
+      z.scale.setScalar(0.14 + q * 0.18); z.material.opacity = Math.sin(q * Math.PI) * 0.8;
+    });
+    return { y, sx, sy };
+  }
+
+  // tests can drive the clock frame by frame (window.__pet.manual) to film the animations
+  let manual = null;
+  const now = () => (manual ? manual.t : clock.elapsedTime);
   function frame() {
     if (!running) return;
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, sp = reduce ? 0.4 : 1;
+    draw();
+  }
+  function draw() {
+    const dt = manual ? manual.dt : Math.min(clock.getDelta(), 0.05), t = manual ? (manual.t += manual.dt) : clock.elapsedTime, sp = reduce ? 0.4 : 1;
     const base = pet.userData.scale;
     if (drag == null) spin = lerp(spin, -0.3, 0.03);
     pet.rotation.y = spin;
@@ -464,6 +639,8 @@ export function createPet(canvas, opts) {
       P.cracks.children.forEach((c, i) => { c.visible = i < w; });
       P.glow.material.opacity = 0.35 + w * 0.12 + Math.sin(t * 3) * 0.1;
       if (react) { const k = t - react.t0; pet.rotation.z += Math.sin(k * 40) * 0.12 * Math.max(0, 1 - k); if (k > 1) react = null; }
+    } else if (P.model) {
+      ({ y, sx, sy } = modelFrame(t, dt, sp));
     } else {
       const breathe = asleep ? Math.sin(t * 1.1) * 0.045 : Math.sin(t * 2.2) * 0.022;
       P.body.scale.y = 1 + breathe; P.belly.scale.y = P.belly.userData.sy * (1 + breathe);
@@ -521,8 +698,11 @@ export function createPet(canvas, opts) {
       }
     }
     pet.position.y = y;
+    if (!P.model) pet.position.x = 0;
     pet.scale.set(base * sx, base * sy, base * sx);
     shadow.scale.setScalar(1 - y * 0.5); shadow.material.opacity = 0.55 - y * 0.6;
+    stepFire(dt);
+    if (!P.model) { fireLight.intensity = 0; zzz.forEach(z => { z.material.opacity = 0; }); }
     composer.render();
   }
 
@@ -534,14 +714,14 @@ export function createPet(canvas, opts) {
   }
   resize();
   const ro = new ResizeObserver(resize); ro.observe(canvas);
-  const vis = () => { if (document.hidden) { running = false; cancelAnimationFrame(raf); } else if (!running) { running = true; clock.getDelta(); frame(); } };
+  const vis = () => { if (document.hidden) { running = false; cancelAnimationFrame(raf); } else if (!running && !manual) { running = true; clock.getDelta(); frame(); } };
   document.addEventListener('visibilitychange', vis);
   frame();
 
   return {
     set({ look: l, stage: s, smile: m, asleep: a, sad: sd, warms, habitat: hb }) {
       let rebuild = false;
-      if (l && l !== look) { look = l; rebuild = true; }
+      if (l && JSON.stringify(l) !== JSON.stringify(look)) { look = l; rebuild = true; }
       if (s != null && s !== stage) { stage = s; rebuild = true; }
       if (hb && hb !== habitat) { habitat = hb; if (!rebuild) setBackground(); }
       if (warms != null) opts.warms = warms;
@@ -550,13 +730,15 @@ export function createPet(canvas, opts) {
       if (a != null) asleep = a;
       if (sd != null) sad = sd;
     },
-    react(kind) { react = { kind, t0: clock.elapsedTime }; idle = null; },
+    react(kind) { react = { kind, t0: now() }; idle = null; },
+    manual(dt = 1 / 30) { running = false; cancelAnimationFrame(raf); manual = { t: clock.elapsedTime, dt }; },
+    step(n = 1) { for (let i = 0; i < n; i++) draw(); },
     dispose() {
       running = false; cancelAnimationFrame(raf); ro.disconnect();
       document.removeEventListener('visibilitychange', vis);
       canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerdown', onDown); window.removeEventListener('pointerup', onUp);
       disposables.forEach(x => x.dispose?.()); scene.background?.dispose?.(); env.dispose(); pmrem.dispose();
-      spGeo.dispose(); spMat.dispose(); shadow.geometry.dispose(); shadow.material.dispose(); ring.geometry.dispose(); ring.material.dispose();
+      spGeo.dispose(); spMat.dispose(); fGeo.dispose(); fMat.dispose(); zTex.dispose(); zzz.forEach(z => z.material.dispose()); shadow.geometry.dispose(); shadow.material.dispose(); ring.geometry.dispose(); ring.material.dispose();
       composer.dispose?.(); renderer.dispose();
     },
   };
