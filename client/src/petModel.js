@@ -20,7 +20,7 @@ export function loadPetModel(url) {
         if (!geo.attributes.normal) geo.computeVertexNormals();
         geo.computeBoundingBox();
         const map = mesh.material.map || null;
-        if (map) { map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; }
+        if (map) { map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; }
         resolve({ geo, map });
       }, undefined, reject);
     });
@@ -38,10 +38,8 @@ const v3 = a => `vec3(${n(a[0])},${n(a[1])},${n(a[2])})`;
 
 /* A material that bends the model. The uniforms are driven every frame by pet3d.js. */
 export function rigMaterial(map, rig) {
-  const m = new THREE.MeshPhysicalMaterial({
-    map, roughness: 0.48, clearcoat: 0.4, clearcoatRoughness: 0.35,
-    sheen: 0.3, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd9c2'),
-  });
+  // the painting carries the colours: a light satin finish, no sheen (it washed the reds out to pink)
+  const m = new THREE.MeshPhysicalMaterial({ map, roughness: 0.58, metalness: 0, clearcoat: 0.18, clearcoatRoughness: 0.45 });
   const u = { uFlap: { value: 0 }, uFold: { value: 0 }, uTail: { value: 0 }, uHead: { value: new THREE.Matrix3() } };
   const W = rig.wing, T = rig.tail, H = rig.head;
   m.onBeforeCompile = sh => {

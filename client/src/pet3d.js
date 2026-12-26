@@ -119,7 +119,7 @@ function gradientBg(top, mid, glow) {
 export function createPet(canvas, opts) {
   const T = textures();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   renderer.setPixelRatio(dpr);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92;
@@ -465,10 +465,11 @@ export function createPet(canvas, opts) {
       if (P !== mine) return;
       const { m, u } = rigMaterial(map, rig); keep(m);
       const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-      const k = 2.05 / size.y;
+      const k = 2.3 / size.y;
       const mesh = new THREE.Mesh(geo, m);
       mesh.scale.setScalar(k); mesh.position.set(-c.x * k, -1.0 - bb.min.y * k, -c.z * k);
       spinner.add(mesh); P.mesh = mesh; P.u = u; P.born = now();
+      lightFor(true);
     }).catch(() => { if (P === mine) { scene.remove(pet); disposables.splice(0).forEach(x => x.dispose?.()); P = {}; pet = buildCreature(); pet.userData.scale = [0.95, 0.82, 0.92, 1.0, 1.05][stage] || 1; pet.scale.setScalar(pet.userData.scale); scene.add(pet); } });
     if (st >= 3) {
       const aura = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: T.soft, color: col(L.glow), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));
@@ -481,12 +482,19 @@ export function createPet(canvas, opts) {
     return g;
   }
 
+  // painted (sculpted) companions already carry their shading in the texture: softer rim, a little less environment
+  function lightFor(sculpted) {
+    rim.intensity = sculpted ? 0.9 : 1.7; key.intensity = sculpted ? 1.6 : 1.45;
+    scene.environmentIntensity = sculpted ? 0.42 : 0.55; renderer.toneMappingExposure = sculpted ? 1.0 : 0.92;
+  }
+
   function build() {
+    lightFor(false);
     if (pet) scene.remove(pet);
     disposables.splice(0).forEach(x => x.dispose?.());
     P = {};
     pet = stage === 0 ? buildEgg() : look.model ? buildModel() : buildCreature();
-    const sc = [0.95, 0.82, 0.92, 1.0, 1.05][stage] || 1;
+    const sc = (P.model ? [1, 0.9, 0.95, 1.0, 1.04] : [0.95, 0.82, 0.92, 1.0, 1.05])[stage] || 1;
     pet.userData.scale = sc; pet.scale.setScalar(sc);
     scene.add(pet);
     setBackground();

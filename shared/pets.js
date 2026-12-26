@@ -9,7 +9,7 @@ export const SPECIES = [
     look: { body: '#ff7a3d', belly: '#ffd27a', accent: '#c2410c', eye: '#e08a2a', horns: 'dragon', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: true, glow: '#ffb347' },
     habitat: ['#3a1206', '#7a2a0c', '#ff8a3d'], likes: ['braise', 'piment', 'coeurlave'],
     // sculpted model (made from the card's painting) and where its wings, tail, head and mouth are
-    model: { url: '/pets/braise.glb', rig: {
+    model: { url: '/pets/braise-2.glb', rig: {
       wing: { x: [0.19, 0.27], z: [-0.15, -0.12, -0.01, 0.04], y: [-0.26, -0.2, 0.19, 0.22], hinge: [0.2, -0.05, -0.06] },
       tail: { z: [-0.13, -0.21], x: [0.18, 0.3], xz: [-0.11, -0.15], y: [-0.1, -0.05], pivot: [0.02, -0.3, -0.12] },
       head: { y: [0.0, 0.07], pivot: [0, 0.02, 0.03] },
