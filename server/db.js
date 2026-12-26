@@ -577,6 +577,16 @@ CREATE TABLE IF NOT EXISTS saga_rewards (user_id TEXT NOT NULL, saga TEXT NOT NU
 CREATE TABLE IF NOT EXISTS golden_told (slot TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now());
 -- V58: « Voyages »: the real places visited (their card, once)
 CREATE TABLE IF NOT EXISTS travel_cards (user_id TEXT NOT NULL, place TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, place));
+-- V59: companions (fantastic creatures to look after), their food, and the live feed of my people
+CREATE TABLE IF NOT EXISTS pets (id TEXT PRIMARY KEY, owner TEXT NOT NULL, species TEXT NOT NULL, name TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0, stage INTEGER NOT NULL DEFAULT 0, warms INTEGER NOT NULL DEFAULT 0,
+  sat REAL NOT NULL DEFAULT 70, joy REAL NOT NULL DEFAULT 70, nrg REAL NOT NULL DEFAULT 80, at TIMESTAMPTZ NOT NULL DEFAULT now(), nap_until TIMESTAMPTZ, born TIMESTAMPTZ NOT NULL DEFAULT now(),
+  feeds INTEGER NOT NULL DEFAULT 0, plays INTEGER NOT NULL DEFAULT 0, hugs INTEGER NOT NULL DEFAULT 0, last_play TIMESTAMPTZ, last_hug TIMESTAMPTZ, last_feed TIMESTAMPTZ,
+  xp_day TEXT, xp_today INTEGER NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT false, sitter TEXT, sit_req TEXT, sit_since TIMESTAMPTZ, sit_day TEXT, sit_coins INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS pets_owner ON pets(owner);
+CREATE INDEX IF NOT EXISTS pets_sitter ON pets(sitter);
+CREATE TABLE IF NOT EXISTS pet_food (user_id TEXT NOT NULL, food TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, food));
+CREATE TABLE IF NOT EXISTS activity (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, piece TEXT, icon TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS activity_user ON activity(user_id, at);
 CREATE TABLE IF NOT EXISTS story_views (
   story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

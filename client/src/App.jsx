@@ -293,6 +293,9 @@ export default function App() {
           if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
         }
         if (ev.kind === 'coins') { window.dispatchEvent(new Event('dm-coins')); return; }
+        // the live feed: a short banner for what my people just did (great pulls, stamps, companions)
+        if (ev.kind === 'activity') { window.dispatchEvent(new CustomEvent('dm-activity', { detail: ev })); if (ev.text) toast(`${ev.icon || '⚡'} ${ev.text}`, '', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); return; }
+        if (ev.kind === 'pet') { window.dispatchEvent(new Event('dm-pets')); return; }
         if (ev.kind === 'trade') { window.dispatchEvent(new Event('dm-trades')); window.dispatchEvent(new Event('dm-collect')); return; }
         if (ev.kind === 'message_game') { window.dispatchEvent(new CustomEvent('dm-msg-game', { detail: ev })); return; }
         if (ev.kind === 'game_turn' || ev.kind === 'attention') return; // the notification is enough

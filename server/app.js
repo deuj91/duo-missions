@@ -23,6 +23,7 @@ import { SERIES, ALL_PIECES, RARITY } from '../shared/collection.js';
 import { EPHEMERAL, eventActive, eventDates, BOOSTER_SIZE, BOOSTER_ODDS, SHINY_ODDS, LOGIN_TRACK, TITLES, titleOf, BOOSTER_PACKS, boosterPack, PRISM_ODDS, SAGA_REWARD_COINS } from '../shared/cards.js';
 import { goldenAt, GOLDEN_ODDS } from '../shared/golden.js';
 import { PLACES, placeOf, metres as placeDist, TRAVEL_COINS } from '../shared/travel.js';
+import { SPECIES, speciesOf, FOODS, foodOf, STAGES, HATCH_WARMS, XP_DAY, PLAY_COST, COOLDOWN, SITTER_COINS, SITTER_COINS_DAY, petNow, moodOf, careFactor, stageFor, temperOf } from '../shared/pets.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
 import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
 import { artPrompt } from '../shared/artPrompts.js';
@@ -3600,6 +3601,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       // a new saga card: its edition number, shown when it turns over (« 1er au monde ! »)
       const ed = isNew && p.id.startsWith('f-') ? (await db.query('SELECT count(*)::int AS n FROM collection_found WHERE piece=$1', [p.id]))[0] : null;
       cards.push({ id: p.id, name: p.name, e: p.e, r: p.r, series: p.series, shiny, isNew, ...(prism ? { prism: true } : {}), ...(ed ? { no: ed.n } : {}) });
+      if (prism) addActivity(user, 'pull', `a tiré une carte prismatique : ${p.name}`, { piece: p.id, icon: '◈' });
+      else if (p.r === 'legendaire') addActivity(user, 'pull', `a tiré une légendaire : ${p.name}`, { piece: p.id, icon: p.e });
     }
     await db.query('INSERT INTO boosters(user_id, key, cards) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [user.id, key, JSON.stringify(cards)]);
     return cards;
@@ -3646,6 +3649,211 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     await db.query('DELETE FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, key]);
     res.json({ cards: await openPack(req.user, key, st.n, 'rare') });
   });
+  /* ---------- the live feed of my people: the great pulls, the stamps, the sagas completed, the companions ---------- */
+  async function addActivity(user, kind, text, { piece = null, icon = null } = {}) {
+    try {
+      await db.query('INSERT INTO activity(id, user_id, kind, text, piece, icon) VALUES($1,$2,$3,$4,$5,$6)', [crypto.randomUUID(), user.id, kind, text, piece, icon]);
+      // live, without a phone notification: the feed and a small banner in the app of my people
+      notifyUsers(await peopleOf(user), { kind: 'activity', by: user.id, text: `${user.name} ${text}`, icon });
+    } catch (e) { logger.warn?.(`activité : ${e.message}`); }
+  }
+  app.get('/api/activity', auth, async (req, res) => {
+    const ids = [req.user.id, ...(await peopleOf(req.user))].slice(0, 300);
+    const rows = await db.query(`SELECT a.id, a.user_id, a.kind, a.text, a.piece, a.icon, a.at, u.name FROM activity a JOIN users u ON u.id=a.user_id
+      WHERE a.user_id = ANY($1) AND a.at > now() - interval '14 days' ORDER BY a.at DESC LIMIT 40`, [ids]);
+    res.json({ items: rows.map(r => ({ id: r.id, who: { id: r.user_id, name: r.name, me: r.user_id === req.user.id }, kind: r.kind, text: r.text, piece: r.piece, icon: r.icon, at: iso(r.at) })) });
+  });
+
+  /* ---------- companions ---------- */
+  const petLimit = limiter({ windowMs: 60_000, max: 90 });
+  async function spend(user, amount, key) {
+    if (!amount) return null;
+    await coinsOf(user);
+    return db.tx(async q => {
+      await q('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user.id]);
+      const [s2] = await q('SELECT COALESCE(SUM(amount),0) AS n FROM coin_log WHERE user_id=$1', [user.id]);
+      if (Number(s2.n) < amount) fail(402, `Il te manque ${amount - Number(s2.n)} pièces`);
+      await q('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3)', [user.id, key, -amount]);
+      return Number(s2.n) - amount;
+    });
+  }
+  const petView = (p, names = {}) => {
+    const sp = speciesOf(p.species), now = petNow(p), mood = moodOf(now);
+    const st = Math.min(p.stage, 4), next = STAGES[st + 1];
+    return { id: p.id, species: p.species, name: p.name, stage: st, stageName: STAGES[st].name, xp: p.xp, warms: p.warms, hatch: HATCH_WARMS,
+      next: st >= 1 && next ? { name: next.name, xp: next.xp, from: STAGES[st].xp } : null, ...now, mood, temper: temperOf(p), active: p.active, born: iso(p.born), owner: p.owner,
+      ownerName: names[p.owner] || null, sitter: p.sitter, sitterName: names[p.sitter] || null, sitReq: p.sit_req, sitReqName: names[p.sit_req] || null, sitSince: iso(p.sit_since),
+      cool: { play: p.last_play ? Math.max(0, Date.parse(p.last_play) + COOLDOWN.play - Date.now()) : 0, hug: p.last_hug ? Math.max(0, Date.parse(p.last_hug) + COOLDOWN.hug - Date.now()) : 0, feed: p.last_feed ? Math.max(0, Date.parse(p.last_feed) + COOLDOWN.feed - Date.now()) : 0 },
+      likes: sp?.likes || [] };
+  };
+  async function namesFor(rows) {
+    const ids = [...new Set(rows.flatMap(p => [p.owner, p.sitter, p.sit_req]).filter(Boolean))];
+    return ids.length ? Object.fromEntries((await db.query('SELECT id, name FROM users WHERE id = ANY($1)', [ids])).map(r => [r.id, r.name])) : {};
+  }
+  app.get('/api/pets', auth, async (req, res) => {
+    const mine = await db.query('SELECT * FROM pets WHERE owner=$1 ORDER BY active DESC, born', [req.user.id]);
+    const sitting = await db.query('SELECT * FROM pets WHERE sitter=$1 ORDER BY sit_since', [req.user.id]);
+    const asked = await db.query('SELECT * FROM pets WHERE sit_req=$1', [req.user.id]);
+    const names = await namesFor([...mine, ...sitting, ...asked]);
+    const food = Object.fromEntries((await db.query('SELECT food, n FROM pet_food WHERE user_id=$1 AND n>0', [req.user.id])).map(r => [r.food, r.n]));
+    res.json({ mine: mine.map(p => petView(p, names)), sitting: sitting.map(p => petView(p, names)), asked: asked.map(p => petView(p, names)),
+      species: SPECIES, foods: FOODS, food, stages: STAGES, coins: await coinsOf(req.user) });
+  });
+  app.post('/api/pets/adopt', auth, petLimit, async (req, res) => {
+    const sp = speciesOf(String(req.body?.species || ''));
+    if (!sp) fail(404, 'Compagnon introuvable');
+    const name = String(req.body?.name || '').trim().slice(0, 18) || sp.name.split(' ')[0];
+    const have = await db.query('SELECT species FROM pets WHERE owner=$1', [req.user.id]);
+    if (have.some(p => p.species === sp.id)) fail(409, `Tu as déjà un ${sp.name}`);
+    if (have.length >= 10) fail(409, '10 compagnons au maximum');
+    const id = crypto.randomUUID();
+    const coins = await spend(req.user, sp.price, `pet:${id}`);
+    await db.query('UPDATE pets SET active=false WHERE owner=$1', [req.user.id]);
+    await db.query('INSERT INTO pets(id, owner, species, name, active) VALUES($1,$2,$3,$4,true)', [id, req.user.id, sp.id, name]);
+    addActivity(req.user, 'pet', `a adopté un œuf de ${sp.name}`, { icon: sp.icon });
+    const [p] = await db.query('SELECT * FROM pets WHERE id=$1', [id]);
+    res.status(201).json({ pet: petView(p), coins });
+  });
+  app.post('/api/food/buy', auth, petLimit, async (req, res) => {
+    const f = foodOf(String(req.body?.food || ''));
+    if (!f || !f.price) fail(404, 'Nourriture introuvable');
+    const n = Math.max(1, Math.min(10, Math.floor(Number(req.body?.n) || 1)));
+    const coins = await spend(req.user, f.price * n, `food:${f.id}:${crypto.randomUUID()}`);
+    const [r] = await db.query('INSERT INTO pet_food(user_id, food, n) VALUES($1,$2,$3) ON CONFLICT (user_id, food) DO UPDATE SET n=pet_food.n+EXCLUDED.n RETURNING n', [req.user.id, f.id, n]);
+    res.json({ food: f.id, n: r.n, coins });
+  });
+  // the pet: its owner, or the friend looking after it
+  async function petFor(user, id) {
+    const [p] = await db.query('SELECT * FROM pets WHERE id=$1', [String(id)]);
+    if (!p) fail(404, 'Compagnon introuvable');
+    if (p.owner !== user.id && p.sitter !== user.id) fail(403, 'Ce compagnon n\'est pas à toi');
+    return p;
+  }
+  app.post('/api/pets/:id/act', auth, petLimit, async (req, res) => {
+    const act = String(req.body?.act || '');
+    if (!['warm', 'feed', 'play', 'hug', 'nap', 'wake'].includes(act)) fail(400, 'Action inconnue');
+    const p = await petFor(req.user, req.params.id), sp = speciesOf(p.species);
+    const now = Date.now(), s = petNow(p, now);
+    const out = { act };
+    let { sat, joy, nrg } = s, gain = 0, napUntil = s.napUntil, warms = p.warms, stage = p.stage;
+    const sets = {};
+    if (stage === 0) {
+      if (act !== 'warm') fail(409, 'C\'est encore un œuf : réchauffe-le pour qu\'il éclose');
+      warms += 1;
+      if (warms >= HATCH_WARMS) { stage = 1; out.hatched = true; sat = 70; joy = 85; nrg = 80; }
+    } else if (act === 'warm') fail(409, 'Il est déjà né !');
+    else if (act === 'nap') {
+      if (s.asleep) fail(409, 'Il dort déjà');
+      napUntil = new Date(now + 45 * 60e3).toISOString(); out.nap = napUntil;
+    } else if (act === 'wake') {
+      if (!s.asleep) fail(409, 'Il est déjà réveillé');
+      napUntil = null; joy -= 6;
+    } else {
+      if (s.asleep && act !== 'hug') fail(409, `${p.name} dort : laisse-le se reposer, ou réveille-le`);
+      const left = p[`last_${act}`] ? Date.parse(p[`last_${act}`]) + COOLDOWN[act] - now : 0;
+      if (left > 0) fail(429, act === 'play' ? `${p.name} reprend son souffle : encore ${Math.ceil(left / 60e3)} min` : act === 'hug' ? 'Encore un petit instant…' : 'Il mâche encore !');
+      if (act === 'feed') {
+        const f = foodOf(String(req.body?.food || 'biscuit'));
+        if (!f) fail(404, 'Nourriture introuvable');
+        if (s.sat >= 96) fail(409, `${p.name} n'a plus faim`);
+        if (f.price) {
+          const [r] = await db.query('UPDATE pet_food SET n=n-1 WHERE user_id=$1 AND food=$2 AND n>0 RETURNING n', [req.user.id, f.id]);
+          if (!r) fail(409, `Plus de ${f.name} : achète-en dans la boutique`);
+          out.left = r.n;
+        }
+        const fav = sp.likes.includes(f.id), k = fav ? 1.5 : 1;
+        sat += f.sat * k; joy += f.joy * k; nrg += f.nrg; gain = f.xp * k; out.fav = fav; out.food = f.id;
+        sets.feeds = p.feeds + 1; sets.last_feed = new Date(now).toISOString();
+      } else if (act === 'play') {
+        if (s.nrg < PLAY_COST + 4) fail(409, `${p.name} est trop fatigué pour jouer : une sieste ?`);
+        joy += 28; nrg -= PLAY_COST; sat -= 6; gain = 14;
+        sets.plays = p.plays + 1; sets.last_play = new Date(now).toISOString();
+      } else if (act === 'hug') {
+        joy += s.asleep ? 4 : 12; gain = s.asleep ? 2 : 6;
+        sets.hugs = p.hugs + 1; sets.last_hug = new Date(now).toISOString();
+      }
+    }
+    // growth: depends on how well it is looked after, capped each day
+    const day = dayOfTz(req.user.tz);
+    let xpToday = p.xp_day === day ? p.xp_today : 0, xp = p.xp;
+    if (gain) {
+      const g = Math.min(Math.round(gain * careFactor({ sat, joy, nrg })), Math.max(0, XP_DAY - xpToday));
+      xp += g; xpToday += g; out.xp = g; if (!g) out.capped = true;
+    }
+    const want = stageFor(xp);
+    // it grows only when it is well looked after at that moment (the next care will do it otherwise)
+    if (stage >= 1 && want > stage && careFactor({ sat, joy, nrg }) === 1) { stage = want; out.evolved = STAGES[stage].name; }
+    const c = x => Math.max(0, Math.min(100, x));
+    // the friend who looks after it earns a few coins for each care
+    if (p.sitter === req.user.id && ['feed', 'play', 'hug'].includes(act)) {
+      const sd = p.sit_day === day ? p.sit_coins : 0;
+      if (sd < SITTER_COINS_DAY) {
+        await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3)', [req.user.id, `sit:${p.id}:${crypto.randomUUID()}`, SITTER_COINS]);
+        sets.sit_day = day; sets.sit_coins = sd + SITTER_COINS; out.coins = SITTER_COINS;
+      }
+    }
+    const cols = { sat: c(sat), joy: c(joy), nrg: c(nrg), at: new Date(now).toISOString(), nap_until: napUntil, warms, stage, xp, xp_day: day, xp_today: xpToday, ...sets };
+    const keys = Object.keys(cols);
+    await db.query(`UPDATE pets SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')} WHERE id=$1`, [p.id, ...keys.map(k => cols[k])]);
+    const [np] = await db.query('SELECT * FROM pets WHERE id=$1', [p.id]);
+    const [ow] = await db.query('SELECT id, name, couple_id FROM users WHERE id=$1', [p.owner]);
+    if (out.hatched) addActivity(ow, 'pet', `a vu éclore ${p.name}, ${sp.name}`, { icon: sp.icon });
+    if (out.evolved) addActivity(ow, 'pet', `: ${p.name} est devenu ${out.evolved} !`, { icon: sp.icon });
+    // the owner knows how the friend looks after their pet
+    if (p.sitter === req.user.id && (out.evolved || out.hatched)) notifyUsers([p.owner], { kind: 'pet', by: req.user.id }, { title: `${sp.icon} ${p.name} grandit chez ${req.user.name}`, body: out.evolved ? `Il est devenu ${out.evolved} !` : 'Il est né !' });
+    else if (p.sitter === req.user.id) notifyUsers([p.owner], { kind: 'pet', by: req.user.id });
+    else if (p.sitter) notifyUsers([p.sitter], { kind: 'pet', by: req.user.id });
+    res.json({ pet: petView(np, await namesFor([np])), ...out });
+  });
+  app.post('/api/pets/:id/active', auth, async (req, res) => {
+    const p = await petFor(req.user, req.params.id);
+    if (p.owner !== req.user.id) fail(403, 'Ce compagnon n\'est pas à toi');
+    await db.query('UPDATE pets SET active=(id=$2) WHERE owner=$1', [req.user.id, p.id]);
+    res.json({ ok: true });
+  });
+  app.post('/api/pets/:id/rename', auth, async (req, res) => {
+    const p = await petFor(req.user, req.params.id);
+    if (p.owner !== req.user.id) fail(403, 'Ce compagnon n\'est pas à toi');
+    const name = String(req.body?.name || '').trim().slice(0, 18);
+    if (!name) fail(400, 'Donne-lui un nom');
+    await db.query('UPDATE pets SET name=$2 WHERE id=$1', [p.id, name]);
+    res.json({ name });
+  });
+  // leaving my pet with someone close who accepts; they look after it until it comes back
+  app.post('/api/pets/:id/entrust', auth, async (req, res) => {
+    const p = await petFor(req.user, req.params.id);
+    if (p.owner !== req.user.id) fail(403, 'Ce compagnon n\'est pas à toi');
+    if (p.sitter) fail(409, `${p.name} est déjà gardé`);
+    const to = String(req.body?.to || '');
+    if (!(await peopleOf(req.user)).includes(to)) fail(403, 'Tu ne peux le confier qu\'à tes proches');
+    await db.query('UPDATE pets SET sit_req=$2 WHERE id=$1', [p.id, to]);
+    const sp = speciesOf(p.species);
+    notifyUsers([to], { kind: 'pet', by: req.user.id }, { title: `${sp.icon} ${req.user.name} te confie ${p.name}`, body: 'Acceptes-tu de t\'en occuper pendant son absence ?' });
+    res.json({ ok: true });
+  });
+  app.post('/api/pets/:id/sit/:act', auth, async (req, res) => {
+    const [p] = await db.query('SELECT * FROM pets WHERE id=$1 AND sit_req=$2', [String(req.params.id), req.user.id]);
+    if (!p) fail(404, 'Demande introuvable');
+    const sp = speciesOf(p.species);
+    if (req.params.act === 'accept') {
+      await db.query('UPDATE pets SET sitter=$2, sit_req=NULL, sit_since=now() WHERE id=$1', [p.id, req.user.id]);
+      notifyUsers([p.owner], { kind: 'pet', by: req.user.id }, { title: `${sp.icon} ${req.user.name} garde ${p.name}`, body: 'Il est entre de bonnes mains' });
+      addActivity(req.user, 'pet', `garde ${p.name}, le ${sp.name} d'un proche`, { icon: sp.icon });
+    } else {
+      await db.query('UPDATE pets SET sit_req=NULL WHERE id=$1', [p.id]);
+      notifyUsers([p.owner], { kind: 'pet', by: req.user.id }, { title: `${req.user.name} ne peut pas garder ${p.name}`, body: 'Confie-le à quelqu\'un d\'autre' });
+    }
+    res.json({ ok: true });
+  });
+  app.post('/api/pets/:id/return', auth, async (req, res) => {
+    const p = await petFor(req.user, req.params.id);
+    if (!p.sitter && !p.sit_req) fail(409, 'Il est déjà à la maison');
+    await db.query('UPDATE pets SET sitter=NULL, sit_req=NULL, sit_since=NULL WHERE id=$1', [p.id]);
+    const other = req.user.id === p.owner ? p.sitter : p.owner;
+    if (other) notifyUsers([other], { kind: 'pet', by: req.user.id }, { title: `${speciesOf(p.species).icon} ${p.name} est rentré à la maison`, body: req.user.id === p.owner ? 'Merci de l\'avoir gardé !' : `${req.user.name} te le ramène` });
+    res.json({ ok: true });
+  });
+
   /* ---------- « Voyages »: go to a real place, get its card (the phone's position must be within its radius) ---------- */
   const travelLimit = limiter({ windowMs: 60_000, max: 30 });
   const posOf = q => { const lat = Number(q.lat), lng = Number(q.lng); return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null; };
@@ -3670,6 +3878,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const coins = TRAVEL_COINS[p.r] || 20;
     await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [req.user.id, `travel:${p.id}`, coins]);
     const [{ n }] = await db.query('SELECT count(*)::int AS n FROM travel_cards WHERE place=$1', [p.id]);
+    addActivity(req.user, 'travel', `a tamponné ${p.name} (${p.city})`, { piece: p.id, icon: p.icon });
     // who is with me (my partner) is told: a place visited together is a memory
     if (req.user.couple_id) notifyUsers((await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [req.user.couple_id, req.user.id])).map(r => r.id), { kind: 'collect', by: req.user.id }, { title: `${p.icon} ${req.user.name} a tamponné ${p.name}`, body: `${p.city}, ${p.country} · une carte Voyages de plus` });
     res.json({ card: { id: p.id, name: p.name, r: p.r, e: p.icon, series: 'voyages', isNew: true, no: n, city: p.city, country: p.country, text: p.text }, coins });
@@ -3687,6 +3896,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const last = sr.items[sr.items.length - 1];
     await giveCard(req.user.id, last.id, false, undefined, true);
     const title = TITLES.find(t => t.saga === sr.id);
+    addActivity(req.user, 'saga', `a complété ${sr.name} !`, { piece: last.id, icon: sr.icon });
     res.json({ coins: SAGA_REWARD_COINS, title: title?.name || null, card: { id: last.id, name: last.name, e: last.e, r: last.r, series: sr.id, prism: true, isNew: false } });
   });
   // a booster bought with coins

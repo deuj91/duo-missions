@@ -1,7 +1,7 @@
 // Service worker: installable app, instant start, and lock-screen notifications.
 // API calls come fresh from the server; a few read-only ones (the binder, the sagas, the events, my state) are
 // also kept, per account, so the app can still be opened and the collection looked at without internet.
-const CACHE = 'duo-missions-v19.0.0';
+const CACHE = 'duo-missions-v20.0.0';
 // the card paintings: their address changes when a card is painted again, so a copy on the phone is always right
 const ART_CACHE = 'loove-art-1';
 const ART_MAX = 1500;

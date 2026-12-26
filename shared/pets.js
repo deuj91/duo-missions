@@ -1,0 +1,114 @@
+/* Compagnons: ten fantastic creatures from the sagas, adopted with Loove coins, fed with fantastic food, played with,
+   cuddled. They grow (bébé → jeune → adulte → ancestral) when they are well looked after, rest when tired, and can be
+   left in the care of a friend or a partner who accepts. Everything that changes with time is computed here
+   (the same on the server and in the app). */
+
+// the look of each creature is built in 3D in the app (client/src/pet3d.js) from these parts and colours
+export const SPECIES = [
+  { id: 'braise', name: 'Dragon de Braise', saga: 'La Saga des Dragons', price: 0, r: 'commune', icon: '🐉',
+    look: { body: '#ff7a3d', belly: '#ffd27a', accent: '#c2410c', eye: '#3b1a05', horns: 'dragon', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: true, glow: '#ffb347' },
+    habitat: ['#3a1206', '#7a2a0c', '#ff8a3d'], likes: ['braise', 'piment', 'coeurlave'], text: 'Un petit dragon qui crache des étincelles quand il est content.' },
+  { id: 'givre', name: 'Dragonne de Givre', saga: 'Les Dragons de Givre', price: 600, r: 'rare', icon: '❄️',
+    look: { body: '#9fe6ff', belly: '#eafaff', accent: '#4fb3e8', eye: '#0b2a44', horns: 'crystal', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: false, glow: '#c8f4ff' },
+    habitat: ['#06192e', '#12406a', '#9fe6ff'], likes: ['flocon', 'aurore', 'baies'], text: 'Elle éternue des flocons et adore les nuits d\'aurore.' },
+  { id: 'phenix', name: 'Phénix Solaire', saga: 'L\'Empire du Soleil', price: 1200, r: 'epique', icon: '🔥',
+    look: { body: '#ffb020', belly: '#fff0b8', accent: '#e5482b', eye: '#3a1300', horns: 'none', wings: 'feather', tail: 'feather', ears: 'none', beak: true, crest: true, glow: '#ffd23f' },
+    habitat: ['#2a1300', '#7a3a05', '#ffc23d'], likes: ['soleil', 'pomme', 'braise'], text: 'Il renaît de ses cendres… et réclame son goûter.' },
+  { id: 'kitsune', name: 'Renard-Esprit', saga: 'Les Esprits Totems', price: 600, r: 'rare', icon: '🦊',
+    look: { body: '#f4f8ff', belly: '#ffffff', accent: '#3ee6ff', eye: '#10233a', horns: 'none', wings: 'none', tail: 'fox3', ears: 'fox', snout: true, glow: '#7affe0' },
+    habitat: ['#061a24', '#0f3d4f', '#7affe0'], likes: ['etoile', 'miel', 'baies'], text: 'Trois queues, un cœur immense, et beaucoup de malice.' },
+  { id: 'axolotl', name: 'Axolotl des Abysses', saga: 'Le Royaume des Abysses', price: 250, r: 'commune', icon: '🌊',
+    look: { body: '#ff9ec4', belly: '#ffe0ec', accent: '#ff4f9a', eye: '#2a0a1a', horns: 'none', wings: 'none', tail: 'axolotl', ears: 'none', gills: true, glow: '#7fdcff' },
+    habitat: ['#031a2a', '#07466a', '#3dd5ff'], likes: ['corail', 'lanterne', 'baies'], text: 'Il sourit tout le temps, même au fond des abysses.' },
+  { id: 'meca', name: 'Petit Méca', saga: 'Le Cœur des Mécas', price: 250, r: 'commune', icon: '🤖',
+    look: { body: '#e8a062', belly: '#ffe2bd', accent: '#6fd6ff', eye: '#6fd6ff', horns: 'antenna', wings: 'none', tail: 'none', ears: 'bolt', metal: true, screen: true, glow: '#6fd6ff' },
+    habitat: ['#141a2a', '#2d3a55', '#7fb2ff'], likes: ['ecrou', 'etincelle', 'miel'], text: 'Un robot de cuivre qui ronronne quand on le câline.' },
+  { id: 'licorne', name: 'Licorne des Nuages', saga: 'La Forêt Enchantée', price: 1200, r: 'epique', icon: '🦄',
+    look: { body: '#fbf7ff', belly: '#ffffff', accent: '#ff9ad5', eye: '#2a1840', horns: 'unicorn', wings: 'none', tail: 'mane', ears: 'cat', snout: true, mane: true, glow: '#ffc8f0' },
+    habitat: ['#1d1240', '#5b3aa0', '#ffb8e8'], likes: ['nuage', 'aurore', 'pomme'], text: 'Elle laisse un arc-en-ciel derrière elle quand elle court.' },
+  { id: 'hibou', name: 'Hibou des Arcanes', saga: 'Les Arcanes', price: 600, r: 'rare', icon: '🦉',
+    look: { body: '#7a4fd6', belly: '#d9c8ff', accent: '#ffd23f', eye: '#ffd23f', horns: 'none', wings: 'feather', tail: 'none', ears: 'tuft', beak: true, glow: '#c03dff' },
+    habitat: ['#120a2a', '#35206a', '#c08aff'], likes: ['champignon', 'lune', 'etoile'], text: 'Il lit dans les étoiles et connaît tous tes secrets.' },
+  { id: 'golem', name: 'Golem de Cristal', saga: 'Le Royaume de Cristal', price: 2500, r: 'legendaire', icon: '💎',
+    look: { body: '#5effd8', belly: '#c9fff2', accent: '#2a9d8f', eye: '#ffffff', horns: 'crystal', wings: 'none', tail: 'none', ears: 'none', crystal: true, glow: '#5effd8' },
+    habitat: ['#04191a', '#0b4a48', '#5effd8'], likes: ['cristal', 'lune', 'ecrou'], text: 'Un géant de cristal tout doux, qui brille quand il rêve.' },
+  { id: 'chatneon', name: 'Chat de Néo-Ville', saga: 'Les Nuits de Néo-Ville', price: 1200, r: 'epique', icon: '🐈‍⬛',
+    look: { body: '#463d6e', belly: '#6c6199', accent: '#ff2ea6', eye: '#3ee6ff', horns: 'none', wings: 'none', tail: 'cat', ears: 'cat', snout: true, stripes: true, glow: '#ff2ea6' },
+    habitat: ['#0d0820', '#2a0c4a', '#ff2ea6'], likes: ['lanterne', 'etincelle', 'corail'], text: 'Il dort le jour et brille de mille néons la nuit.' },
+];
+export const speciesOf = id => SPECIES.find(s => s.id === id) || null;
+
+// food: fantastic, each with its effects (satiety, joy, energy, growth); « biscuit » is free and always there
+export const FOODS = [
+  { id: 'biscuit', name: 'Biscuit d\'étoile', icon: '⭐', price: 0, sat: 18, joy: 2, nrg: 0, xp: 4, text: 'Le classique. Gratuit et toujours dans la poche.' },
+  { id: 'baies', name: 'Baies de lune', icon: '🫐', price: 12, sat: 25, joy: 8, nrg: 4, xp: 10, text: 'Elles brillent doucement dans le noir.' },
+  { id: 'braise', name: 'Braises dorées', icon: '🔥', price: 25, sat: 35, joy: 10, nrg: 10, xp: 16, text: 'Croustillantes, chaudes : le régal des dragons.' },
+  { id: 'piment', name: 'Piment volcanique', icon: '🌶️', price: 30, sat: 20, joy: 25, nrg: 15, xp: 18, text: 'Une flamme de joie, attention aux étincelles.' },
+  { id: 'coeurlave', name: 'Cœur de lave', icon: '❤️‍🔥', price: 80, sat: 50, joy: 30, nrg: 25, xp: 40, text: 'Un festin rare, cueilli au fond d\'un volcan.' },
+  { id: 'flocon', name: 'Flocons sucrés', icon: '❄️', price: 20, sat: 28, joy: 14, nrg: 6, xp: 14, text: 'Ils fondent sur la langue comme du sucre glace.' },
+  { id: 'aurore', name: 'Nectar d\'aurore', icon: '🌈', price: 60, sat: 30, joy: 35, nrg: 20, xp: 32, text: 'Récolté goutte à goutte dans les aurores boréales.' },
+  { id: 'soleil', name: 'Graines de soleil', icon: '🌻', price: 35, sat: 32, joy: 15, nrg: 20, xp: 20, text: 'Chaque graine garde un rayon de soleil.' },
+  { id: 'pomme', name: 'Pomme d\'or', icon: '🍎', price: 45, sat: 40, joy: 20, nrg: 12, xp: 24, text: 'Elle pousse dans le jardin des légendes.' },
+  { id: 'etoile', name: 'Poussière d\'étoile', icon: '✨', price: 40, sat: 15, joy: 30, nrg: 18, xp: 22, text: 'Une pincée, et les yeux se mettent à briller.' },
+  { id: 'miel', name: 'Miel de lune', icon: '🍯', price: 25, sat: 30, joy: 18, nrg: 8, xp: 15, text: 'Doux et doré, fait par les abeilles de la nuit.' },
+  { id: 'corail', name: 'Sushi de corail', icon: '🍣', price: 30, sat: 36, joy: 12, nrg: 10, xp: 17, text: 'La spécialité des abysses.' },
+  { id: 'lanterne', name: 'Poisson-lanterne', icon: '🐟', price: 35, sat: 38, joy: 16, nrg: 12, xp: 19, text: 'Il éclaire le ventre de celui qui le mange.' },
+  { id: 'ecrou', name: 'Écrous caramélisés', icon: '🔩', price: 20, sat: 30, joy: 12, nrg: 16, xp: 14, text: 'Croquants, au caramel d\'huile de cuivre.' },
+  { id: 'etincelle', name: 'Bonbons étincelle', icon: '⚡', price: 28, sat: 14, joy: 26, nrg: 30, xp: 16, text: 'Ça pétille et ça redonne de l\'énergie.' },
+  { id: 'nuage', name: 'Barbe à papa de nuage', icon: '☁️', price: 30, sat: 22, joy: 28, nrg: 8, xp: 17, text: 'Cueillie au-dessus de la forêt enchantée.' },
+  { id: 'champignon', name: 'Champignon lumineux', icon: '🍄', price: 22, sat: 26, joy: 16, nrg: 10, xp: 14, text: 'Il pousse là où les fées ont dansé.' },
+  { id: 'lune', name: 'Gâteau de lune', icon: '🥮', price: 50, sat: 42, joy: 22, nrg: 15, xp: 28, text: 'Fourré à la crème d\'étoile filante.' },
+  { id: 'cristal', name: 'Cristal sucré', icon: '💎', price: 55, sat: 40, joy: 18, nrg: 22, xp: 30, text: 'Il croque comme un bonbon et brille comme un diamant.' },
+];
+export const foodOf = id => FOODS.find(f => f.id === id) || null;
+
+export const STAGES = [
+  { id: 0, name: 'Œuf', xp: 0 },
+  { id: 1, name: 'Bébé', xp: 0 },
+  { id: 2, name: 'Jeune', xp: 250 },
+  { id: 3, name: 'Adulte', xp: 1000 },
+  { id: 4, name: 'Ancestral', xp: 3000 },
+];
+export const HATCH_WARMS = 3; // an egg hatches after being warmed 3 times
+export const XP_DAY = 260; // growth gained per day at most
+export const PLAY_COST = 12; // energy a game costs
+export const COOLDOWN = { play: 20 * 60e3, hug: 5 * 60e3, feed: 2 * 60e3 };
+export const SITTER_COINS = 5, SITTER_COINS_DAY = 40;
+
+// per hour: satiety and joy go down; energy goes down awake and comes back asleep
+const RATE = { sat: 5, joy: 3.5, nrg: 2.5, nrgSleep: 22 };
+const clamp = x => Math.max(0, Math.min(100, x));
+/** The pet now: stats moved on since « at », asleep or awake. sleepUntil: a nap started by tapping « Sieste ». */
+export function petNow(p, now = Date.now()) {
+  const t0 = Date.parse(p.at) || now, h = Math.max(0, (now - t0) / 3600e3);
+  const napEnd = p.nap_until ? Date.parse(p.nap_until) : 0;
+  const napH = napEnd > t0 ? Math.min(h, (napEnd - t0) / 3600e3) : 0;
+  const sat = clamp(p.sat - RATE.sat * h * (napH ? 0.5 : 1));
+  const joy = clamp(p.joy - RATE.joy * (h - napH));
+  let nrg = clamp(p.nrg + RATE.nrgSleep * napH - RATE.nrg * (h - napH));
+  // exhausted: it falls asleep on its own (and gets its energy back slowly)
+  const asleep = napEnd > now || nrg < 8;
+  if (nrg < 8 && napEnd <= now) nrg = clamp(nrg + 4 * Math.min(h, 3));
+  return { sat: Math.round(sat), joy: Math.round(joy), nrg: Math.round(nrg), asleep, napUntil: napEnd > now ? new Date(napEnd).toISOString() : null };
+}
+/** Its mood, from its needs: radieux, heureux, bien, triste, affamé, épuisé. */
+export function moodOf(s) {
+  if (s.sat < 20) return { id: 'faim', name: 'Affamé', smile: -0.6 };
+  if (s.nrg < 15) return { id: 'fatigue', name: 'Épuisé', smile: -0.2 };
+  const avg = (s.sat + s.joy + s.nrg) / 3;
+  if (s.joy < 25) return { id: 'triste', name: 'Triste', smile: -0.8 };
+  if (avg >= 80) return { id: 'radieux', name: 'Radieux', smile: 1 };
+  if (avg >= 60) return { id: 'heureux', name: 'Heureux', smile: 0.7 };
+  return { id: 'bien', name: 'Tranquille', smile: 0.25 };
+}
+/** How much of the growth an action gives: a pet well looked after grows, a neglected one hardly. */
+export const careFactor = s => { const avg = (s.sat + s.joy + s.nrg) / 3; return avg >= 60 ? 1 : avg >= 35 ? 0.5 : 0.2; };
+export const stageFor = xp => (xp >= 3000 ? 4 : xp >= 1000 ? 3 : xp >= 250 ? 2 : 1);
+/** Its temperament, from how it is looked after. */
+export function temperOf(p) {
+  const f = p.feeds || 0, pl = p.plays || 0, h = p.hugs || 0, n = f + pl + h;
+  if (n < 6) return null;
+  if (pl >= f && pl >= h) return 'Joueur';
+  if (h >= f && h >= pl) return 'Câlin';
+  return 'Gourmand';
+}

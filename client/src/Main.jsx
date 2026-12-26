@@ -56,7 +56,8 @@ import { PeopleDrawer } from './Circle.jsx';
 import { PLACE_TYPES } from './places.js';
 import { Sheet, Confirm, Lightbox, Avatar, useAvatar } from './ui.jsx';
 import { MapSky } from './Fete.jsx';
-import { EventHome } from './Engage.jsx';
+import { EventHome, ActivityFeed } from './Engage.jsx';
+const Companion = later(() => import('./Companion.jsx'));
 const Navigate = later(() => import('./Navigate.jsx'));
 import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressImage, statsFor, ACHIEVEMENTS, fanfare, reportError, canUseVectorMap, weekStartLocal, weekScore, recapLine, rankOf } from './lib.js';
 
@@ -92,6 +93,7 @@ const NAV_ICONS = {
   missions: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>',
   duo: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   collection: '<path d="M6 3h12l3 5-9 13L3 8z"/><path d="M3 8h18M9 3 7.5 8 12 21M15 3l1.5 5L12 21"/>',
+  pet: '<ellipse cx="12" cy="16" rx="4.6" ry="3.8"/><circle cx="5.8" cy="10.6" r="2"/><circle cx="9.4" cy="6.6" r="2.1"/><circle cx="14.6" cy="6.6" r="2.1"/><circle cx="18.2" cy="10.6" r="2"/>',
 };
 const NOBODY = { id: '', name: 'ton duo', slot: 'B' };
 const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false, mystery: false, bet: false, quest: false, steps: [] });
@@ -534,6 +536,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     } else if (m) openMission(m);
     else if (String(kind || '').startsWith('reward')) { setSheet(null); setTab('duo'); }
     else if (kind === 'sponsor' || kind === 'collect' || kind === 'duo-booster' || kind === 'golden') { setSheet(null); setSelected(null); setTab('collection'); }
+    else if (kind === 'pet') { setSheet(null); setSelected(null); setTab('pet'); }
   };
   useEffect(() => {
     const h = e => openRef.current?.(typeof e.detail === 'string' ? { id: e.detail } : e.detail || {});
@@ -577,7 +580,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     await api('POST', '/images', { kind: 'avatar', data });
   }, () => toast('Photo de profil mise à jour', ''));
 
-  const tabs = [['map', 'Carte'], ['missions', 'Missions'], ['collection', 'Collection'], ['duo', 'Nous']];
+  const tabs = [['map', 'Carte'], ['missions', 'Missions'], ['pet', 'Compagnon'], ['collection', 'Collection'], ['duo', 'Nous']];
   // pieces of the collection found and not yet looked at: a badge on the tab
   const [colNew, setColNew] = useState(0);
   useEffect(() => { const n = e => setColNew(c => Math.max(c, e.detail?.n || 0)); const z = () => setColNew(0); window.addEventListener('dm-collect', n); window.addEventListener('dm-collect-seen', z); return () => { window.removeEventListener('dm-collect', n); window.removeEventListener('dm-collect-seen', z); }; }, []);
@@ -855,11 +858,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && !isCouple && duo && (
-          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<><EventHome onGo={() => setTab('collection')} /><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /><TerritoryCard me={me} duo={duo} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
+          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /><TerritoryCard me={me} duo={duo} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
         )}
         {tab === 'duo' && !duo && <NoDuo me={me} />}
         {tab === 'duo' && isCouple && couplePartner && (
-          <DuoView recap={<><EventHome onGo={() => setTab('collection')} /><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /></>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
+          <DuoView recap={<><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /></>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}
@@ -883,6 +886,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           </DuoView>
         )}
         {tab === 'collection' && <section className="view collview" aria-label="Collection"><Collection /></section>}
+        {tab === 'pet' && <section className="view petview" aria-label="Compagnon"><Companion /></section>}
         {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={duo ? startCreate : () => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } }))} />}
       </main>
 

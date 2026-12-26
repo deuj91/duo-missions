@@ -3238,3 +3238,74 @@ test('v21 : carnet de voyage (sur place seulement, une fois), profil collectionn
     assert.match(artPrompt('v-santorin').prompt, /Santorini/);
   } finally { srv2.close(); }
 });
+
+test('v22 : compagnons (adopter, éclore, nourrir, jouer, sieste, grandir, confier à un proche) et fil d\'activité', async () => {
+  const app2 = createApp({ db, secret: 'test-secret', logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {} } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  try {
+    const a = (await c2('POST', '/api/auth/register', { email: 'v22a@v22.fr', name: 'Deuj', password: 'motdepasse1', birthYear: 1994 })).body.token;
+    const b = (await c2('POST', '/api/auth/register', { email: 'v22b@v22.fr', name: 'Lyna', password: 'motdepasse1', birthYear: 1995 })).body.token;
+    const ia = (await c2('GET', '/api/state', null, a)).body.me.id, ib = (await c2('GET', '/api/state', null, b)).body.me.id;
+    const code = (await c2('POST', '/api/couple', null, a)).body.code;
+    await c2('POST', '/api/couple/join', { code }, b);
+    let d = (await c2('GET', '/api/pets', null, a)).body;
+    assert.equal(d.species.length, 10); assert.ok(d.foods.length >= 15); assert.deepEqual(d.mine, []);
+    // ---- too expensive, then the free dragon
+    assert.equal((await c2('POST', '/api/pets/adopt', { species: 'golem' }, a)).status, 402);
+    const ad = await c2('POST', '/api/pets/adopt', { species: 'braise', name: 'Ember' }, a);
+    assert.equal(ad.status, 201); const id = ad.body.pet.id;
+    assert.equal(ad.body.pet.stage, 0); assert.equal(ad.body.pet.stageName, 'Œuf');
+    assert.equal((await c2('POST', '/api/pets/adopt', { species: 'braise' }, a)).status, 409);
+    // ---- an egg: warmed 3 times, it hatches; feeding an egg is refused
+    assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'feed' }, a)).status, 409);
+    await c2('POST', `/api/pets/${id}/act`, { act: 'warm' }, a); await c2('POST', `/api/pets/${id}/act`, { act: 'warm' }, a);
+    const h = (await c2('POST', `/api/pets/${id}/act`, { act: 'warm' }, a)).body;
+    assert.equal(h.hatched, true); assert.equal(h.pet.stage, 1); assert.equal(h.pet.stageName, 'Bébé');
+    // ---- feeding: the free biscuit; a bought favourite counts 1.5×; play costs energy; cooldowns
+    await db.query('UPDATE pets SET sat=40 WHERE id=$1', [id]);
+    const f1 = (await c2('POST', `/api/pets/${id}/act`, { act: 'feed', food: 'biscuit' }, a)).body;
+    assert.ok(f1.pet.sat >= 57 && f1.xp > 0);
+    assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'feed', food: 'braise' }, a)).status, 429, 'il mâche encore');
+    await db.query('UPDATE pets SET last_feed=NULL, sat=30 WHERE id=$1', [id]);
+    assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'feed', food: 'braise' }, a)).status, 409, 'pas de braises en stock');
+    await db.query(`INSERT INTO coin_log(user_id, key, amount) VALUES($1,'test:v22',500)`, [ia]);
+    const buy = (await c2('POST', '/api/food/buy', { food: 'braise', n: 2 }, a)).body;
+    assert.equal(buy.n, 2);
+    const f2 = (await c2('POST', `/api/pets/${id}/act`, { act: 'feed', food: 'braise' }, a)).body;
+    assert.equal(f2.fav, true); assert.equal(f2.left, 1);
+    const pl = (await c2('POST', `/api/pets/${id}/act`, { act: 'play' }, a)).body;
+    assert.ok(pl.pet.joy > 0); assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'play' }, a)).status, 429);
+    // ---- a nap: asleep, it can't play; woken up, it can
+    const nap = (await c2('POST', `/api/pets/${id}/act`, { act: 'nap' }, a)).body;
+    assert.equal(nap.pet.asleep, true);
+    await db.query('UPDATE pets SET last_play=NULL WHERE id=$1', [id]);
+    assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'play' }, a)).status, 409);
+    assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'wake' }, a)).body.pet.asleep, false);
+    // ---- growing: well looked after, it becomes « Jeune » at 250
+    await db.query('UPDATE pets SET xp=245, sat=90, joy=90, nrg=90, last_hug=NULL, xp_today=0 WHERE id=$1', [id]);
+    const ev = (await c2('POST', `/api/pets/${id}/act`, { act: 'hug' }, a)).body;
+    assert.equal(ev.evolved, 'Jeune'); assert.equal(ev.pet.stage, 2);
+    // neglected, it doesn't grow
+    await db.query('UPDATE pets SET xp=995, sat=10, joy=10, nrg=60, last_hug=NULL WHERE id=$1', [id]);
+    const ng = (await c2('POST', `/api/pets/${id}/act`, { act: 'hug' }, a)).body;
+    assert.equal(ng.evolved, undefined); assert.equal(ng.pet.mood.id, 'faim');
+    // ---- entrusting it to Lyna: she accepts, looks after it and earns coins; it comes back
+    assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'hug' }, b)).status, 403);
+    assert.equal((await c2('POST', `/api/pets/${id}/entrust`, { to: ib }, a)).status, 200);
+    assert.equal((await c2('GET', '/api/pets', null, b)).body.asked[0].name, 'Ember');
+    assert.equal((await c2('POST', `/api/pets/${id}/sit/accept`, {}, b)).status, 200);
+    const sb = (await c2('GET', '/api/pets', null, b)).body;
+    assert.equal(sb.sitting[0].id, id); assert.equal(sb.sitting[0].ownerName, 'Deuj');
+    await db.query('UPDATE pets SET last_hug=NULL WHERE id=$1', [id]);
+    assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'hug' }, b)).body.coins, 5);
+    assert.equal((await c2('GET', '/api/pets', null, a)).body.mine[0].sitterName, 'Lyna');
+    assert.equal((await c2('POST', `/api/pets/${id}/return`, {}, a)).status, 200);
+    assert.deepEqual((await c2('GET', '/api/pets', null, b)).body.sitting, []);
+    // ---- the live feed: Lyna sees what Deuj did
+    const feed = (await c2('GET', '/api/activity', null, b)).body.items;
+    assert.ok(feed.some(x => x.who.name === 'Deuj' && /éclore Ember/.test(x.text)));
+    assert.ok(feed.some(x => /Jeune/.test(x.text)));
+  } finally { srv2.close(); }
+});

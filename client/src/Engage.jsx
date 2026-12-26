@@ -203,3 +203,37 @@ export function EventHome({ onGo }) {
   );
 }
 
+
+const ago = iso => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60e3)); return m < 1 ? 'à l\'instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+/** « En direct de tes proches »: the great pulls, the stamps, the sagas completed and the companions, live. */
+export function ActivityFeed() {
+  const [items, setItems] = useState(null);
+  const [all, setAll] = useState(false);
+  const [fresh, setFresh] = useState(null);
+  usePhotos();
+  const load = () => api('GET', '/activity').then(d => setItems(d.items)).catch(() => {});
+  useEffect(() => {
+    load();
+    const r = e => { setFresh(Date.now()); load(); setTimeout(() => setFresh(null), 2500); void e; };
+    window.addEventListener('dm-activity', r);
+    return () => window.removeEventListener('dm-activity', r);
+  }, []);
+  useNow(60_000);
+  if (!items?.length) return null;
+  const list = all ? items : items.slice(0, 4);
+  return (
+    <section className={`feed${fresh ? ' pulse' : ''}`} aria-label="En direct de tes proches" data-testid="feed">
+      <div className="fd-h"><span className="fd-live" aria-hidden="true" /><b>En direct de tes proches</b></div>
+      <ul>
+        {list.map((x, i) => (
+          <li key={x.id} className={i === 0 && fresh ? 'new' : ''}>
+            <span className="fd-av" aria-hidden="true">{x.who.name.charAt(0).toUpperCase()}</span>
+            <span className="fd-tx"><span><b>{x.who.me ? 'Toi' : x.who.name}</b> {x.text}</span><small>{ago(x.at)}</small></span>
+            {x.piece && hasArt(x.piece) ? <span className="fd-art"><CardArt id={x.piece} still /></span> : x.icon ? <span className="fd-ic" aria-hidden="true">{x.icon}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {items.length > 4 && <button type="button" className="fd-more" onClick={() => setAll(!all)}>{all ? 'Voir moins' : `Voir tout (${items.length})`}</button>}
+    </section>
+  );
+}
