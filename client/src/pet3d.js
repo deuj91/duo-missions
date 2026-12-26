@@ -39,15 +39,22 @@ function normalFrom(w, h, drawHeight, strength = 2) {
 let TEX = null;
 function textures() {
   if (TEX) return TEX;
-  const scales = normalFrom(256, 256, (g, w) => {
-    const r = w / 8;
-    for (let row = -1; row < 9; row++) for (let i = -1; i < 9; i++) {
-      const x = i * r + (row % 2 ? r / 2 : 0), y = row * r * 0.75;
-      const gr = g.createRadialGradient(x, y + r * 0.1, r * 0.1, x, y, r * 0.62);
-      gr.addColorStop(0, '#fff'); gr.addColorStop(0.8, '#555'); gr.addColorStop(1, '#000');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 0.6, 0, TAU); g.fill();
+  const drawScales = (g, w) => {
+    const r = w / 10;
+    // rows from the top: each lower row overlaps the one above, every scale raised at its tip with a keel down its middle
+    for (let row = -2; row < 14; row++) for (let i = -1; i < 11; i++) {
+      const x = i * r + (row % 2 ? r / 2 : 0), y = row * r * 0.62;
+      g.save(); g.translate(x, y);
+      g.beginPath(); g.moveTo(-r * 0.52, -r * 0.35); g.quadraticCurveTo(-r * 0.55, r * 0.35, 0, r * 0.62); g.quadraticCurveTo(r * 0.55, r * 0.35, r * 0.52, -r * 0.35); g.closePath();
+      const gr = g.createLinearGradient(0, -r * 0.4, 0, r * 0.62); gr.addColorStop(0, '#202020'); gr.addColorStop(0.55, '#b0b0b0'); gr.addColorStop(0.85, '#ffffff'); gr.addColorStop(1, '#707070');
+      g.fillStyle = gr; g.fill();
+      g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = r * 0.06; g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = r * 0.07; g.beginPath(); g.moveTo(0, -r * 0.2); g.lineTo(0, r * 0.5); g.stroke();
+      g.restore();
     }
-  }, 3);
+  };
+  const scales = normalFrom(512, 512, drawScales, 4);
+  const scaleH = canvasTex(512, 512, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); drawScales(g, w); }, false);
   const fur = normalFrom(256, 256, g => {
     for (let i = 0; i < 2600; i++) {
       const x = Math.random() * 256, y = Math.random() * 256, l = 6 + Math.random() * 10, a = Math.PI / 2 + (Math.random() - 0.5) * 0.5;
@@ -73,9 +80,10 @@ function textures() {
     g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(c, 4); g.lineTo(c, w - 4); g.moveTo(4, c); g.lineTo(w - 4, c); g.stroke();
   });
   const soft = canvasTex(128, 128, (g, w) => { const c = w / 2, gr = g.createRadialGradient(c, c, 2, c, c, c); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
-  for (const t of [scales, fur, feathers]) t.repeat.set(4, 4);
+  for (const t of [fur, feathers]) t.repeat.set(4, 4);
+  for (const t of [scales, scaleH]) t.repeat.set(3.5, 2.8);
   plates.repeat.set(1, 3);
-  TEX = { scales, fur, plates, feathers, spark, soft };
+  TEX = { scales, scaleH, fur, plates, feathers, spark, soft };
   return TEX;
 }
 // the eye: a glossy iris painted like the cards (rim, gradient, pupil, sparkling lights)
@@ -155,7 +163,7 @@ export function createPet(canvas, opts) {
     let m;
     if (L.metal && kind !== 'plain' && kind !== 'glow') m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.85, roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.2, ...extra });
     else if (L.crystal && kind !== 'plain' && kind !== 'glow') m = new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: 0.08, transmission: 0.55, thickness: 0.6, ior: 1.45, iridescence: 0.6, clearcoat: 1, emissive: col(color).multiplyScalar(0.12), flatShading: true, ...extra });
-    else if (kind === 'scales') m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.35, sheen: 0.2, sheenColor: lighten(color, 0.4), normalMap: T.scales, normalScale: new THREE.Vector2(0.22, 0.22), ...extra });
+    else if (kind === 'scales') m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.35, sheen: 0.2, sheenColor: lighten(color, 0.4), normalMap: T.scales, normalScale: new THREE.Vector2(0.7, 0.7), displacementMap: T.scaleH, displacementScale: 0.04, displacementBias: -0.02, ...extra });
     else if (kind === 'fur') m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: lighten(color, 0.35), normalMap: T.fur, normalScale: new THREE.Vector2(0.45, 0.45), ...extra });
     else if (kind === 'feathers') m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.6, sheen: 0.4, sheenColor: lighten(color, 0.4), normalMap: T.feathers, normalScale: new THREE.Vector2(0.3, 0.3), ...extra });
     else if (kind === 'plates') m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.5, clearcoat: 0.3, normalMap: T.plates, normalScale: new THREE.Vector2(0.5, 0.5), ...extra });
@@ -166,24 +174,25 @@ export function createPet(canvas, opts) {
   }
   const G = g => keep(g);
   const mesh = (geo, m, p = [0, 0, 0], s = [1, 1, 1], r = [0, 0, 0]) => { const me = new THREE.Mesh(geo, m); me.position.set(...p); me.scale.set(...s); me.rotation.set(...r); return me; };
-  const ball = (rad, m, p, s, r) => mesh(G(new THREE.SphereGeometry(rad, 48, 32)), m, p, s, r);
+  const ball = (rad, m, p, s, r) => mesh(G(new THREE.SphereGeometry(rad, m.displacementMap ? 160 : 48, m.displacementMap ? 120 : 32)), m, p, s, r);
   // a tapered, curved horn/spike/tail: a tube whose radius shrinks to a point
   function taper(points, r0, m, seg = 24) {
     const curve = new THREE.CatmullRomCurve3(points.map(p => V(...p)));
-    const geo = new THREE.TubeGeometry(curve, seg, 1, 12, false);
+    const RAD = m.displacementMap ? 48 : 12; if (m.displacementMap) seg = Math.max(seg, 64);
+    const geo = new THREE.TubeGeometry(curve, seg, 1, RAD, false);
     const pos = geo.attributes.position, n = new THREE.Vector3(), c = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
-      const ring2 = Math.floor(i / 13), t = ring2 / seg; curve.getPointAt(Math.min(t, 1), c);
+      const ring2 = Math.floor(i / (RAD + 1)), t = ring2 / seg; curve.getPointAt(Math.min(t, 1), c);
       n.fromBufferAttribute(pos, i).sub(c).multiplyScalar(r0 * (1 - t * 0.96)); pos.setXYZ(i, c.x + n.x, c.y + n.y, c.z + n.z);
     }
     geo.computeVertexNormals();
     return new THREE.Mesh(G(geo), m);
   }
   // a smooth chibi body: a lathe profile (pear shape)
-  function bodyGeo(w = 0.62, h = 1.05) {
-    const pts = [];
-    for (let i = 0; i <= 24; i++) { const t = i / 24, a = t * Math.PI; const r = Math.sin(a) * w * (1 + 0.18 * Math.sin(a * 0.9 + 0.6) - 0.12 * t); pts.push(new THREE.Vector2(Math.max(0.001, r), -Math.cos(a) * h / 2)); }
-    return G(new THREE.LatheGeometry(pts, 64));
+  function bodyGeo(w = 0.62, h = 1.05, fine = false) {
+    const pts = [], N = fine ? 120 : 24;
+    for (let i = 0; i <= N; i++) { const t = i / N, a = t * Math.PI; const r = Math.sin(a) * w * (1 + 0.18 * Math.sin(a * 0.9 + 0.6) - 0.12 * t); pts.push(new THREE.Vector2(Math.max(0.001, r), -Math.cos(a) * h / 2)); }
+    return G(new THREE.LatheGeometry(pts, fine ? 192 : 64));
   }
 
   /* ---------- the egg ---------- */
@@ -218,8 +227,10 @@ export function createPet(canvas, opts) {
     const accM = skin(L.accent, kind === 'fur' ? 'fur' : 'gloss');
     const glowM = skin(L.glow, 'glow');
     const ivoryM = skin('#fff4dc', 'gloss');
+    // small parts (legs, eyelids) keep a smooth skin of the same colour
+    const smoothM = bodyM.displacementMap ? skin(L.body, 'gloss', { roughness: 0.4, clearcoat: 0.5 }) : bodyM;
     const headR = 0.55 - grown * 0.06, bodyH = 1.0 + grown * 0.22;
-    const body = mesh(L.crystal ? G(new THREE.IcosahedronGeometry(0.62, 2)) : bodyGeo(0.6 + grown * 0.04, bodyH), bodyM, [0, 0.56 + grown * 0.08, 0], [1, 1, 0.95]);
+    const body = mesh(L.crystal ? G(new THREE.IcosahedronGeometry(0.62, 2)) : bodyGeo(0.6 + grown * 0.04, bodyH, !!bodyM.displacementMap), bodyM, [0, 0.56 + grown * 0.08, 0], [1, 1, 0.95]);
     g.add(body);
     const belly = ball(0.46, bellyM, [0, 0.52 + grown * 0.06, 0.26], [0.85, 0.95 + grown * 0.15, 0.55]); g.add(belly);
     belly.userData.sy = belly.scale.y;
@@ -232,13 +243,15 @@ export function createPet(canvas, opts) {
         legs.add(mesh(G(new THREE.CapsuleGeometry(0.045, 0.16, 6, 12)), lm, [x, y + 0.04, z]));
         for (const a of [-0.5, 0, 0.5]) legs.add(mesh(G(new THREE.CapsuleGeometry(0.025, 0.1, 4, 8)), lm, [x + Math.sin(a) * 0.06, 0.02, z + 0.06], [1, 1, 1], [Math.PI / 2, 0, a]));
       } else {
-        legs.add(mesh(G(new THREE.CapsuleGeometry(0.13, 0.12, 8, 18)), bodyM, [x, y, z]));
+        legs.add(mesh(G(new THREE.CapsuleGeometry(0.13, 0.12, 8, 18)), smoothM, [x, y, z]));
         if (L.horns === 'unicorn') legs.add(mesh(G(new THREE.CylinderGeometry(0.11, 0.12, 0.08, 20)), skin('#ffd36b', 'gloss', { metalness: 0.6 }), [x, 0.04, z]));
         else if (z > 0 && !L.metal && !L.crystal) for (const c of [-0.06, 0, 0.06]) legs.add(mesh(G(new THREE.ConeGeometry(0.025, 0.07, 10)), ivoryM, [x + c, 0.04, z + 0.12], [1, 1, 1], [Math.PI / 2.4, 0, 0]));
       }
     }
     const head = new THREE.Group(); head.position.set(0, 1.28 + grown * 0.2, 0.12); g.add(head);
-    head.add(L.crystal ? mesh(G(new THREE.IcosahedronGeometry(headR, 2)), bodyM) : ball(headR, bodyM, [0, 0, 0], [1.08, 0.96, 1]));
+    // the head keeps finer scales than the body
+    const headM = bodyM.displacementMap ? skin(L.body, 'scales', { displacementScale: 0.018, displacementBias: -0.009 }) : bodyM;
+    head.add(L.crystal ? mesh(G(new THREE.IcosahedronGeometry(headR, 2)), bodyM) : ball(headR, headM, [0, 0, 0], [1.08, 0.96, 1]));
     let screen = null, mouth = null, mouthOpen = null;
     const lids = [], pupils = [], eyeGroups = [], shut = [];
     if (L.screen) {
@@ -277,7 +290,7 @@ export function createPet(canvas, opts) {
         const eb = ball(er, eyeM, [0, 0, 0], [1, 1.12, 0.7]); eb.rotation.y = -Math.PI / 2; e.add(eb); pupils.push(eb);
         e.add(ball(er * 0.16, skin('#ffffff', 'glow', { emissiveIntensity: 1.2 }), [-er * 0.32, er * 0.38, er * 0.62]));
         const lid = new THREE.Group(); e.add(lid);
-        lid.add(mesh(G(new THREE.SphereGeometry(er * 1.08, 32, 16, 0, TAU, 0, Math.PI / 2)), bodyM, [0, 0, 0], [1, 1.12, 0.78]));
+        lid.add(mesh(G(new THREE.SphereGeometry(er * 1.08, 32, 16, 0, TAU, 0, Math.PI / 2)), smoothM, [0, 0, 0], [1, 1.12, 0.78]));
         lid.rotation.x = -1.35; lids.push(lid);
         e.add(mesh(G(new THREE.TorusGeometry(er * 1.02, 0.012, 6, 32, Math.PI)), skin('#1a0f1e', 'plain'), [0, 0.01, 0.02], [1, 1.12, 0.7]));
       }
