@@ -8,16 +8,14 @@ export const SPECIES = [
   { id: 'braise', name: 'Dragon de Braise', saga: 'La Saga des Dragons', price: 0, r: 'commune', icon: '🐉',
     look: { body: '#ff7a3d', belly: '#ffd27a', accent: '#c2410c', eye: '#e08a2a', horns: 'dragon', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: true, glow: '#ffb347' },
     habitat: ['#3a1206', '#7a2a0c', '#ff8a3d'], likes: ['braise', 'piment', 'coeurlave'],
-    // sculpted model (made from the card's painting) and where its wings, tail, head and mouth are
-    model: { url: '/pets/braise-2.glb', rig: {
-      wing: { x: [0.19, 0.27], z: [-0.15, -0.12, -0.01, 0.04], y: [-0.26, -0.2, 0.19, 0.22], hinge: [0.2, -0.05, -0.06] },
-      tail: { z: [-0.13, -0.21], x: [0.18, 0.3], xz: [-0.11, -0.15], y: [-0.1, -0.05], pivot: [0.02, -0.3, -0.12] },
-      head: { y: [0.0, 0.07], pivot: [0, 0.02, 0.03] },
-      mouth: [0, 0.13, 0.29],
-    } }, text: 'Un petit dragon qui crache des étincelles quand il est content.' },
+    // its card painting, brought to life (see client/src/petPaint.js)
+    paint: {url: '/pets/braise-paint.webp', rig: '/pets/braise-rig.webp', aspect: 0.9291, hingeL: [0.2471, 0.5069], hingeR: [0.592, 0.5223], tail: [0.6285, 0.7658], neck: [0.4345, 0.5223], mouth: [0.3599, 0.4299], eyes: [[0.2521, 0.3128, 0.073, 0.077], [0.5174, 0.3082, 0.0829, 0.0801]], lid: '#fa5d4b', lash: '#4a1408'}, text: 'Un petit dragon qui crache des étincelles quand il est content.' },
   { id: 'givre', name: 'Dragonne de Givre', saga: 'Les Dragons de Givre', price: 600, r: 'rare', icon: '❄️',
-    look: { body: '#9fe6ff', belly: '#eafaff', accent: '#4fb3e8', eye: '#3a9be8', horns: 'crystal', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: false, glow: '#c8f4ff' },
-    habitat: ['#06192e', '#12406a', '#9fe6ff'], likes: ['flocon', 'aurore', 'baies'], text: 'Elle éternue des flocons et adore les nuits d\'aurore.' },
+    look: { body: '#9fe6ff', belly: '#eafaff', accent: '#4fb3e8', eye: '#3a9be8', horns: 'crystal', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: false, glow: '#c8f4ff', breath: 'frost' },
+    habitat: ['#06192e', '#12406a', '#9fe6ff'], likes: ['flocon', 'aurore', 'baies'], text: 'Elle éternue des flocons et adore les nuits d\'aurore.',
+    // its card painting, brought to life (see client/src/petPaint.js)
+    paint: {url: '/pets/givre-paint.webp', rig: '/pets/givre-rig.webp', aspect: 1.0535, hingeL: [0.3802, 0.5501], hingeR: [0.6198, 0.5501], tail: [0.6901, 0.8834], neck: [0.5, 0.5309], mouth: [0.5, 0.4486], eyes: [[0.3841, 0.3443, 0.0651, 0.0768], [0.6198, 0.3443, 0.0651, 0.0768]], lid: '#c6def1', lash: '#1f3a66'},
+  },
   { id: 'phenix', name: 'Phénix Solaire', saga: 'L\'Empire du Soleil', price: 1200, r: 'epique', icon: '🔥',
     look: { body: '#ffb020', belly: '#fff0b8', accent: '#e5482b', eye: '#e8641e', horns: 'none', wings: 'feather', tail: 'feather', ears: 'none', beak: true, crest: true, glow: '#ffd23f' },
     habitat: ['#2a1300', '#7a3a05', '#ffc23d'], likes: ['soleil', 'pomme', 'braise'], text: 'Il renaît de ses cendres… et réclame son goûter.' },
@@ -44,7 +42,7 @@ export const SPECIES = [
     habitat: ['#0d0820', '#2a0c4a', '#ff2ea6'], likes: ['lanterne', 'etincelle', 'corail'], text: 'Il dort le jour et brille de mille néons la nuit.' },
 ];
 // the 3D view only receives the look: it carries the sculpted model too
-for (const s of SPECIES) if (s.model) s.look.model = s.model;
+for (const s of SPECIES) { if (s.model) s.look.model = s.model; if (s.paint) s.look.paint = s.paint; }
 export const speciesOf = id => SPECIES.find(s => s.id === id) || null;
 
 // food: fantastic, each with its effects (satiety, joy, energy, growth); « biscuit » is free and always there

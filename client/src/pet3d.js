@@ -9,6 +9,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { loadPetModel, rigMaterial, mouthOf } from './petModel.js';
+import { loadPaint, paintMesh, paintMouth } from './petPaint.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -168,7 +169,8 @@ export function createPet(canvas, opts) {
       fPos[i * 3] += fVel[i * 3] * dt; fPos[i * 3 + 1] += fVel[i * 3 + 1] * dt; fPos[i * 3 + 2] += fVel[i * 3 + 2] * dt;
       fVel[i * 3] *= 0.95; fVel[i * 3 + 2] *= 0.95; fVel[i * 3 + 1] = fVel[i * 3 + 1] * 0.95 + 0.9 * dt;
       // white-yellow at the mouth, orange, then red as it fades
-      fCol[i * 3] = 1.6 * l; fCol[i * 3 + 1] = (0.18 + 0.85 * l * l) * l; fCol[i * 3 + 2] = 0.5 * l * l * l * l;
+      if (look.breath === 'frost') { fCol[i * 3] = 0.75 * l; fCol[i * 3 + 1] = 1.05 * l; fCol[i * 3 + 2] = 1.6 * l; } // icy breath: white-blue sparkles
+      else { fCol[i * 3] = 1.6 * l; fCol[i * 3 + 1] = (0.18 + 0.85 * l * l) * l; fCol[i * 3 + 2] = 0.5 * l * l * l * l; }
     }
     fGeo.attributes.position.needsUpdate = true; fGeo.attributes.color.needsUpdate = true;
     return any;
@@ -483,9 +485,36 @@ export function createPet(canvas, opts) {
   }
 
   // painted (sculpted) companions already carry their shading in the texture: softer rim, a little less environment
-  function lightFor(sculpted) {
+  function lightFor(sculpted, painted = false) {
+    // the painting keeps its own colours: a neutral tone curve instead of the filmic one
+    renderer.toneMapping = painted ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
     rim.intensity = sculpted ? 0.9 : 1.7; key.intensity = sculpted ? 1.6 : 1.45;
     scene.environmentIntensity = sculpted ? 0.42 : 0.55; renderer.toneMappingExposure = sculpted ? 1.0 : 0.92;
+  }
+
+  /* A painted companion: its card illustration on a relief surface, bent by its rig (see petPaint.js). */
+  function buildPaint() {
+    const g = new THREE.Group();
+    const spinner = new THREE.Group(); spinner.position.y = 1.0; g.add(spinner);
+    const L = look, st = stage, paint = L.paint;
+    P = { model: true, paint, spinner, mesh: null, u: null, h: { x: 0, y: 0, z: 0 }, headM: new THREE.Matrix3(), born: 0, blink: 0, nextBlink: 2 };
+    const mine = P;
+    loadPaint(paint).then(([map, rigTex]) => {
+      if (P !== mine) return;
+      const { mesh, u, m, geo } = paintMesh(paint, map, rigTex); keep(m); keep(geo);
+      mesh.position.y = -1.0;
+      spinner.add(mesh); P.mesh = mesh; P.u = u; P.born = now();
+      lightFor(true, true);
+    }).catch(() => { if (P === mine) { scene.remove(pet); disposables.splice(0).forEach(x => x.dispose?.()); P = {}; pet = buildCreature(); pet.userData.scale = [0.95, 0.82, 0.92, 1.0, 1.05][stage] || 1; pet.scale.setScalar(pet.userData.scale); scene.add(pet); } });
+    if (st >= 3) {
+      const aura = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: T.soft, color: col(L.glow), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));
+      aura.scale.set(3.6, 3.6, 1); aura.position.set(0, 1.1, -0.8); g.add(aura); P.aura = aura;
+    }
+    if (st >= 4) {
+      const halo = mesh(G(new THREE.TorusGeometry(0.32, 0.022, 10, 64)), skin('#ffe08a', 'glow', { emissiveIntensity: 2.6 }), [0, 0, 0], [1, 1, 1], [Math.PI / 2.3, 0, 0]);
+      spinner.add(halo); halo.position.y = 1.4; P.halo = halo;
+    }
+    return g;
   }
 
   function build() {
@@ -493,7 +522,7 @@ export function createPet(canvas, opts) {
     if (pet) scene.remove(pet);
     disposables.splice(0).forEach(x => x.dispose?.());
     P = {};
-    pet = stage === 0 ? buildEgg() : look.model ? buildModel() : buildCreature();
+    pet = stage === 0 ? buildEgg() : look.paint ? buildPaint() : look.model ? buildModel() : buildCreature();
     const sc = (P.model ? [1, 0.9, 0.95, 1.0, 1.04] : [0.95, 0.82, 0.92, 1.0, 1.05])[stage] || 1;
     pet.userData.scale = sc; pet.scale.setScalar(sc);
     scene.add(pet);
@@ -596,11 +625,27 @@ export function createPet(canvas, opts) {
     const pop = born < 1 ? 1 - Math.pow(1 - born, 3) * Math.cos(born * 7) : 1;
     if (P.mesh) P.mesh.visible = born > 0;
     sx *= pop; sy *= pop;
-    pet.position.x = px; pet.rotation.y = spin + extraSpin;
-    P.spinner.rotation.set(pitch, 0, roll);
+    pet.position.x = px;
+    if (P.paint) {
+      // a painting turns only so far (its relief shows), then springs back; a flip is a roll in its own plane
+      const yaw = spin + extraSpin * 0.45;
+      pet.rotation.y = 0.5 * Math.tanh(yaw / 0.5);
+      if (drag === null) spin *= 0.92;
+      P.spinner.rotation.set(0, 0, pitch * (react && (react.kind === 'salto' || react.kind === 'play') ? 1 : 0) + roll * 0.6);
+    } else { pet.rotation.y = spin + extraSpin; P.spinner.rotation.set(pitch, 0, roll); }
     P.h.x = lerp(P.h.x, hx, 0.12); P.h.y = lerp(P.h.y, hy, 0.12); P.h.z = lerp(P.h.z, hz, 0.08);
     euler.set(P.h.x, P.h.y, P.h.z); P.headM.setFromMatrix4(m4.makeRotationFromEuler(euler));
-    if (P.u) { P.u.uFlap.value = flap; P.u.uFold.value = fold; P.u.uTail.value = tail; P.u.uHead.value.copy(P.headM); }
+    if (P.u && P.paint) {
+      // blinking now and then; eyes shut while asleep, half-closed when sad
+      P.nextBlink -= dt;
+      if (P.nextBlink <= 0) { P.blinkT = t; P.nextBlink = 2.5 + Math.random() * 3.5; }
+      const bk = P.blinkT != null ? Math.max(0, 1 - Math.abs((t - P.blinkT) / 0.09 - 1)) : 0;
+      const lidTarget = asleep ? 1 : Math.max(bk, sad ? 0.42 : 0);
+      P.blink = asleep || sad ? lerp(P.blink, lidTarget, 0.12) : lidTarget;
+      const uu = P.u;
+      uu.uFlap.value = flap; uu.uFold.value = fold; uu.uTail.value = tail;
+      uu.uYaw.value = P.h.y; uu.uPitch.value = P.h.x; uu.uRoll.value = P.h.z * 0.6 + P.h.y * 0.12; uu.uBlink.value = P.blink;
+    } else if (P.u) { P.u.uFlap.value = flap; P.u.uFold.value = fold; P.u.uTail.value = tail; P.u.uHead.value.copy(P.headM); }
     if (P.aura) P.aura.material.opacity = 0.38 + Math.sin(t * 1.4) * 0.14;
     if (P.halo) P.halo.rotation.z = t * 0.8;
     // flames from the mouth, in the direction the head points
@@ -608,12 +653,15 @@ export function createPet(canvas, opts) {
     if (P.mesh && fire > 0) {
       pet.position.y = y; pet.scale.set(pet.userData.scale * sx, pet.userData.scale * sy, pet.userData.scale * sx);
       pet.updateMatrixWorld(true);
-      mouthOf(P.rig, P.headM, mPos, mDir);
-      P.mesh.localToWorld(mPos); mDir.transformDirection(P.mesh.matrixWorld);
+      if (P.paint) {
+        paintMouth(P.paint, P.u, mPos); P.mesh.localToWorld(mPos);
+        const sd = react?.side || (pet.rotation.y < 0 ? -1 : 1);
+        mDir.set(sd * 0.85, 0.12, 0.5).normalize();
+      } else { mouthOf(P.rig, P.headM, mPos, mDir); P.mesh.localToWorld(mPos); mDir.transformDirection(P.mesh.matrixWorld); }
       emitFire(Math.max(1, Math.round(dt * 220 * fire)), mPos, mDir, 0.8 + fire * 0.4);
       fireLight.position.copy(mPos).addScaledVector(mDir, 0.4);
     }
-    fireLight.intensity = fireOn * 2.5;
+    fireLight.intensity = fireOn * 2.5; fireLight.color.set(look.breath === 'frost' ? 0x9fd8ff : 0xff8a2a);
     // z's above its head while it sleeps
     zzz.forEach((z, i) => {
       if (!asleep) { z.material.opacity = 0; return; }
