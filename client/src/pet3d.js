@@ -629,7 +629,7 @@ export function createPet(canvas, opts) {
     if (P.paint) {
       // a painting turns only so far (its relief shows), then springs back; a flip is a roll in its own plane
       const yaw = spin + extraSpin * 0.45;
-      pet.rotation.y = 0.5 * Math.tanh(yaw / 0.5);
+      pet.rotation.y = 0.32 * Math.tanh(yaw / 0.6);
       if (drag === null) spin *= 0.92;
       P.spinner.rotation.set(0, 0, pitch * (react && (react.kind === 'salto' || react.kind === 'play') ? 1 : 0) + roll * 0.6);
     } else { pet.rotation.y = spin + extraSpin; P.spinner.rotation.set(pitch, 0, roll); }
@@ -789,6 +789,7 @@ export function createPet(canvas, opts) {
     react(kind) { react = { kind, t0: now() }; idle = null; },
     manual(dt = 1 / 30) { running = false; cancelAnimationFrame(raf); manual = { t: clock.elapsedTime, dt }; },
     step(n = 1) { for (let i = 0; i < n; i++) draw(); },
+    turn(v) { spin = v; },
     dispose() {
       running = false; cancelAnimationFrame(raf); ro.disconnect();
       document.removeEventListener('visibilitychange', vis);

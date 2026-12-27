@@ -35,8 +35,14 @@ head = poly_mask(R['head'], 10) * (1 - wing)
 # depth: an inflated body (distance to the edge), wings and tail pushed back
 body = (inside * (1 - wing) * (1 - tail) > 0.5).astype(np.uint8)
 dt = cv2.distanceTransform(body, cv2.DIST_L2, 5); dt = np.sqrt(dt / max(dt.max(), 1))
-dt = cv2.GaussianBlur(dt, (0, 0), 8)
-depth = np.clip(0.45 + 0.55 * dt - 0.35 * wing - 0.2 * tail, 0, 1)
+dt = cv2.GaussianBlur(dt, (0, 0), 14)
+# the head is a smooth rounded dome (like a ball), so the face keeps its shape when it turns
+hp = np.array(R['head'], np.float32); hx0, hy0 = hp.min(0); hx1, hy1 = hp.max(0)
+hcx, hcy, hrx, hry = (hx0 + hx1) / 2, (hy0 + hy1) / 2 + (hy1 - hy0) * 0.08, (hx1 - hx0) / 2 * 1.05, (hy1 - hy0) / 2 * 1.1
+dome = np.sqrt(np.clip(1 - ((xx - hcx) / hrx) ** 2 - ((yy - hcy) / hry) ** 2, 0, 1))
+headDepth = 0.55 + 0.45 * dome
+bodyDepth = 0.45 + 0.45 * dt
+depth = np.clip(bodyDepth * (1 - head) + headDepth * head - 0.3 * wing - 0.15 * tail, 0, 1)
 # outside the creature, carry the edge depth outwards: no cliff at the silhouette (it made saw-tooth edges when turning)
 filled = np.where(inside > 0, depth, 0).astype(np.float32); have = (inside > 0).astype(np.float32)
 for _ in range(40):
