@@ -102,7 +102,9 @@ function Adopt({ d, onDone, onClose }) {
   const [r, rc] = RAR[sp.r];
   return (
     <div className="adopt" data-noswipe style={{ '--h1': sp.habitat[0], '--h2': sp.habitat[1], '--h3': sp.habitat[2] }} data-testid="adopt"
-      onTouchStart={e => { touch.current = e.touches[0].clientX; }} onTouchEnd={e => { const dx = e.changedTouches[0].clientX - (touch.current ?? 0); if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1); }}>
+      // swiping changes companion, except on the companion itself: there the finger spins it
+      onTouchStart={e => { touch.current = e.target.closest?.('.ad-stage') ? null : e.touches[0].clientX; }}
+      onTouchEnd={e => { if (touch.current == null) return; const dx = e.changedTouches[0].clientX - touch.current; touch.current = null; if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1); }}>
       <div className="ad-main">
       <div className="ad-top">
         <span className="ad-k">{d.mine.length ? 'Adopter un compagnon' : 'Choisis ton premier compagnon'}</span>

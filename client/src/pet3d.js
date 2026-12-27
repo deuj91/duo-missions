@@ -517,19 +517,26 @@ export function createPet(canvas, opts) {
   }
   build();
 
-  let target = { x: 0, y: 0 }, spin = -0.3, drag = null;
+  // drag with a finger to spin it all the way round; it keeps its momentum, then settles facing you
+  let target = { x: 0, y: 0 }, spin = -0.3, drag = null, spinVel = 0, dragged = 0;
   const onMove = e => {
     const r = canvas.getBoundingClientRect();
     target = { x: ((e.clientX - r.left) / r.width - 0.5) * 2, y: ((e.clientY - r.top) / r.height - 0.5) * 2 };
-    if (drag != null) { spin += (e.clientX - drag) * 0.012; drag = e.clientX; }
+    if (drag != null) {
+      const d = (e.clientX - drag) * 0.014;
+      spin += d; spinVel = spinVel * 0.5 + d * 0.5; dragged += Math.abs(e.clientX - drag); drag = e.clientX;
+    }
   };
   let tap = null;
-  const onDown = e => { drag = e.clientX; tap = { x: e.clientX, y: e.clientY, t: performance.now() }; };
+  // a spin is not a tap: swallow the click that follows a drag (it would cuddle it or change page)
+  const eatClick = ev => { ev.stopPropagation(); ev.preventDefault(); };
+  const onDown = e => { drag = e.clientX; spinVel = 0; dragged = 0; tap = { x: e.clientX, y: e.clientY, t: performance.now() }; canvas.setPointerCapture?.(e.pointerId); };
   const onUp = e => {
+    if (drag != null && dragged > 10) { window.addEventListener('click', eatClick, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', eatClick, { capture: true }), 400); }
     drag = null;
     // a quick tap on a sculpted companion: it shows off (if it's awake and in the mood)
     if (tap && e && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 350 && P.model && P.mesh && !asleep && stage > 0 && (!react || react.idle)) {
-      const r = Math.random(), kind = sad ? 'sigh' : smile > 0.55 ? (r < 0.4 ? 'salto' : r < 0.7 ? 'fire' : 'fly') : 'hop';
+      const r = Math.random(), kind = sad ? 'sigh' : smile > 0.55 ? (r < 0.3 ? 'salto' : r < 0.55 ? 'spin' : r < 0.8 ? 'fire' : 'fly') : 'hop';
       react = { kind, t0: now() }; nextIdle = 7;
     }
     tap = null;
@@ -548,7 +555,7 @@ export function createPet(canvas, opts) {
   // what a happy companion does by itself, now and then
   function pickIdle() {
     if (sad) return 'sigh';
-    if (smile > 0.55) { const r = Math.random(); return r < 0.22 ? 'fly' : r < 0.42 ? 'fire' : r < 0.58 ? 'salto' : r < 0.8 ? 'look' : 'hop'; }
+    if (smile > 0.55) { const r = Math.random(); return r < 0.2 ? 'fly' : r < 0.38 ? 'fire' : r < 0.52 ? 'salto' : r < 0.68 ? 'spin' : r < 0.84 ? 'look' : 'hop'; }
     return Math.random() < 0.5 ? 'look' : 'hop';
   }
   function modelFrame(t, dt, sp) {
@@ -575,14 +582,14 @@ export function createPet(canvas, opts) {
         const h = k < 0.7 ? ease(k / 0.7) * 0.42 : k < 3.4 ? 0.42 + Math.sin((k - 0.7) * 3) * 0.06 : 0.42 * (1 - ease(Math.min((k - 3.4) / 0.7, 1)));
         y += h; flap = Math.sin(t * (k < 0.7 ? 20 : 15)) * (k < 0.7 ? 0.85 : 0.65); fold = -0.08;
         if (k > 0.7 && k < 3.4) { const q = k - 0.7; px = Math.sin(q * 2.3) * 0.32; roll = -Math.cos(q * 2.3) * 0.25; pitch = 0.16; extraSpin = Math.sin(q * 2.3) * 0.35; }
-        if (k > 1.6 && k < 2.9) { const side = react.side || (react.side = Math.random() < 0.5 ? -1 : 1); extraSpin = side * 1.0 * Math.sin(Math.min((k - 1.6) / 1.3, 1) * Math.PI); px *= 0.4; if (k > 1.8 && k < 2.7) { fire = 1; hx = -0.05; hy = Math.sin((k - 1.8) * 4) * 0.15; } }
+        if (k > 1.6 && k < 2.9) { const side = react.side || (react.side = Math.random() < 0.5 ? -1 : 1); extraSpin = side * (P.paint ? 0.45 : 1.0) * Math.sin(Math.min((k - 1.6) / 1.3, 1) * Math.PI); px *= 0.4; if (k > 1.8 && k < 2.7) { fire = 1; hx = -0.05; hy = Math.sin((k - 1.8) * 4) * 0.15; } }
         tail = Math.sin(t * 6) * 0.35;
         if (k > 4.1) react = null;
       } else if (kind === 'fire') {
         // breathes in (head back, chest up) then a jet of flames
         // turns to the side so the flames are seen in profile, then back
         const side = react.side || (react.side = Math.random() < 0.5 ? -1 : 1);
-        extraSpin = side * 1.0 * (k < 0.35 ? ease(k / 0.35) : k < 1.5 ? 1 : 1 - ease(Math.min((k - 1.5) / 0.35, 1)));
+        extraSpin = side * (P.paint ? 0.45 : 1.0) * (k < 0.35 ? ease(k / 0.35) : k < 1.5 ? 1 : 1 - ease(Math.min((k - 1.5) / 0.35, 1)));
         if (k < 0.35) { hx = -0.32 * ease(k / 0.35); sy *= 1 + 0.06 * ease(k / 0.35); flap = 0.15; }
         else if (k < 1.45) { fire = 1; hx = 0.06; hy = Math.sin((k - 0.35) * 3.2) * 0.18; flap = 0.25 + Math.sin(t * 14) * 0.15; y += 0.03; }
         if (k > 1.9) react = null;
@@ -602,6 +609,12 @@ export function createPet(canvas, opts) {
         if (k > 2.7) { react = null; bloom.strength = stage >= 3 ? 0.75 : 0.55; }
       } else if (kind === 'sad') { hy = Math.sin(k * 10) * 0.25; hx = 0.25; if (k > 0.8) react = null; }
       else if (kind === 'sigh') { hx = 0.3 + Math.sin(Math.min(k / 1.6, 1) * Math.PI) * 0.15; hy = Math.sin(k * 3) * 0.2; if (k > 1.6) react = null; }
+      else if (kind === 'spin') {
+        // a pirouette: a little jump and a full turn on itself
+        const u = Math.min(k / 1.0, 1);
+        extraSpin = TAU * ease(u); y += Math.sin(u * Math.PI) * 0.35; flap = Math.sin(t * 20) * 0.5; tail = Math.sin(t * 10) * 0.4;
+        if (k > 1.15) react = null;
+      }
       else if (kind === 'hop') { y += Math.max(0, Math.sin(Math.min(k / 0.5, 1) * Math.PI)) * 0.2; flap = Math.sin(t * 18) * 0.3; if (k > 0.6) react = null; }
       else if (kind === 'look') { hy += Math.sin(Math.min(k / 1.6, 1) * TAU) * 0.5; if (k > 1.6) react = null; }
       else react = null;
@@ -613,10 +626,12 @@ export function createPet(canvas, opts) {
     sx *= pop; sy *= pop;
     pet.position.x = px;
     if (P.paint) {
-      // a painting turns only so far (its relief shows), then springs back; a flip is a roll in its own plane
-      const yaw = spin + extraSpin * 0.45;
-      pet.rotation.y = 0.32 * Math.tanh(yaw / 0.6);
-      if (drag === null) spin *= 0.92;
+      // it turns for real (all the way round, like a paper figure: from behind you see it mirrored);
+      // looking at your finger is a small turn of the whole body, never a stretch of the face; a flip is a roll
+      pet.rotation.y = spin + extraSpin + P.h.y * 0.35;
+      const facing = Math.cos(pet.rotation.y) >= 0 ? 1 : -1;
+      // seen from the side, it keeps some volume: the relief grows as it turns away
+      if (P.u) { P.u.uFacing.value = facing; P.u.uDepth.value = 0.42 + 0.55 * Math.abs(Math.sin(pet.rotation.y)); }
       P.spinner.rotation.set(0, 0, pitch * (react && (react.kind === 'salto' || react.kind === 'play') ? 1 : 0) + roll * 0.6);
     } else { pet.rotation.y = spin + extraSpin; P.spinner.rotation.set(pitch, 0, roll); }
     P.h.x = lerp(P.h.x, hx, 0.12); P.h.y = lerp(P.h.y, hy, 0.12); P.h.z = lerp(P.h.z, hz, 0.08);
@@ -629,8 +644,8 @@ export function createPet(canvas, opts) {
       const lidTarget = asleep ? 1 : Math.max(bk, sad ? 0.42 : 0);
       P.blink = asleep || sad ? lerp(P.blink, lidTarget, 0.12) : lidTarget;
       const uu = P.u;
-      uu.uFlap.value = flap; uu.uFold.value = fold; uu.uTail.value = tail;
-      uu.uYaw.value = P.h.y; uu.uPitch.value = P.h.x; uu.uRoll.value = P.h.z * 0.6 + P.h.y * 0.12; uu.uBlink.value = P.blink;
+      uu.uFlap.value = flap * 0.7; uu.uFold.value = fold * 0.6; uu.uTail.value = tail * 0.6;
+      uu.uYaw.value = 0; uu.uPitch.value = P.h.x * 0.6; uu.uRoll.value = P.h.z * 0.5 + P.h.y * 0.08; uu.uBlink.value = P.blink;
     }
     if (P.aura) P.aura.material.opacity = 0.38 + Math.sin(t * 1.4) * 0.14;
     if (P.halo) P.halo.rotation.z = t * 0.8;
@@ -669,7 +684,10 @@ export function createPet(canvas, opts) {
   function draw() {
     const dt = manual ? manual.dt : Math.min(clock.getDelta(), 0.05), t = manual ? (manual.t += manual.dt) : clock.elapsedTime, sp = reduce ? 0.4 : 1;
     const base = pet.userData.scale;
-    if (drag == null) spin = lerp(spin, -0.3, 0.03);
+    if (drag == null) {
+      spin += spinVel; spinVel *= 0.95;
+      if (Math.abs(spinVel) < 0.01) { spinVel = 0; const rest = P.paint ? 0 : -0.3; spin = lerp(spin, Math.round((spin - rest) / TAU) * TAU + rest, 0.06); }
+    }
     pet.rotation.y = spin;
     let y = 0, sx = 1, sy = 1;
     for (let i = 0; i < NS; i++) { const [a, r, h0, v] = spSeed[i]; const hh = (h0 + t * v * 0.25 * sp) % 2.6; spPos.set([Math.cos(a + t * 0.1) * r, hh, Math.sin(a + t * 0.1) * r - 0.2], i * 3); }

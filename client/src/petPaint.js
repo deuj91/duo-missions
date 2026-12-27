@@ -41,7 +41,7 @@ export function paintMesh(paint, map, rigTex) {
   const u = {
     uMap: { value: map }, uRig: { value: rigTex },
     uFlap: { value: 0 }, uFold: { value: 0 }, uTail: { value: 0 },
-    uYaw: { value: 0 }, uPitch: { value: 0 }, uRoll: { value: 0 }, uBlink: { value: 0 }, uDepth: { value: 0.42 },
+    uYaw: { value: 0 }, uPitch: { value: 0 }, uRoll: { value: 0 }, uBlink: { value: 0 }, uDepth: { value: 0.42 }, uFacing: { value: 1 },
     uHL: { value: v2(paint.hingeL) }, uHR: { value: v2(paint.hingeR) }, uTH: { value: v2(paint.tail) }, uNeck: { value: v2(paint.neck) },
     uMid: { value: (((paint.hingeL[0] + paint.hingeR[0]) / 2) - 0.5) * w }, uH: { value: PAINT_H },
     uEyes: { value: eyes }, uLid: { value: new THREE.Color(paint.lid) }, uLash: { value: new THREE.Color(paint.lash) },
@@ -49,7 +49,7 @@ export function paintMesh(paint, map, rigTex) {
   const m = new THREE.ShaderMaterial({
     uniforms: u, transparent: true, side: THREE.DoubleSide,
     vertexShader: `
-uniform sampler2D uRig; uniform float uFlap, uFold, uTail, uYaw, uPitch, uRoll, uDepth, uMid, uH;
+uniform sampler2D uRig; uniform float uFlap, uFold, uTail, uYaw, uPitch, uRoll, uDepth, uMid, uH, uFacing;
 uniform vec2 uHL, uHR, uTH, uNeck;
 varying vec2 vUv; varying float vShade;
 vec2 rot(vec2 p, vec2 c, float a) { p -= c; float s = sin(a), k = cos(a); return vec2(k * p.x - s * p.y, s * p.x + k * p.y) + c; }
@@ -59,15 +59,16 @@ void main() {
   vec3 p = position;
   // wings: fold towards the shoulder, foreshorten as they beat, and swing up and down around the shoulder
   float sd = p.x < uMid ? -1.0 : 1.0; vec2 h = sd < 0.0 ? uHL : uHR;
-  vec2 q = p.xy; q.x = h.x + (q.x - h.x) * (1.0 - 0.3 * abs(sin(uFlap * 1.4)) - 0.25 * uFold);
+  vec2 q = p.xy; q.x = h.x + (q.x - h.x) * (1.0 - 0.1 * abs(sin(uFlap * 1.4)) - 0.15 * uFold);
   q = rot(q, h, sd * uFlap);
   p.xy = mix(p.xy, q, r.r);
   // tail: swings around where it leaves the body, more at the tip
   p.xy = rot(p.xy, uTH, uTail * r.g);
   // head: tilts, and looks where it's told (a small shift in the picture plane plus a lean in depth)
-  vec2 hq = rot(p.xy, uNeck, uRoll) + vec2(uYaw * 0.045, -uPitch * 0.05) * uH;
+  vec2 hq = rot(p.xy, uNeck, uRoll) + vec2(0.0, -uPitch * 0.02) * uH;
   p.xy = mix(p.xy, hq, r.b);
-  p.z = (r.a - 0.45) * uDepth + r.b * uPitch * -0.1;
+  // the relief always bulges towards the viewer, also when it has turned its back
+  p.z = ((r.a - 0.45) * uDepth + r.b * uPitch * -0.06) * uFacing;
   vShade = 1.0 + (r.a - 0.6) * 0.18;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`,
@@ -111,5 +112,5 @@ export function paintMouth(paint, u, out = new THREE.Vector3()) {
   const mo = paintPoint(paint, paint.mouth), nk = paintPoint(paint, paint.neck);
   const a = u.uRoll.value, s = Math.sin(a), k = Math.cos(a);
   const x = mo.x - nk.x, y = mo.y - nk.y;
-  return out.set(k * x - s * y + nk.x + u.uYaw.value * 0.045 * PAINT_H, s * x + k * y + nk.y - u.uPitch.value * 0.05 * PAINT_H, 0.12);
+  return out.set(k * x - s * y + nk.x , s * x + k * y + nk.y - u.uPitch.value * 0.02 * PAINT_H, 0.12);
 }
