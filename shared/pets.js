@@ -7,42 +7,48 @@
 export const SPECIES = [
   { id: 'braise', name: 'Dragon de Braise', saga: 'La Saga des Dragons', price: 0, r: 'commune', icon: '🐉',
     look: { body: '#ff7a3d', belly: '#ffd27a', accent: '#c2410c', eye: '#e08a2a', horns: 'dragon', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: true, glow: '#ffb347' },
-    habitat: ['#3a1206', '#7a2a0c', '#ff8a3d'], likes: ['braise', 'piment', 'coeurlave'],
-    // its card painting, brought to life (see client/src/petPaint.js)
-    paint: {url: '/pets/braise-paint.webp', rig: '/pets/braise-rig.webp', aspect: 0.9291, hingeL: [0.2471, 0.5069], hingeR: [0.592, 0.5223], tail: [0.6285, 0.7658], neck: [0.4345, 0.5223], mouth: [0.3599, 0.4299], eyes: [[0.2521, 0.3128, 0.073, 0.077], [0.5174, 0.3082, 0.0829, 0.0801]], lid: '#fa5d4b', lash: '#4a1408'}, text: 'Un petit dragon qui crache des étincelles quand il est content.' },
+    paint: {url: '/pets/braise-paint.webp', rig: '/pets/braise-rig.webp', aspect: 1.0697, hingeL: [0.3546, 0.5526], hingeR: [0.6397, 0.5526], tail: [0.7019, 0.8932], neck: [0.4978, 0.5155], mouth: [0.4978, 0.4334], eyes: [[0.3936, 0.3096, 0.0579, 0.0681], [0.6078, 0.3096, 0.0579, 0.0681]], lid: '#f87c4e', lash: '#3a1004', breath: 'fire'},
+    habitat: ['#3a1206', '#7a2a0c', '#ff8a3d'], likes: ['braise', 'piment', 'coeurlave'], text: 'Un petit dragon qui crache des étincelles quand il est content.' },
   { id: 'givre', name: 'Dragonne de Givre', saga: 'Les Dragons de Givre', price: 600, r: 'rare', icon: '❄️',
-    look: { body: '#9fe6ff', belly: '#eafaff', accent: '#4fb3e8', eye: '#3a9be8', horns: 'crystal', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: false, glow: '#c8f4ff', breath: 'frost' },
+    look: { body: '#9fe6ff', belly: '#eafaff', accent: '#4fb3e8', eye: '#3a9be8', horns: 'crystal', wings: 'bat', tail: 'dragon', ears: 'none', snout: true, spikes: false, glow: '#c8f4ff' },
+    paint: {url: '/pets/givre-paint.webp', rig: '/pets/givre-rig.webp', aspect: 1.0535, hingeL: [0.3802, 0.5501], hingeR: [0.6198, 0.5501], tail: [0.6901, 0.8834], neck: [0.5, 0.5309], mouth: [0.5, 0.4486], eyes: [[0.3841, 0.3443, 0.0651, 0.0768], [0.6198, 0.3443, 0.0651, 0.0768]], lid: '#c6def1', lash: '#1f3a66', breath: 'frost'},
     habitat: ['#06192e', '#12406a', '#9fe6ff'], likes: ['flocon', 'aurore', 'baies'], text: 'Elle éternue des flocons et adore les nuits d\'aurore.',
-    // its card painting, brought to life (see client/src/petPaint.js)
-    paint: {url: '/pets/givre-paint.webp', rig: '/pets/givre-rig.webp', aspect: 1.0535, hingeL: [0.3802, 0.5501], hingeR: [0.6198, 0.5501], tail: [0.6901, 0.8834], neck: [0.5, 0.5309], mouth: [0.5, 0.4486], eyes: [[0.3841, 0.3443, 0.0651, 0.0768], [0.6198, 0.3443, 0.0651, 0.0768]], lid: '#c6def1', lash: '#1f3a66'},
   },
   { id: 'phenix', name: 'Phénix Solaire', saga: 'L\'Empire du Soleil', price: 1200, r: 'epique', icon: '🔥',
     look: { body: '#ffb020', belly: '#fff0b8', accent: '#e5482b', eye: '#e8641e', horns: 'none', wings: 'feather', tail: 'feather', ears: 'none', beak: true, crest: true, glow: '#ffd23f' },
+    paint: {url: '/pets/phenix-paint.webp', rig: '/pets/phenix-rig.webp', aspect: 1.0356, hingeL: [0.3448, 0.6019], hingeR: [0.6658, 0.6019], tail: [0.6063, 0.8208], neck: [0.5059, 0.5773], mouth: [0.4676, 0.4405], eyes: [[0.3725, 0.3666, 0.0608, 0.0629], [0.5667, 0.3899, 0.0608, 0.0657]], lid: '#fcc848', lash: '#7a3008', breath: 'fire'},
     habitat: ['#2a1300', '#7a3a05', '#ffc23d'], likes: ['soleil', 'pomme', 'braise'], text: 'Il renaît de ses cendres… et réclame son goûter.' },
   { id: 'kitsune', name: 'Renard-Esprit', saga: 'Les Esprits Totems', price: 600, r: 'rare', icon: '🦊',
     look: { body: '#e6eefa', belly: '#f6f9ff', accent: '#3ee6ff', eye: '#2bbfe0', horns: 'none', wings: 'none', tail: 'fox3', ears: 'fox', snout: true, glow: '#7affe0' },
+    paint: {url: '/pets/kitsune-paint.webp', rig: '/pets/kitsune-rig.webp', aspect: 1.0188, hingeL: [0.3913, 0.6711], hingeR: [0.6126, 0.6711], tail: [0.502, 0.8591], neck: [0.502, 0.647], mouth: [0.502, 0.5638], eyes: [[0.3913, 0.4765, 0.0606, 0.0644], [0.61, 0.4765, 0.0606, 0.0644]], lid: '#eceaec', lash: '#1a2a40', breath: 'spirit'},
     habitat: ['#061a24', '#0f3d4f', '#7affe0'], likes: ['etoile', 'miel', 'baies'], text: 'Trois queues, un cœur immense, et beaucoup de malice.' },
   { id: 'axolotl', name: 'Axolotl des Abysses', saga: 'Le Royaume des Abysses', price: 250, r: 'commune', icon: '🌊',
     look: { body: '#ff9ec4', belly: '#ffe0ec', accent: '#ff4f9a', eye: '#8a3a9a', horns: 'none', wings: 'none', tail: 'axolotl', ears: 'none', gills: true, glow: '#7fdcff' },
+    paint: {url: '/pets/axolotl-paint.webp', rig: '/pets/axolotl-rig.webp', aspect: 1.0402, hingeL: [0.388, 0.6019], hingeR: [0.612, 0.6019], tail: [0.608, 0.81], neck: [0.5, 0.5354], mouth: [0.4613, 0.4355], eyes: [[0.308, 0.3315, 0.064, 0.0693], [0.6147, 0.3315, 0.064, 0.0693]], lid: '#f7b7cb', lash: '#7a2a5a', breath: 'bubbles'},
     habitat: ['#031a2a', '#07466a', '#3dd5ff'], likes: ['corail', 'lanterne', 'baies'], text: 'Il sourit tout le temps, même au fond des abysses.' },
   { id: 'meca', name: 'Petit Méca', saga: 'Le Cœur des Mécas', price: 250, r: 'commune', icon: '🤖',
     look: { body: '#e8a062', belly: '#ffe2bd', accent: '#6fd6ff', eye: '#6fd6ff', horns: 'antenna', wings: 'none', tail: 'none', ears: 'bolt', metal: true, screen: true, glow: '#6fd6ff' },
+    paint: {url: '/pets/meca-paint.webp', rig: '/pets/meca-rig.webp', aspect: 0.6779, hingeL: [0.2396, 0.604], hingeR: [0.7703, 0.604], tail: [0.6851, 0.8188], neck: [0.505, 0.5396], mouth: [0.505, 0.4295], eyes: [[0.3386, 0.3691, 0.0871, 0.0671], [0.6752, 0.3691, 0.0871, 0.0671]], lid: '#1c2d37', lash: '#6fd6ff', breath: 'sparks'},
     habitat: ['#141a2a', '#2d3a55', '#7fb2ff'], likes: ['ecrou', 'etincelle', 'miel'], text: 'Un robot de cuivre qui ronronne quand on le câline.' },
   { id: 'licorne', name: 'Licorne des Nuages', saga: 'La Forêt Enchantée', price: 1200, r: 'epique', icon: '🦄',
     look: { body: '#efe6fb', belly: '#fbf6ff', accent: '#ff9ad5', eye: '#9a6be0', horns: 'unicorn', wings: 'none', tail: 'mane', ears: 'cat', snout: true, mane: true, glow: '#ffc8f0' },
+    paint: {url: '/pets/licorne-paint.webp', rig: '/pets/licorne-rig.webp', aspect: 0.8928, hingeL: [0.2492, 0.7056], hingeR: [0.5532, 0.7056], tail: [0.614, 0.6784], neck: [0.3708, 0.654], mouth: [0.3556, 0.5563], eyes: [[0.2295, 0.4545, 0.0684, 0.0678], [0.5137, 0.4613, 0.0684, 0.0678]], lid: '#f3e1e1', lash: '#3a1a4a', breath: 'rainbow'},
     habitat: ['#1d1240', '#5b3aa0', '#ffb8e8'], likes: ['nuage', 'aurore', 'pomme'], text: 'Elle laisse un arc-en-ciel derrière elle quand elle court.' },
   { id: 'hibou', name: 'Hibou des Arcanes', saga: 'Les Arcanes', price: 600, r: 'rare', icon: '🦉',
     look: { body: '#7a4fd6', belly: '#d9c8ff', accent: '#ffd23f', eye: '#ffd23f', horns: 'none', wings: 'feather', tail: 'none', ears: 'tuft', beak: true, glow: '#c03dff' },
+    paint: {url: '/pets/hibou-paint.webp', rig: '/pets/hibou-rig.webp', aspect: 1.1034, hingeL: [0.3411, 0.5934], hingeR: [0.6589, 0.5934], tail: [0.5, 0.8779], neck: [0.5, 0.5934], mouth: [0.5, 0.4253], eyes: [[0.3776, 0.3678, 0.0807, 0.0891], [0.6198, 0.3678, 0.0807, 0.0891]], lid: '#b293b2', lash: '#2a1050', breath: 'stars'},
     habitat: ['#120a2a', '#35206a', '#c08aff'], likes: ['champignon', 'lune', 'etoile'], text: 'Il lit dans les étoiles et connaît tous tes secrets.' },
   { id: 'golem', name: 'Golem de Cristal', saga: 'Le Royaume de Cristal', price: 2500, r: 'legendaire', icon: '💎',
     look: { body: '#5effd8', belly: '#c9fff2', accent: '#2a9d8f', eye: '#3fe0c0', horns: 'crystal', wings: 'none', tail: 'none', ears: 'none', crystal: true, glow: '#5effd8' },
+    paint: {url: '/pets/golem-paint.webp', rig: '/pets/golem-rig.webp', aspect: 0.8006, hingeL: [0.251, 0.6646], hingeR: [0.7587, 0.6646], tail: [0.5058, 0.9351], neck: [0.5058, 0.6368], mouth: [0.5058, 0.5023], eyes: [[0.3147, 0.3632, 0.1004, 0.0896], [0.6815, 0.3632, 0.1004, 0.0896]], lid: '#d2f8f4', lash: '#1e5a52', breath: 'crystal'},
     habitat: ['#04191a', '#0b4a48', '#5effd8'], likes: ['cristal', 'lune', 'ecrou'], text: 'Un géant de cristal tout doux, qui brille quand il rêve.' },
   { id: 'chatneon', name: 'Chat de Néo-Ville', saga: 'Les Nuits de Néo-Ville', price: 1200, r: 'epique', icon: '🐈‍⬛',
     look: { body: '#463d6e', belly: '#6c6199', accent: '#ff2ea6', eye: '#3ee6ff', horns: 'none', wings: 'none', tail: 'cat', ears: 'cat', snout: true, stripes: true, glow: '#ff2ea6' },
+    paint: {url: '/pets/chatneon-paint.webp', rig: '/pets/chatneon-rig.webp', aspect: 0.9059, hingeL: [0.3539, 0.7033], hingeR: [0.6496, 0.7033], tail: [0.75, 0.9107], neck: [0.5018, 0.6348], mouth: [0.4771, 0.4641], eyes: [[0.2923, 0.3604, 0.0845, 0.0797], [0.6743, 0.3604, 0.0845, 0.0797]], lid: '#483d92', lash: '#14102a', breath: 'neon'},
     habitat: ['#0d0820', '#2a0c4a', '#ff2ea6'], likes: ['lanterne', 'etincelle', 'corail'], text: 'Il dort le jour et brille de mille néons la nuit.' },
 ];
-// the 3D view only receives the look: it carries the sculpted model too
-for (const s of SPECIES) { if (s.model) s.look.model = s.model; if (s.paint) s.look.paint = s.paint; }
+// the 3D view only receives the look: it carries the painting too (client/src/petPaint.js)
+for (const s of SPECIES) if (s.paint) s.look.paint = s.paint;
 export const speciesOf = id => SPECIES.find(s => s.id === id) || null;
 
 // food: fantastic, each with its effects (satiety, joy, energy, growth); « biscuit » is free and always there

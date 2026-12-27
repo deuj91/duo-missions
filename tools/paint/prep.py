@@ -19,7 +19,9 @@ ys, xs = np.where(a > 24)
 pad = 14
 x0, x1, y0, y1 = max(xs.min() - pad, 0), min(xs.max() + pad, W), max(ys.min() - pad, 0), min(ys.max() + 2, H)
 def poly_mask(pts, blur):
-    im = Image.new('L', (W, H), 0); ImageDraw.Draw(im).polygon([tuple(p) for p in pts], fill=255)
+    im = Image.new('L', (W, H), 0)
+    polys = pts if pts and isinstance(pts[0][0], list) else ([pts] if pts else [])  # one polygon, several, or none
+    for pl in polys: ImageDraw.Draw(im).polygon([tuple(p) for p in pl], fill=255)
     mk = np.array(im).astype(np.float32) / 255
     if blur: mk = cv2.GaussianBlur(mk, (0, 0), blur)
     return mk

@@ -8,7 +8,6 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadPetModel, rigMaterial, mouthOf } from './petModel.js';
 import { loadPaint, paintMesh, paintMouth } from './petPaint.js';
 
 const TAU = Math.PI * 2;
@@ -160,6 +159,22 @@ export function createPet(canvas, opts) {
       fMax[i] = fLife[i] = 0.5 + Math.random() * 0.35;
     }
   }
+  // what each companion breathes out when it's happy: flames, frost, spirit wisps, bubbles, sparks, a rainbow…
+  const tmpC = new THREE.Color();
+  function breathColor(kind, l, i, c) {
+    switch (kind) {
+      case 'frost': return c.setRGB(0.75 * l, 1.05 * l, 1.6 * l);
+      case 'spirit': return c.setRGB(0.4 * l, 1.4 * l, 1.6 * l);
+      case 'bubbles': return c.setRGB(0.75 * l, 1.15 * l, 1.5 * l);
+      case 'sparks': return c.setRGB(0.6 * l, 1.4 * l, 1.8 * l);
+      case 'rainbow': c.setHSL((i * 0.083) % 1, 0.9, 0.62); return c.multiplyScalar(1.5 * l);
+      case 'stars': return c.setRGB(1.6 * l, 1.3 * l, 0.4 * l);
+      case 'crystal': return c.setRGB(0.5 * l, 1.6 * l, 1.4 * l);
+      case 'neon': return i % 2 ? c.setRGB(1.8 * l, 0.3 * l, 1.2 * l) : c.setRGB(0.3 * l, 1.4 * l, 1.8 * l);
+      default: return c.setRGB(1.6 * l, (0.18 + 0.85 * l * l) * l, 0.5 * l * l * l * l);
+    }
+  }
+  const breathLight = { fire: 0xff8a2a, frost: 0x9fd8ff, spirit: 0x7affe0, bubbles: 0x9fe0ff, sparks: 0x6fd6ff, rainbow: 0xffb0f0, stars: 0xffd23f, crystal: 0x5effd8, neon: 0xff2ea6 };
   function stepFire(dt) {
     let any = false;
     for (let i = 0; i < NF; i++) {
@@ -169,8 +184,7 @@ export function createPet(canvas, opts) {
       fPos[i * 3] += fVel[i * 3] * dt; fPos[i * 3 + 1] += fVel[i * 3 + 1] * dt; fPos[i * 3 + 2] += fVel[i * 3 + 2] * dt;
       fVel[i * 3] *= 0.95; fVel[i * 3 + 2] *= 0.95; fVel[i * 3 + 1] = fVel[i * 3 + 1] * 0.95 + 0.9 * dt;
       // white-yellow at the mouth, orange, then red as it fades
-      if (look.breath === 'frost') { fCol[i * 3] = 0.75 * l; fCol[i * 3 + 1] = 1.05 * l; fCol[i * 3 + 2] = 1.6 * l; } // icy breath: white-blue sparkles
-      else { fCol[i * 3] = 1.6 * l; fCol[i * 3 + 1] = (0.18 + 0.85 * l * l) * l; fCol[i * 3 + 2] = 0.5 * l * l * l * l; }
+      breathColor(look.paint?.breath, l, i, tmpC); fCol[i * 3] = tmpC.r; fCol[i * 3 + 1] = tmpC.g; fCol[i * 3 + 2] = tmpC.b;
     }
     fGeo.attributes.position.needsUpdate = true; fGeo.attributes.color.needsUpdate = true;
     return any;
@@ -456,34 +470,6 @@ export function createPet(canvas, opts) {
     return g;
   }
 
-  /* A sculpted companion: the model loads (once, then from memory) and is bent by its rig. */
-  function buildModel() {
-    const g = new THREE.Group();
-    const spinner = new THREE.Group(); spinner.position.y = 1.0; g.add(spinner);
-    const L = look, st = stage, rig = L.model.rig;
-    P = { model: true, spinner, mesh: null, rig, u: null, h: { x: 0, y: 0, z: 0 }, headM: new THREE.Matrix3(), born: 0 };
-    const mine = P;
-    loadPetModel(L.model.url).then(({ geo, map }) => {
-      if (P !== mine) return;
-      const { m, u } = rigMaterial(map, rig); keep(m);
-      const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-      const k = 2.3 / size.y;
-      const mesh = new THREE.Mesh(geo, m);
-      mesh.scale.setScalar(k); mesh.position.set(-c.x * k, -1.0 - bb.min.y * k, -c.z * k);
-      spinner.add(mesh); P.mesh = mesh; P.u = u; P.born = now();
-      lightFor(true);
-    }).catch(() => { if (P === mine) { scene.remove(pet); disposables.splice(0).forEach(x => x.dispose?.()); P = {}; pet = buildCreature(); pet.userData.scale = [0.95, 0.82, 0.92, 1.0, 1.05][stage] || 1; pet.scale.setScalar(pet.userData.scale); scene.add(pet); } });
-    if (st >= 3) {
-      const aura = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: T.soft, color: col(L.glow), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));
-      aura.scale.set(3.6, 3.6, 1); aura.position.set(0, 1.1, -0.8); g.add(aura); P.aura = aura;
-    }
-    if (st >= 4) {
-      const halo = mesh(G(new THREE.TorusGeometry(0.32, 0.022, 10, 64)), skin('#ffe08a', 'glow', { emissiveIntensity: 2.6 }), [0, 2.25, 0.05], [1, 1, 1], [Math.PI / 2.3, 0, 0]);
-      spinner.add(halo); halo.position.y = 1.25; P.halo = halo;
-    }
-    return g;
-  }
-
   // painted (sculpted) companions already carry their shading in the texture: softer rim, a little less environment
   function lightFor(sculpted, painted = false) {
     // the painting keeps its own colours: a neutral tone curve instead of the filmic one
@@ -522,7 +508,7 @@ export function createPet(canvas, opts) {
     if (pet) scene.remove(pet);
     disposables.splice(0).forEach(x => x.dispose?.());
     P = {};
-    pet = stage === 0 ? buildEgg() : look.paint ? buildPaint() : look.model ? buildModel() : buildCreature();
+    pet = stage === 0 ? buildEgg() : look.paint ? buildPaint() : buildCreature();
     const sc = (P.model ? [1, 0.9, 0.95, 1.0, 1.04] : [0.95, 0.82, 0.92, 1.0, 1.05])[stage] || 1;
     pet.userData.scale = sc; pet.scale.setScalar(sc);
     scene.add(pet);
@@ -645,7 +631,7 @@ export function createPet(canvas, opts) {
       const uu = P.u;
       uu.uFlap.value = flap; uu.uFold.value = fold; uu.uTail.value = tail;
       uu.uYaw.value = P.h.y; uu.uPitch.value = P.h.x; uu.uRoll.value = P.h.z * 0.6 + P.h.y * 0.12; uu.uBlink.value = P.blink;
-    } else if (P.u) { P.u.uFlap.value = flap; P.u.uFold.value = fold; P.u.uTail.value = tail; P.u.uHead.value.copy(P.headM); }
+    }
     if (P.aura) P.aura.material.opacity = 0.38 + Math.sin(t * 1.4) * 0.14;
     if (P.halo) P.halo.rotation.z = t * 0.8;
     // flames from the mouth, in the direction the head points
@@ -657,11 +643,11 @@ export function createPet(canvas, opts) {
         paintMouth(P.paint, P.u, mPos); P.mesh.localToWorld(mPos);
         const sd = react?.side || (pet.rotation.y < 0 ? -1 : 1);
         mDir.set(sd * 0.85, 0.12, 0.5).normalize();
-      } else { mouthOf(P.rig, P.headM, mPos, mDir); P.mesh.localToWorld(mPos); mDir.transformDirection(P.mesh.matrixWorld); }
+      }
       emitFire(Math.max(1, Math.round(dt * 220 * fire)), mPos, mDir, 0.8 + fire * 0.4);
       fireLight.position.copy(mPos).addScaledVector(mDir, 0.4);
     }
-    fireLight.intensity = fireOn * 2.5; fireLight.color.set(look.breath === 'frost' ? 0x9fd8ff : 0xff8a2a);
+    fireLight.intensity = fireOn * 2.5; fireLight.color.set(breathLight[look.paint?.breath] || 0xff8a2a);
     // z's above its head while it sleeps
     zzz.forEach((z, i) => {
       if (!asleep) { z.material.opacity = 0; return; }
