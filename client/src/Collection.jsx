@@ -309,40 +309,6 @@ export default function Collection() {
   const cur = pages[page];
   return (
     <div className="collection" data-testid="collection">
-      <header className="col-h">
-        <div className="col-ring" style={{ '--p': pct }} aria-hidden="true"><b>{pct}%</b></div>
-        <div>
-          <h2>Mon classeur</h2>
-          <p className="col-count">{`${d.found} carte${d.found > 1 ? 's' : ''} sur ${d.total}`}</p>
-          <small className="muted">Joue, sors, ouvre des boosters, échange tes doubles… et complète chaque série.</small>
-          <button type="button" className="col-share" onClick={() => setProf(true)} data-testid="collector-share">Partager mon profil collectionneur</button>
-        </div>
-      </header>
-      {window.__looveAdmin && d.found < d.total && (
-        <button type="button" className="btn ghost sm col-admin" data-testid="admin-unlock"
-          onClick={() => api('POST', '/admin/unlock-cards', {}).then(() => load(false)).catch(e => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t: e.message, k: 'bad' } })))}>
-          Admin : débloquer toutes les cartes
-        </button>
-      )}
-      <EventBanner />
-      <SagaNudge data={d} onGo={goSeries} onClaimed={() => load(false)} />
-      <CardActions onChange={() => load(false)} />
-      <LimitedBanner data={d} onClaimed={() => load(false)} />
-      <LootBanner onClaimed={() => load(false)} />
-      <Showcase ids={d.showcase || []} all={all} onOpen={setOpen} />
-      <TravelSection onClaimed={() => load(false)} />
-      <TeaserBanner />
-      <CollectorsBoard found={d?.series?.filter(x => x.futur).reduce((n, x) => n + x.items.filter(p => p.have).length, 0)} />
-      <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">
-        {d.series.map((s, si) => {
-          const got = s.items.filter(p => p.have).length, full = got === s.items.length;
-          return (
-            <button key={s.id} type="button" className={`bd-chip s-${s.id}${si === curSeries ? ' on' : ''}${full ? ' full' : ''}${s.futur ? ' fx' : ''}`} onClick={() => goSeries(si)} aria-current={si === curSeries ? 'true' : undefined} data-testid="bd-chip">
-              <span aria-hidden="true">{s.icon}</span><b>{s.name}</b><small>{got}/{s.items.length}</small>
-            </button>
-          );
-        })}
-      </nav>
       <div className="binder">
         <span className="bd-rings" aria-hidden="true"><i /><i /><i /></span>
         <div className="bd-book" ref={book} onScroll={onScroll} data-noswipe role="region" aria-roledescription="classeur" aria-label="Classeur, glisse pour tourner les pages" data-testid="binder">
@@ -374,6 +340,40 @@ export default function Collection() {
         <p className="bd-title" aria-live="polite" data-testid="bd-title">{cur ? (cur.parts > 1 ? `${cur.s.name} · ${cur.part + 1}/${cur.parts}` : cur.s.name) : ''}</p>
         <button type="button" className="bd-arrow" onClick={() => go(page + 1)} disabled={page >= pages.length - 1} aria-label="Page suivante">›</button>
       </nav>
+      <nav className="bd-series" ref={chips} aria-label="Séries du classeur" data-testid="bd-series">
+        {d.series.map((s, si) => {
+          const got = s.items.filter(p => p.have).length, full = got === s.items.length;
+          return (
+            <button key={s.id} type="button" className={`bd-chip s-${s.id}${si === curSeries ? ' on' : ''}${full ? ' full' : ''}${s.futur ? ' fx' : ''}`} onClick={() => goSeries(si)} aria-current={si === curSeries ? 'true' : undefined} data-testid="bd-chip">
+              <span aria-hidden="true">{s.icon}</span><b>{s.name}</b><small>{got}/{s.items.length}</small>
+            </button>
+          );
+        })}
+      </nav>
+      <header className="col-h">
+        <div className="col-ring" style={{ '--p': pct }} aria-hidden="true"><b>{pct}%</b></div>
+        <div>
+          <h2>Mon classeur</h2>
+          <p className="col-count">{`${d.found} carte${d.found > 1 ? 's' : ''} sur ${d.total}`}</p>
+          <small className="muted">Joue, sors, ouvre des boosters, échange tes doubles… et complète chaque série.</small>
+          <button type="button" className="col-share" onClick={() => setProf(true)} data-testid="collector-share">Partager mon profil collectionneur</button>
+        </div>
+      </header>
+      {window.__looveAdmin && d.found < d.total && (
+        <button type="button" className="btn ghost sm col-admin" data-testid="admin-unlock"
+          onClick={() => api('POST', '/admin/unlock-cards', {}).then(() => load(false)).catch(e => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t: e.message, k: 'bad' } })))}>
+          Admin : débloquer toutes les cartes
+        </button>
+      )}
+      <EventBanner />
+      <SagaNudge data={d} onGo={goSeries} onClaimed={() => load(false)} />
+      <CardActions onChange={() => load(false)} />
+      <LimitedBanner data={d} onClaimed={() => load(false)} />
+      <LootBanner onClaimed={() => load(false)} />
+      <Showcase ids={d.showcase || []} all={all} onOpen={setOpen} />
+      <TravelSection onClaimed={() => load(false)} />
+      <TeaserBanner />
+      <CollectorsBoard found={d?.series?.filter(x => x.futur).reduce((n, x) => n + x.items.filter(p => p.have).length, 0)} />
       {open && <PieceSheet c={open} onClose={() => setOpen(null)} showcase={d.showcase || []} onShowcase={toggleShow} />}
       {story && <StorySheet s={d.series.find(x => x.id === story.id) || story} onClose={() => setStory(null)} onCard={id => { const c = byId.get(id); if (c) setOpen(c); }} />}
       {reveal && <Reveal list={reveal} onDone={seen} />}
