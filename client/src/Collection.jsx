@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt, isScene } from './cardArt.jsx';
-import { CardActions, LimitedBanner, LootBanner } from './Cards.jsx';
+import { CardActions, LootBanner } from './Cards.jsx';
 import { futurOf } from '../../shared/futur.js';
 import { ShareBtn } from './ShareBtn.jsx';
 import { EventBanner } from './Events.jsx';
@@ -247,7 +247,10 @@ export default function Collection() {
   const [prof, setProf] = useState(false);
   const book = useRef(null);
   const chips = useRef(null);
-  const load = fresh => api('GET', `/collection${fresh ? '?fresh=1' : ''}`).then(x => {
+  const load = fresh => api('GET', `/collection${fresh ? '?fresh=1' : ''}`).then(x0 => {
+    // the binder holds only the sagas (the first collections are retired)
+    const sagas = x0.series.filter(sr => sr.futur);
+    const x = { ...x0, series: sagas, total: sagas.reduce((n, sr) => n + sr.items.length, 0), found: sagas.reduce((n, sr) => n + sr.items.filter(p => p.have).length, 0) };
     setD(x);
     // for the binder without internet: the small paintings of the cards I own, kept on the phone (once per painting)
     cacheOwnedArt(x.series.flatMap(sr => sr.items.filter(p => p.have).map(p => p.id)));
@@ -368,7 +371,6 @@ export default function Collection() {
       <EventBanner />
       <SagaNudge data={d} onGo={goSeries} onClaimed={() => load(false)} />
       <CardActions onChange={() => load(false)} />
-      <LimitedBanner data={d} onClaimed={() => load(false)} />
       <LootBanner onClaimed={() => load(false)} />
       <Showcase ids={d.showcase || []} all={all} onOpen={setOpen} />
       <TravelSection onClaimed={() => load(false)} />

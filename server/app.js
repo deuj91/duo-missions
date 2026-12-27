@@ -3482,6 +3482,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     clear: () => colStore.clear(),
     get size() { return colStore.size; },
   };
+  const SAGAS_ONLY = true; // the first collections are retired: only the sagas are collected
   async function collectionOf(user, fresh = false) {
     const hit = colCache.get(user.id);
     if (!fresh && hit && Date.now() - hit.at < 60_000) return hit.data;
@@ -3491,7 +3492,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const fresh2 = [];
     const val = ([k]) => (k.startsWith('mark:') ? (st.marks.has(k.slice(5)) ? 1 : 0) : k === 'since' ? st.since : Number(st[k]) || 0);
     for (const p of ALL_PIECES) {
-      if (have.has(p.id) || p.limited || p.futur) continue;
+      if (SAGAS_ONLY || have.has(p.id) || p.limited || p.futur) continue; // the binder holds only the sagas now
       const [k, n] = p.rule;
       const ok = k === 'since' ? st.since > 0 : val(p.rule) >= n;
       if (!ok) continue;
@@ -3568,7 +3569,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* ==================== v15: daily booster, 7-day reward, limited cards, trades, titles ==================== */
   const BASE_PIECES = ALL_PIECES.filter(p => !p.limited && !p.futur);
   const BOOSTER_POOL = ALL_PIECES.filter(p => !p.limited && !p.secret);
-  const POOLS = { all: BOOSTER_POOL, futur: BOOSTER_POOL.filter(p => p.futur) };
+  const POOLS = { all: BOOSTER_POOL.filter(p => p.futur), futur: BOOSTER_POOL.filter(p => p.futur) }; // every booster draws from the sagas
   const poolOf = k => POOLS[k] || (POOLS[k] = BOOSTER_POOL.filter(p => p.series === k));
   // the golden hour (once a week, for everybody): legendaries twice as often
   const goldenNow = () => process.env.GOLDEN_FORCE === '1' || goldenAt(evNow()).live;

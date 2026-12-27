@@ -2469,19 +2469,11 @@ test('collection : pièces trouvées en jouant, aux bons moments (marques à l\'
     // opening the app at 2 a.m. (a night mark) and on Christmas day
     await db.query(`INSERT INTO collection_marks(user_id, mark) VALUES($1,'nuit'),($1,'noel')`, [me.id]);
     const v = (await c2('POST', '/api/collection/visit', {}, t)).body;
-    for (const id of ['cle', 'plume', 'hibou', 'sapin']) assert.ok(v.fresh.includes(id), id);
+    // the first collections are retired: playing no longer adds their cards, only the sagas are collected
+    assert.equal(v.fresh.length, 0);
     c = (await c2('GET', '/api/collection', null, t)).body;
-    assert.equal(c.found, v.fresh.length);
-    assert.ok(piece('hibou').have && piece('hibou').name === 'Le Hibou' && piece('hibou').isNew);
-    // 7 days in a row → « Le Fidèle »
-    for (let i = 1; i < 7; i++) await db.query(`INSERT INTO collection_marks(user_id, mark) VALUES($1, $2) ON CONFLICT DO NOTHING`, [me.id, `day:${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Nicosia' }).format(new Date(Date.now() - i * 864e5))}`]);
-    await c2('POST', '/api/collection/visit', {}, t);
-    c = (await c2('GET', '/api/collection?fresh=1', null, t)).body;
-    assert.ok(piece('fidele').have);
-    // seen: no more « new »; a piece is found once only
-    await c2('POST', '/api/collection/seen', {}, t);
-    c = (await c2('GET', '/api/collection?fresh=1', null, t)).body;
-    assert.ok(!c.series.flatMap(s => s.items).some(p => p.isNew));
+    assert.equal(c.found, 0);
+    assert.ok(!piece('hibou').have && !piece('cle').have);
     assert.equal((await c2('POST', '/api/collection/visit', {}, t)).body.fresh.length, 0);
   } finally { srv2.close(); }
 });
@@ -2785,12 +2777,11 @@ test('v15 : booster du jour, récompense 7 jours, cartes éphémères, échanges
     const neo = (await c2('POST', '/api/booster/buy', { id: 'neo' }, a)).body;
     assert.equal(neo.cards.length, 5); assert.ok(neo.cards.every(cd => cd.id.startsWith('f-')));
     assert.ok(RANK.indexOf(neo.cards[4].r) >= 1); assert.equal(neo.coins, before - 120);
-    const rom = (await c2('POST', '/api/booster/buy', { id: 'romance' }, a)).body;
-    assert.equal(rom.cards.length, 4); assert.ok(rom.cards.every(cd => cd.series === 'coeur'));
+    assert.equal((await c2('POST', '/api/booster/buy', { id: 'romance' }, a)).status, 404); // the first collections' boosters are retired
     const mec = (await c2('POST', '/api/booster/buy', { id: 'mecas' }, a)).body;
     assert.ok(mec.cards.every(cd => cd.series === 'mecas'));
     const after = (await c2('GET', '/api/coins', null, a)).body.coins; // futuristic cards give no coins (the 4 Romance ones may: 20 each when new)
-    assert.ok(after >= before - 460 && after <= before - 460 + 80, String(after));
+    assert.equal(after, before - 300);
     const col2 = (await c2('GET', '/api/collection', null, a)).body;
     const fs = col2.series.find(s => s.id === 'mecas');
     assert.ok(fs.futur); assert.equal(fs.items.length, 44);

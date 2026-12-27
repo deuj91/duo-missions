@@ -40,8 +40,6 @@ export const PRISM_ODDS = 1; // in 100
 export const BOOSTER_PACKS = [
   { id: 'neo', name: 'Booster Légendes', n: 5, price: 120, min: 'rare', pool: 'futur', t: '5 cartes des dix sagas, dont une rare ou mieux' },
   { id: 'prestige', name: 'Booster Prestige', n: 7, price: 450, min: 'epique', pool: 'all', shiny: 2, t: '7 cartes, dont une épique ou mieux, et 2 fois plus de brillantes' },
-  { id: 'romance', name: 'Booster Romance', n: 4, price: 160, min: 'rare', pool: 'coeur', t: '4 cartes de la série Cœur à cœur' },
-  { id: 'aventure', name: 'Booster Aventure', n: 4, price: 160, min: 'rare', pool: 'explorateur', t: '4 cartes de la série Explorateur' },
   { id: 'neon', name: 'Booster Néo-Ville', n: 5, price: 180, min: 'rare', pool: 'neon', t: '5 chapitres de « Les Nuits de Néo-Ville »' },
   { id: 'mecas', name: 'Booster Mécas', n: 5, price: 180, min: 'rare', pool: 'mecas', t: '5 chapitres de « Le Cœur des Mécas »' },
   { id: 'cosmos', name: 'Booster Odyssée', n: 5, price: 180, min: 'rare', pool: 'cosmos', t: "5 chapitres de « L'Odyssée Stellaire »" },
