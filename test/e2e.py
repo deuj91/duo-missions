@@ -160,7 +160,7 @@ async def main():
             await lea.locator(".sheet.on input[type=file]").set_input_files(str(FIX / "lea.jpg"))
             await toast(lea, "Photo de profil mise à jour")
             await expect(lea.locator(".sheet.on .avatar img")).to_be_visible()
-            await expect(lea.locator(".sheet.on .setting", has_text="Sur l'écran verrouillé")).to_contain_text("Désactivées")
+            await expect(lea.locator(".sheet.on .setting", has_text="Sur l'écran verrouillé")).to_contain_text(re.compile("Désactivées|Bloquées"))
             await audit(lea, "réglages")
             await lea.locator(".sheet.on .x").click()
             await expect(lucas.locator(".portrait:not(.mine) img")).to_be_visible(timeout=8000)

@@ -76,9 +76,11 @@ function useGeo() {
         // ignore jitter under 5 m so the map does not redraw for nothing
         const moving = Number.isFinite(p.coords.heading) && (p.coords.speed || 0) > 0.6;
         const heading = moving ? p.coords.heading : null;
-        if (prev.pos && distanceKm(prev.pos, pos) < 0.005 && Math.abs((prev.acc || 0) - p.coords.accuracy) < 5 && (heading == null) === (prev.heading == null)) return prev;
+        // when moving, every fix counts (guidance glides between them); standing still, under 5 m is jitter
+        const still = (p.coords.speed || 0) < 0.6;
+        if (prev.pos && still && distanceKm(prev.pos, pos) < 0.005 && Math.abs((prev.acc || 0) - p.coords.accuracy) < 5 && (heading == null) === (prev.heading == null)) return prev;
         window.__looveHere = { ...pos, at: Date.now() }; // for a story's place, without asking the phone again
-        return { pos, acc: p.coords.accuracy, heading, err: '', denied: false };
+        return { pos, acc: p.coords.accuracy, heading, speed: Number.isFinite(p.coords.speed) ? p.coords.speed : null, at: Date.now(), err: '', denied: false };
       }),
       e => setG(x => ({ ...x, denied: e.code === 1, err: e.code === 1 ? 'Localisation refusée : autorise-la dans les réglages pour voir ta position et les distances.' : 'Position introuvable pour le moment.' })),
       { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
@@ -636,7 +638,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           <Suspense fallback={<div className="map" aria-label="Chargement de la carte" />}>
           <Engine
             tiles={{ provider: 'osm' }} onFail={mapFailed}
-            missions={visible} slotOf={slotOf} myPos={geo.pos} heading={compass ?? geo.heading}
+            missions={visible} slotOf={slotOf} myPos={geo.pos} heading={compass ?? geo.heading} mySpeed={geo.speed} myAcc={geo.acc}
             partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={engine === 'gl' && themeOn ? mapTheme : mapStyle}
             follow={(follow && !sel && !picking) || (!!navTo && follow)} navRoute={navTo ? navRoute : null}
             picking={picking || svPick || !!pointPick || notePick || wishPick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : place?.story ? { lat: place.lat, lng: place.lng } : null}

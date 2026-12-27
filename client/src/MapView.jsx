@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { storyPinHtml } from './storyPin.js';
 // MapLibre 5, "CSP" build: a classic script with its worker as a separate file of the app.
 // (MapLibre 6's ES-module build failed to load on iOS 26 Safari: "Importing a module script failed".)
@@ -8,7 +8,9 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 const { Map: GLMap, Marker, LngLatBounds, setWorkerUrl } = maplibregl;
-import { catIcon, COLORS, distanceKm, fmtKm, initial, meMarkerHtml } from './lib.js';
+import { catIcon, COLORS, distanceKm, fmtKm, initial, meMarkerHtml, store } from './lib.js';
+import { createFollower } from './navFollow.js';
+import { navIconSvg } from './navIcons.js';
 import { BASE_STYLE, buildStyle, applyMode, isDark } from './mapStyle.js';
 import { createTrails } from './trail.js';
 import { prefetchMap } from './offlineMap.js';
@@ -55,6 +57,7 @@ function useMarker(mapRef, readyRef) {
       }
       if (opts.label) ref.current.el.setAttribute('aria-label', opts.label);
     },
+    move(pos) { ref.current?.marker.setLngLat(ll(pos)); },
     clear() { ref.current?.marker.remove(); ref.current = null; },
     el: () => ref.current?.el || null,
   };
@@ -64,25 +67,9 @@ function useMarker(mapRef, readyRef) {
  * Vector map (MapLibre GL: drawn by the phone's graphics chip, like navigation apps) with mission markers,
  * my position, my partner's position and a GPS-style route line.
  */
-// the direction of the road ahead: along the stretch of road I'm on, towards its far end
-function bearingTo(p, route) {
-  let seg = 0, bd = Infinity;
-  const k = Math.cos(p.lat * Math.PI / 180);
-  for (let i = 0; i < route.length - 1; i++) {
-    const [ax, ay] = route[i], [bx, by] = route[i + 1], dx = (bx - ax) * k, dy = by - ay, L = dx * dx + dy * dy;
-    const t = L ? Math.max(0, Math.min(1, (((p.lng - ax) * k) * dx + (p.lat - ay) * dy) / L)) : 0;
-    const d = ((ax + (bx - ax) * t - p.lng) * k) ** 2 + (ay + (by - ay) * t - p.lat) ** 2;
-    if (d < bd) { bd = d; seg = i; }
-  }
-  const a = route[seg], q = route[seg + 1];
-  if (!q) return null;
-  const y = Math.sin((q[0] - a[0]) * Math.PI / 180) * Math.cos(q[1] * Math.PI / 180);
-  const x = Math.cos(a[1] * Math.PI / 180) * Math.sin(q[1] * Math.PI / 180) - Math.sin(a[1] * Math.PI / 180) * Math.cos(q[1] * Math.PI / 180) * Math.cos((q[0] - a[0]) * Math.PI / 180);
-  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-}
 
 export default function MapView({
-  missions, slotOf, myPos, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
+  missions, slotOf, myPos, heading, mySpeed = null, myAcc = null, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
   showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null, homePos = null, territory = null,
   navRoute = null, // in-app guidance: the real road route ([lng, lat] points), the camera drives along
@@ -152,10 +139,26 @@ export default function MapView({
     }
     for (const [id, p] of pins.current) if (!keep.has(id)) { p.marker.remove(); pins.current.delete(id); }
   };
+  // what stands for me: my photo, or a little vehicle seen from above (chosen in the guidance bar)
+  const [iconKind, setIconKind] = useState(() => store.get('dm_nav_icon') || 'photo');
+  useEffect(() => { const f = e => setIconKind(e.detail || 'photo'); window.addEventListener('dm-navicon', f); return () => window.removeEventListener('dm-navicon', f); }, []);
+  const navDisp = useRef(null); // where guidance draws me (glided along the road), or null
   const drawMe = () => {
-    const { myPos: pos, heading: h, meUser: u, myPhoto } = latest.current;
-    me.set(pos, meMarkerHtml({ photo: myPhoto, name: u?.name, color: COLORS[u?.slot] || '#2f8bff', heading: h }), { className: 'me-wrap' });
+    const { myPos: raw, heading: h, meUser: u, myPhoto } = latest.current;
+    const pos = navDisp.current || raw;
+    const color = COLORS[u?.slot] || '#2f8bff';
+    const veh = iconRef.current !== 'photo' && raw ? navIconSvg(iconRef.current, color) : null;
+    me.set(pos, veh ? `<div class="me-veh">${veh}</div>` : meMarkerHtml({ photo: myPhoto, name: u?.name, color, heading: h }), { className: veh ? 'me-wrap me-wrap-veh' : 'me-wrap' });
     turnBeam();
+  };
+  const iconRef = useRef(iconKind); iconRef.current = iconKind;
+  const vehAngle = useRef(null);
+  const turnVehicle = brg => { // the vehicle points the way I go, whatever the map's own rotation (short way round)
+    const v = me.el()?.querySelector('.me-veh');
+    if (!v || brg == null) return;
+    const target = brg - (map.current?.getBearing() || 0), prev = vehAngle.current;
+    const a = prev == null ? target : prev + ((((target - prev) % 360) + 540) % 360) - 180;
+    vehAngle.current = a; v.style.transform = `rotate(${a.toFixed(1)}deg)`;
   };
   // the beam points where I face, whatever the map's own rotation; the angle keeps turning the short way
   const beamAngle = useRef(null);
@@ -316,7 +319,8 @@ export default function MapView({
 
   /* ---------- updates: each touches only what changed ---------- */
   useEffect(drawPins, [missions, selected, newIds, slotOf, myPos]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(drawMe, [myPos, heading, myPhoto, meUser?.name, meUser?.slot]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawMe, [myPos, heading, myPhoto, meUser?.name, meUser?.slot, iconKind]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (iconKind !== 'photo' && navDisp.current == null) turnVehicle(heading); }, [heading, iconKind]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawMate, [partner, partnerPhoto]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawTrails, [myPos, meUser?.trail, partner?.location, partner?.trail]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setInterval(drawMate, 60_000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -453,12 +457,7 @@ export default function MapView({
   useEffect(() => {
     if (!follow) { followed.current = null; return; }
     if (!myPos) return;
-    if (navRoute?.length > 1) { // guidance: close, tilted, turned the way I go, me low on the screen
-      followed.current = myPos;
-      const b = heading ?? bearingTo(myPos, navRoute);
-      whenVisible(m => m.easeTo({ center: ll(myPos), zoom: 17, pitch: view3d ? 55 : 0, bearing: b ?? m.getBearing(), padding: { top: 220, bottom: 40, left: 0, right: 0 }, duration: 900 }));
-      return;
-    }
+    if (navRoute?.length > 1) return; // guidance has its own camera, drawn every frame (below)
     const moved = followed.current ? distanceKm(followed.current, myPos) : Infinity;
     if (followed.current && moved < 0.015) return;
     const first = !followed.current;
@@ -466,6 +465,42 @@ export default function MapView({
     if (first && fit) return; // the first fix already framed me with my missions
     whenVisible(m => m.easeTo({ center: ll(myPos), duration: 600 }));
   }, [follow, myPos, !!navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* guidance: I glide along the road between GPS fixes, the map turns with the road and stays close on me */
+  const follower = useRef(null);
+  if (!follower.current) follower.current = createFollower();
+  const followRef = useRef(follow); followRef.current = follow;
+  useEffect(() => {
+    const fo = follower.current;
+    if (!(navRoute?.length > 1)) { fo.reset(); navDisp.current = null; drawMe(); return; }
+    fo.setRoute(navRoute);
+  }, [navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!(navRoute?.length > 1) || !myPos) return;
+    follower.current.fix({ ...myPos, speed: mySpeed, acc: myAcc, heading });
+  }, [myPos, !!navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!(navRoute?.length > 1)) return;
+    let raf = 0, prev = performance.now(), dead = false;
+    const tick = () => {
+      if (dead) return;
+      raf = requestAnimationFrame(tick);
+      const t = performance.now(), dt = Math.min((t - prev) / 1000, 0.1); prev = t;
+      const f = follower.current.frame(dt), m = map.current, c = el.current;
+      if (!f || !m || !ready.current || !c?.clientHeight) return;
+      navDisp.current = { lat: f.lat, lng: f.lng };
+      me.move(navDisp.current); // position only (the drawing is set by drawMe)
+      if (followRef.current) {
+        try {
+          m.jumpTo({ center: [f.lng, f.lat], zoom: f.zoom, pitch: latest.current.view3d ? 58 : 0, bearing: f.bearing ?? m.getBearing(),
+            padding: { top: Math.round(c.clientHeight * 0.42), bottom: 30, left: 0, right: 0 } });
+        } catch { /* map not ready */ }
+      }
+      if (iconRef.current !== 'photo') turnVehicle(f.bearing ?? latest.current.heading);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { dead = true; cancelAnimationFrame(raf); };
+  }, [!!navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* fly to a point */
   useEffect(() => {

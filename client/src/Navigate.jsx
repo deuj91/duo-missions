@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, navApps, store } from './lib.js';
 import { TaxiRow } from './Taxi.jsx';
+import { NAV_ICONS, navIconSvg } from './navIcons.js';
 
 /* In-app guidance, turn by turn, like a GPS: the road drawn on the map, the next turn in big, a voice that says it,
    distance and arrival time, a new route as soon as you leave it. No need to go out to Waze or Maps. */
@@ -59,6 +60,9 @@ export default function Navigate({ target, pos, accuracy = 0, onRoute, onClose, 
   const [others, setOthers] = useState(false);
   const [mute, setMute] = useState(store.get('dm_nav_mute') === '1');
   const [arrived, setArrived] = useState(false);
+  const [icon, setIcon] = useState(() => store.get('dm_nav_icon') || 'photo');
+  const [iconPick, setIconPick] = useState(false);
+  const chooseIcon = k => { store.set('dm_nav_icon', k); setIcon(k); setIconPick(false); window.dispatchEvent(new CustomEvent('dm-navicon', { detail: k })); };
   const off = useRef(0), lastFetch = useRef(0), spoken = useRef({}), from = useRef(null);
 
   async function load(p, why) {
@@ -162,8 +166,21 @@ export default function Navigate({ target, pos, accuracy = 0, onRoute, onClose, 
           onClick={() => { const m = !mute; store.set('dm_nav_mute', m ? '1' : '0'); setMute(m); if (m) try { speechSynthesis.cancel(); } catch { /* none */ } }}>{mute
             ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6" /></svg>
             : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></svg>}</button>
+        <button className="navi-icon navi-me" aria-label="Ce qui te représente sur la carte" aria-expanded={iconPick} onClick={() => setIconPick(v => !v)} data-testid="navi-me">
+          {icon === 'photo' ? <span aria-hidden="true">🙂</span> : <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: navIconSvg(icon, '#2f8bff') }} />}
+        </button>
         <button className="navi-stop" onClick={onClose} data-testid="navi-stop">Arrêter</button>
       </div>
+      {iconPick && (
+        <div className="navi-icons" role="radiogroup" aria-label="Ce qui te représente sur la carte" data-testid="navi-icons">
+          {NAV_ICONS.map(([k, label]) => (
+            <button key={k} role="radio" aria-checked={icon === k} className={icon === k ? 'on' : ''} onClick={() => chooseIcon(k)} data-testid={`navi-icon-${k}`}>
+              {k === 'photo' ? <span className="ni-photo" aria-hidden="true">🙂</span> : <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: navIconSvg(k, '#2f8bff') }} />}
+              <small>{label}</small>
+            </button>
+          ))}
+        </div>
+      )}
       <button className="navi-others" onClick={() => setOthers(v => !v)} aria-expanded={others}>Taxi, autres applis</button>
       {others && (
         <div className="navi-apps" data-testid="navi-apps">
