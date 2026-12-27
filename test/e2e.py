@@ -110,8 +110,8 @@ async def on_failure():
             print("   [échec] capture impossible", who, e)
 
 async def tab(page, name):
-    if name == "duo":  # first tab, labelled with both first names (yours first)
-        await page.locator(".tabs .duo-tab").click()
+    if name in ("duo", "Nous"):  # « Nous » lives in the central button
+        await page.get_by_test_id("people-btn").click(); await page.get_by_test_id("open-nous").click()
     else:
         await page.locator(".tabs [role=tab]", has_text=name).click()
 

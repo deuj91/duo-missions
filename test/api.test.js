@@ -2474,6 +2474,11 @@ test('collection : pièces trouvées en jouant, aux bons moments (marques à l\'
     c = (await c2('GET', '/api/collection', null, t)).body;
     assert.equal(c.found, 0);
     assert.ok(!piece('hibou').have && !piece('cle').have);
+    // the home of the collection: the card of the day, the sagas, the booster of the day
+    const hub = (await c2('GET', '/api/collection/hub', null, t)).body;
+    assert.equal(hub.sagas.length, 10); assert.ok(hub.sagas.every(sg => sg.total === 44 && sg.me === 0));
+    assert.ok(hub.today.id.startsWith('f-') && hub.today.have === false && hub.today.saga);
+    assert.equal(hub.booster, true);
     assert.equal((await c2('POST', '/api/collection/visit', {}, t)).body.fresh.length, 0);
   } finally { srv2.close(); }
 });

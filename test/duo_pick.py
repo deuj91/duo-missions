@@ -81,7 +81,7 @@ async def main():
             menu = moi.locator("#people-menu")
 
             step("« Nous » montre le duo avec Oujdi (actions, retour au couple)")
-            await moi.locator(".tabs [role=tab]", has_text="Nous").click()
+            await moi.get_by_test_id("people-btn").click(); await moi.get_by_test_id("open-nous").click()
             fd = moi.locator(".friend-duo")
             await expect(fd).to_be_visible()
             await expect(fd.locator(".pname").nth(1)).to_have_text("Oujdi")

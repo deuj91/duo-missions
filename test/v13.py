@@ -49,7 +49,7 @@ async def main():
             p = await c.new_page(); errs = []; p.on("pageerror", lambda e: errs.append(str(e)))
             await p.goto(URL); await p.evaluate(f"localStorage.setItem('dm_token', '{a}')"); await p.goto(URL)
             await expect(p.locator(".tabs")).to_be_visible(timeout=20000)
-            await p.locator(".tabs [role=tab]", has_text="Nous").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
 
             print("• Roue du jour : un tour, un lot réel, pas de deuxième tour")
             await expect(p.get_by_test_id("wheel-row")).to_contain_text("Ton tour t'attend")
@@ -66,7 +66,7 @@ async def main():
                 await p.get_by_test_id("wheel-mission").click()
                 await expect(p.locator("#mt")).to_have_value(title[:60], timeout=8000)
                 await p.locator(".sheet.on").get_by_role("button", name=re.compile("Fermer")).first.click()
-                await p.locator(".tabs [role=tab]", has_text="Nous").click()
+                await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             else:
                 await p.locator(".sheet.on").get_by_role("button", name=re.compile("Fermer")).first.click()
             await expect(p.get_by_test_id("wheel-row")).to_contain_text("reviens demain", timeout=8000)
@@ -110,7 +110,7 @@ async def main():
             if await p.locator(".hub").count(): await p.locator(".hub .xbtn").click()
 
             print("• Idée de sortie : 3 questions → 3 étapes sur une mini-carte → quête envoyée à Lyna")
-            await p.locator(".tabs [role=tab]", has_text="Nous").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             await p.get_by_test_id("plan-btn").click()
             pl = p.get_by_test_id("planner")
             await pl.get_by_role("radio", name="Bouger").click()
@@ -140,7 +140,7 @@ async def main():
             await expect(mu.locator("iframe")).to_have_attribute("src", re.compile(r"^https://open\.spotify\.com/embed/track/4uLU6hMCjMI75M1A2tKUQC"))
             await chat.locator(".chat-back").click(); await p.wait_for_timeout(300)
             if await p.locator(".hub").count(): await p.locator(".hub .xbtn").click()
-            await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("music-btn").click()
             pl = p.get_by_test_id("playlist")
             await pl.get_by_test_id("music-q").fill("https://youtu.be/dQw4w9WgXcQ")
             await pl.get_by_test_id("music-go").click()

@@ -52,7 +52,7 @@ async def main():
                     await p.wait_for_timeout(400)
                     await p.screenshot(path=f"{OUT}/{tag}-{name}.png")
                     for x in await p.evaluate(CHECK, sel): problems.append(f"[{tag}] {name}: {x}")
-                await p.locator(".tabs .nav-duo").click()
+                await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
                 await expect(p.get_by_test_id("together")).to_be_visible()
                 await shot("1-nous", "[data-testid=together], .souv-row, .stories-bar")
                 await p.get_by_test_id("together").get_by_role("button").last.click()
@@ -78,7 +78,7 @@ async def main():
                 if await p.locator(".hub").count():
                     await shot("7-liste", ".convs")
                     await p.locator(".hub .xbtn").click()
-                await p.locator(".tabs .nav-duo").click()
+                await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
                 await p.get_by_test_id("story-mine").first.click()
                 try: await expect(p.get_by_test_id("story-choose")).to_be_visible(timeout=6000)
                 except Exception:

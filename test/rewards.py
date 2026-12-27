@@ -71,7 +71,7 @@ async def main():
                 await expect(x.locator(".tabs")).to_be_visible(timeout=20000)
 
             print("• « Nous » : nos deux avatars sur leur scène")
-            await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             stage = p.get_by_test_id("duo-stage")
             await expect(stage.locator("svg.av3d")).to_have_count(2)
             await stage.scroll_into_view_if_needed(); await p.wait_for_timeout(600)
@@ -174,7 +174,7 @@ async def main():
                     return await route.continue_(post_data=json.dumps(body))
                 await route.continue_()
             await ca.route("**/api/stories", story)
-            await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             await p.get_by_test_id("story-file").first.set_input_files(os.path.join(FIX, "lea.jpg"))
             comp = p.get_by_test_id("story-compose"); await expect(comp).to_be_visible(timeout=8000)
             fr = comp.get_by_test_id("story-frames"); await expect(fr).to_be_visible()

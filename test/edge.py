@@ -47,7 +47,7 @@ async def run(srv,dev,a,b,errs):
             await p.locator('.tabs [role=tab]',has_text=name).click()
             w=await p.evaluate('document.documentElement.scrollWidth')
             assert w<=320, f'{name}: la page déborde ({w}px)'
-        await p.locator('.tabs .duo-tab').click()
+        await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
         await expect(p.locator('.portrait .silhouette')).to_have_count(2)
         await p.screenshot(path=str(shots/'edge-320-duo.png'))
         tabs_w=await p.evaluate("document.querySelector('.tabs').scrollWidth - document.querySelector('.tabs').clientWidth")
@@ -80,7 +80,7 @@ async def run(srv,dev,a,b,errs):
         await q.locator('.tabs [role=tab]',has_text='Carte').click()
         await expect(q.locator('.pin-wrap .pin:not(.draft)')).to_have_count(1)
         for name in ['Missions','Nous','Carte']: await q.locator('.tabs [role=tab]',has_text=name).click()
-        await q.locator('.tabs .duo-tab').click()
+        await q.get_by_test_id("people-btn").click(); await q.get_by_test_id("open-nous").click()
         print('mode dev : cartes =',await q.evaluate("document.querySelectorAll('.maplibregl-map').length"))
         await br.close()
 asyncio.run(main())

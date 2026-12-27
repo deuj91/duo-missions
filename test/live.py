@@ -110,7 +110,7 @@ async def main():
             step("Liste partagée du couple : Léa ajoute, Moi coche, en direct")
             try: await menu.get_by_role("button", name="Fermer le menu").click(timeout=3000)
             except Exception: pass  # the menu may have closed by itself after sending
-            await moi.locator(".duo-tab").click(); await lea.locator(".duo-tab").click()
+            await moi.get_by_test_id("people-btn").click(); await moi.get_by_test_id("open-nous").click(); await lea.get_by_test_id("people-btn").click(); await lea.get_by_test_id("open-nous").click()
             for p in (moi, lea): await p.get_by_role("button", name=re.compile("Liste de courses")).click()
             await lea.get_by_label("Ajouter à la liste du couple").fill("Lait")
             await lea.get_by_role("button", name="Ajouter", exact=True).click()
@@ -206,7 +206,7 @@ async def main():
             await moi.screenshot(path=str(SHOTS / "lv4-clair.png"))
             await moi.reload(); await expect(moi.locator(".tabs")).to_be_visible()
             assert await moi.evaluate("document.documentElement.dataset.theme") == "light"
-            await moi.locator(".duo-tab").click(); await moi.screenshot(path=str(SHOTS / "lv4-clair-duo.png"))
+            await moi.get_by_test_id("people-btn").click(); await moi.get_by_test_id("open-nous").click(); await moi.screenshot(path=str(SHOTS / "lv4-clair-duo.png"))
             await moi.get_by_test_id("people-btn").click(); await moi.screenshot(path=str(SHOTS / "lv4-clair-proches.png"))
 
             assert not errors, errors

@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt } from './cardArt.jsx';
 import { usePhotos } from './cardPhoto.js';
-import { MiniCard } from './Cards.jsx';
+import { MiniCard, masterOf } from './Cards.jsx';
 import { futurOf } from '../../shared/futur.js';
 
 /* What brings people back: the golden hour, the duo booster, the saga almost complete and its reward,
@@ -65,9 +65,9 @@ export function SagaNudge({ data, onGo, onClaimed }) {
   const [busy, setBusy] = useState(false);
   const [won, setWon] = useState(null);
   usePhotos();
-  if (!data) return null;
-  const claimed = new Set(data.rewards || []);
-  const sagas = data.series.map((s, si) => ({ s, si, left: s.items.filter(p => !p.have) })).filter(x => x.s.futur && !claimed.has(x.s.id));
+  const auto = useRef(new Set());
+  const claimed = new Set(data?.rewards || []);
+  const sagas = (data?.series || []).map((s, si) => ({ s, si, left: s.items.filter(p => !p.have) })).filter(x => x.s.futur && !claimed.has(x.s.id));
   const done = sagas.find(x => !x.left.length);
   const near = sagas.filter(x => x.left.length && x.left.length <= 5).sort((a, b) => a.left.length - b.left.length)[0];
   const coins = data.rewardCoins || 300;
@@ -76,6 +76,12 @@ export function SagaNudge({ data, onGo, onClaimed }) {
     try { const r = await api('POST', '/saga/claim', { id: done.s.id }); setWon({ ...r, saga: done.s }); navigator.vibrate?.([40, 60, 40, 60, 120]); window.dispatchEvent(new Event('dm-coins')); }
     catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(false); }
   }
+  // a saga just completed: the ceremony starts by itself (once per saga)
+  useEffect(() => {
+    if (!done || busy || won || auto.current.has(done.s.id)) return;
+    auto.current.add(done.s.id); claim();
+  }, [done?.s.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data) return null;
   return <>
     {done ? (
       <div className="nudge done" data-testid="saga-done">
@@ -97,11 +103,13 @@ export function SagaNudge({ data, onGo, onClaimed }) {
     {won && createPortal(
       <div className="reward-wrap" role="dialog" aria-modal="true" aria-label="Récompense de saga" data-testid="saga-reward">
         <div className="rw-rays" aria-hidden="true" />
-        <small className="rw-k">Saga complète</small>
+        <div className="rw-confetti" aria-hidden="true">{Array.from({ length: 40 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, '--d': `${2 + (i % 7) * 0.35}s`, '--w': `${(i % 9) * 0.12}s`, '--c': ['#ffc23d', '#ff5f98', '#3ee6ff', '#9d6bff', '#7dff9a'][i % 5] }} />)}</div>
+        <small className="rw-k">Saga complète · Sceau gagné</small>
         <h2>{won.saga.name}</h2>
-        <div className="rw-card"><MiniCard c={{ ...won.card, e: won.saga.icon }} flip /></div>
+        <div className="rw-card"><MiniCard c={masterOf(won.saga)} flip /></div>
         <ul className="rw-list">
-          {won.title && <li><i aria-hidden="true">🏅</i><span>Nouveau titre<b>{won.title}</b></span></li>}
+          <li><i aria-hidden="true">♛</i><span>Carte secrète<b>{masterOf(won.saga).name}</b></span></li>
+          {won.title && <li><i aria-hidden="true">🏅</i><span>Nouveau titre (sous ton nom)<b>{won.title}</b></span></li>}
           <li><i className="prism-dot" aria-hidden="true" /><span>Carte prismatique<b>{won.card.name}</b></span></li>
           <li><i aria-hidden="true"><span className="coin" /></i><span>Pièces Loove<b>{`+${won.coins}`}</b></span></li>
         </ul>

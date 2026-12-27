@@ -86,7 +86,7 @@ async def main():
             step("Une seule fois : pas de nouvelle animation au rechargement ; « Revoir » dans Progrès ; un tap passe l'animation")
             await lea.reload(); await expect(lea.locator(".tabs")).to_be_visible(); await lea.wait_for_timeout(1500)
             await expect(lu).to_have_count(0)
-            await lea.locator(".tabs [role=tab]", has_text="Nous").click()
+            await lea.get_by_test_id("people-btn").click(); await lea.get_by_test_id("open-nous").click()
             await lea.get_by_test_id("parcours-succes").click()
             await lea.get_by_role("button", name="Revoir le passage de niveau").click()
             await expect(lu).to_be_visible()

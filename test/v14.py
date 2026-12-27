@@ -70,7 +70,7 @@ async def main():
             await expect(gift).to_have_count(0)
 
             print("• « Nous » : niveau du couple, raccourcis en tuiles, calendrier si c'est la saison")
-            await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             await expect(p.get_by_test_id("couple-level")).to_contain_text("Débutants")
             tiles = p.locator(".nous-tiles .souv-row")
             assert await tiles.count() >= 8

@@ -117,7 +117,7 @@ async def main():
             await tom.locator(".mcard").get_by_role("button", name="Fermer la mission").click()
 
             step("Mot caché : Sam le cache ici, Tom voit la zone et l'ouvre sur place")
-            await sam.locator(".tabs [role=tab]", has_text="Nous").click()
+            await sam.get_by_test_id("people-btn").click(); await sam.get_by_test_id("open-nous").click()
             await sam.get_by_test_id("note-btn").click()
             nc = sam.get_by_test_id("note-compose")
             await nc.locator("#nb").fill("Là où on a mangé la meilleure glace 🍦")
@@ -142,7 +142,7 @@ async def main():
             step("« Pense à toi » donne de l'XP ; Saison : palier, passe, cadre porté")
             await sam.get_by_test_id("think").click()
             await until(tom, "window.__radio.includes('think')")
-            await tom.locator(".tabs [role=tab]", has_text="Nous").click()
+            await tom.get_by_test_id("people-btn").click(); await tom.get_by_test_id("open-nous").click()
             await tom.get_by_test_id("parcours-saison").click()
             sc = tom.get_by_test_id("season-pass")
             await expect(sc).to_contain_text("Palier")
@@ -151,9 +151,8 @@ async def main():
             await expect(ss.locator(".tiers li")).to_have_count(10)
             await ss.get_by_role("button", name="Fermer").click()
 
-            step("Territoires : la carte Nous, puis la couche sur la carte")
-            tr = tom.get_by_test_id("territory")
-            await expect(tr).to_contain_text("Territoires")
+            step("Territoires : retirés de l'appli")
+            await expect(tom.get_by_test_id("territory")).to_have_count(0)
 
             step("À mi-chemin : le milieu entre Sam et Tom (arrondi pour un ami)")
             await sam.get_by_test_id("midpoint-btn").click()

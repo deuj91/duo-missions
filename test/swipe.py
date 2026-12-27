@@ -37,7 +37,7 @@ async def main():
                 await p.wait_for_timeout(450)
             selected = lambda: p.locator(".tabs [aria-selected=true]")
             await p.goto(f"{URL}/demo?key=k")
-            await p.locator(".tabs .duo-tab").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             await expect(selected()).to_have_class(re.compile("duo-tab"))
 
             # mid-gesture: the page follows the finger, blurred and faded

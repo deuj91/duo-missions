@@ -67,7 +67,7 @@ async def main():
 
             step("Sans couple : l'app complète ; le duo est l'ami ; « Nous » montre le duo d'amis")
             await expect(sam.locator(".duo-title .dt-name")).to_have_text("Sam & Tom")
-            await sam.locator(".tabs [role=tab]", has_text="Nous").click()
+            await sam.get_by_test_id("people-btn").click(); await sam.get_by_test_id("open-nous").click()
             await expect(sam.locator(".friend-duo")).to_be_visible()
             await expect(sam.get_by_role("button", name=re.compile("Former mon couple"))).to_be_visible()
             await sam.locator(".tabs [role=tab]", has_text="Carte").click()
@@ -109,7 +109,7 @@ async def main():
             await tom.locator(".mcard").get_by_role("button", name="Fermer la mission").click()
 
             step("« Votre semaine » : la carte dans Nous, puis le récap en story ; une notification l'ouvre directement")
-            await sam.locator(".tabs [role=tab]", has_text="Nous").click()
+            await sam.get_by_test_id("people-btn").click(); await sam.get_by_test_id("open-nous").click()
             wk = sam.get_by_test_id("week-recap")
             await expect(wk).to_contain_text("1 mission réussie")
             await expect(sam.locator(".pass.on")).to_have_count(0, timeout=10000)
@@ -135,7 +135,7 @@ async def main():
             await expect(sam.get_by_test_id("recap-story")).to_have_count(0)
 
             step("« Pense à toi » 💓 : Sam l'envoie depuis Nous, Tom le reçoit et le renvoie")
-            await sam.locator(".tabs [role=tab]", has_text="Nous").click()
+            await sam.get_by_test_id("people-btn").click(); await sam.get_by_test_id("open-nous").click()
             await sam.get_by_test_id("think").click()
             await expect(sam.get_by_test_id("think")).to_contain_text("Envoyé 💓")
             got = tom.get_by_test_id("think-in")
@@ -178,7 +178,7 @@ async def main():
             step("Un nouveau venu seul : carte, missions, « Nous » qui invite ; le + invite")
             solo = await open_as(otok, "solo")
             await expect(solo.locator(".duo-title .dt-name")).to_have_text("Solo")
-            await solo.locator(".tabs [role=tab]", has_text="Nous").click()
+            await solo.get_by_test_id("people-btn").click(); await solo.get_by_test_id("open-nous").click()
             await expect(solo.locator(".noduo")).to_contain_text("Loove se joue à deux")
             await solo.screenshot(path="/tmp/friends_solo.png")
             await solo.locator(".tabs [role=tab]", has_text="Carte").click()
@@ -186,7 +186,7 @@ async def main():
             await expect(solo.locator("#people-menu h2")).to_have_text("Inviter des proches")
             await solo.locator("#people-menu").get_by_role("button", name="Fermer le menu").click()
             # forming a couple opens, and can be left
-            await solo.locator(".tabs [role=tab]", has_text="Nous").click()
+            await solo.get_by_test_id("people-btn").click(); await solo.get_by_test_id("open-nous").click()
             await solo.get_by_role("button", name="Former mon couple").click()
             await expect(solo.locator(".tabs")).to_have_count(0)
 

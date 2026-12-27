@@ -1,3 +1,5 @@
+import { PlaylistCard } from './Music.jsx';
+import Hub from './Hub.jsx';
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Collection from './Collection.jsx';
 import { useStoryMaker, useStories } from './Stories.jsx';
@@ -7,7 +9,6 @@ import { pairKey } from './wishKey.js';
 const Wishes = later(() => import('./Wishes.jsx'));
 const Planner = later(() => import('./Planner.jsx'));
 import SeasonCard from './Season.jsx';
-import TerritoryCard from './Territory.jsx';
 import { radio } from './radio.js';
 const NoteCompose = later(() => import('./Notes.jsx'), 'NoteCompose');
 const NoteView = later(() => import('./Notes.jsx'), 'NoteView');
@@ -587,20 +588,24 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [colNew, setColNew] = useState(0);
   useEffect(() => { const n = e => setColNew(c => Math.max(c, e.detail?.n || 0)); const z = () => setColNew(0); window.addEventListener('dm-collect', n); window.addEventListener('dm-collect-seen', z); return () => { window.removeEventListener('dm-collect', n); window.removeEventListener('dm-collect-seen', z); }; }, []);
   const tabsRef = useRef(null);
+  // music: a panel opened from the top bar; it stays mounted (and playing) once opened
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [musicMounted, setMusicMounted] = useState(false);
+  const [musicNow, setMusicNow] = useState(null);
   const [layers, setLayers] = useState(false);
   // my duo of the moment (my couple by default, or a friend), chosen from the title
   const [, bumpDuo] = useState(0);
   const duoConv = duo && !isCouple ? (state.circle?.convs || []).find(v => v.kind === 'dm' && v.with?.includes(duo.id)) : null;
   useEffect(() => { if (tab !== 'map' || sel || place) setLayers(false); }, [tab, sel, place]);
   const viewsRef = useRef(null);
-  useSwipeTabs(viewsRef, { order: tabs.map(t => t[0]), tab, setTab: k => { setPicking(false); setTab(k); }, enabled: !sheet && !picking && !photo });
+  useSwipeTabs(viewsRef, { order: tabs.map(t => t[0]).filter(k => k !== 'duo'), tab, setTab: k => { setPicking(false); setTab(k); }, enabled: !sheet && !picking && !photo });
   useEffect(() => { tabsRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }, [tab]);
 
   return (
     <div className="app shell">
       <header className="tabbar">
         <nav className="tabs" role="tablist" aria-label="Sections" ref={tabsRef}>
-          {tabs.map(([k, l]) => (
+          {tabs.filter(([k]) => k !== 'duo').map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={k === 'duo' ? 'duo-tab nav-duo' : `nav-${k}`} onClick={() => { setPicking(false); setTab(k); }}>
               <svg className="nav-ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: NAV_ICONS[k] }} />
               <span className="nav-l">{l}</span>{k === 'missions' && todo > 0 && <span className="badge">{todo}</span>}{k === 'collection' && colNew > 0 && <span className="badge" aria-label={`${colNew} nouvelle(s) pièce(s)`}>{colNew}</span>}
@@ -619,6 +624,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
             {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
           </button>
         )}
+        <button className={`musicbtn${musicNow ? ' playing' : ''}`} aria-label={musicNow ? `Musique : ${musicNow.title || 'en cours'}` : 'Musique'} aria-expanded={musicOpen} onClick={() => { setMusicOpen(v => !v); setMusicMounted(true); }} data-testid="music-btn">
+          {musicNow ? <span className="mb-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+            : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></svg>}
+        </button>
         <button className="gear" aria-label="Réglages" onClick={() => setSheet('settings')}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
         </button>
@@ -632,6 +641,12 @@ export default function Main({ state: raw, reload, logout, fb }) {
       {themesOpen && <MapThemesSheet owned={new Set(me.owned || [])} onClose={() => setThemesOpen(false)} />}
       <SosBars state={state} reload={reload} toast={toast} />
       <TripBar state={state} reload={reload} toast={toast} />
+      {musicMounted && (
+        <section className={`music-panel${musicOpen ? ' on' : ''}`} aria-label="Musique" aria-hidden={!musicOpen} data-testid="music-panel">
+          <header className="mp-h"><b>Musique</b><small>{musicNow ? 'Continue de jouer quand tu fermes' : 'Écoute ici, gratuitement'}</small><button type="button" className="xbtn" onClick={() => setMusicOpen(false)} aria-label="Réduire la musique">×</button></header>
+          <PlaylistCard duo={duo} conv={duoConv?.id || (isCouple && state.couple?.id ? `couple:${state.couple.id}` : null)} toast={toast} onNow={setMusicNow} />
+        </section>
+      )}
       <main className="views" ref={viewsRef}>
         <section className={`view mapview${tab === 'map' ? '' : ' off'}`} aria-hidden={tab !== 'map'} onPointerUp={askCompass}>
           <MapBoundary key={engine} onError={mapFailed}>
@@ -860,11 +875,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && !isCouple && duo && (
-          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /><TerritoryCard me={me} duo={duo} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
+          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<><Hub me={me} onGo={setTab} /><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
         )}
         {tab === 'duo' && !duo && <NoDuo me={me} />}
         {tab === 'duo' && isCouple && couplePartner && (
-          <DuoView recap={<><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /><TerritoryCard me={me} duo={partner} /></>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
+          <DuoView recap={<><Hub me={me} onGo={setTab} /><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /></>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}

@@ -65,7 +65,7 @@ async def main():
             await expect(moi.locator(".tabs")).to_be_visible()
 
             step("Présence : Léa n'a jamais ouvert l'app → rien ; elle l'ouvre → « En ligne » chez Moi, en direct")
-            await moi.locator(".tabs .duo-tab").click()
+            await moi.get_by_test_id("people-btn").click(); await moi.get_by_test_id("open-nous").click()
             await expect(moi.get_by_test_id("my-presence")).to_have_text("En ligne")
             await expect(moi.get_by_test_id("their-presence")).to_have_count(0)
             cl, lea = await phone(LEA, "léa")
@@ -85,7 +85,7 @@ async def main():
             await cl.close()
             await expect(moi.get_by_test_id("their-presence")).to_have_text("Vu à l'instant", timeout=8000)
             await moi.reload()
-            await moi.locator(".tabs .duo-tab").click()
+            await moi.get_by_test_id("people-btn").click(); await moi.get_by_test_id("open-nous").click()
             await expect(moi.get_by_test_id("their-presence")).to_have_text("Vu à l'instant", timeout=8000)
 
             step("Recherche : « pharmacie » → la plus proche s'ouvre sur la carte avec ses horaires")

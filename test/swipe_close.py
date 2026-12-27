@@ -71,7 +71,7 @@ async def main():
             await expect(hub).to_have_count(0)
 
             print("• Une fiche se ferme en glissant vers le bas")
-            await pg.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pg.get_by_test_id("people-btn").click(); await pg.get_by_test_id("open-nous").click()
             await pg.get_by_test_id("note-btn").click()
             nc = pg.get_by_test_id("note-compose")
             await expect(nc).to_be_visible()

@@ -10,7 +10,6 @@ import StoriesBar from './Stories.jsx';
 import LoyaltyCard from './Loyalty.jsx';
 import { TogetherCard, SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
-import { PlaylistCard } from './Music.jsx';
 import { ProfileRow } from './Themes.jsx';
 import { TitlesRow } from './Cards.jsx';
 import { AvatarCard, PersonalizeRow } from './Rewards.jsx';
@@ -248,7 +247,6 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
         panes={{ couple: <LevelCard />, saison: season, fidelite: <LoyaltyCard />, succes: progress, titres: <TitlesRow /> }} />
       <AvatarCard me={me} partner={state.partner} />
       <CalendarRow />
-      <PlaylistCard duo={partner} conv={state.couple?.id ? `couple:${state.couple.id}` : null} toast={toast} />
       <div className="nous-tiles">
         <WheelRow />
         <OurDatesRow duo={partner} />

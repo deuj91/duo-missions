@@ -122,7 +122,7 @@ async def main():
             await p.locator(".sheet.on").get_by_role("button", name="Fermer").first.click()
 
             print("• Titres : « Nouvelle recrue » choisi, visible par Oujdi")
-            await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             await p.get_by_test_id("parcours-titres").click()
             await p.get_by_test_id("titles-row").click()
             ti = p.get_by_test_id("titles")

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { api } from './lib.js';
 import { RARITY } from '../../shared/collection.js';
 import { CardArt, hasArt, isScene } from './cardArt.jsx';
-import { CardActions, LootBanner } from './Cards.jsx';
+import { CardActions, LootBanner, MiniCard, masterOf } from './Cards.jsx';
 import { futurOf } from '../../shared/futur.js';
 import { ShareBtn } from './ShareBtn.jsx';
 import { EventBanner } from './Events.jsx';
@@ -245,6 +245,7 @@ export default function Collection() {
   const [page, setPage] = useState(0);
   const [story, setStory] = useState(null);
   const [prof, setProf] = useState(false);
+  const [master, setMaster] = useState(null);
   const book = useRef(null);
   const chips = useRef(null);
   const load = fresh => api('GET', `/collection${fresh ? '?fresh=1' : ''}`).then(x0 => {
@@ -321,7 +322,9 @@ export default function Collection() {
               <section key={`${s.id}-${pg.part}`} className={`bd-page col-sec s-${s.id}${full ? ' full' : ''}${i === page ? ' cur' : ''}${s.futur ? ' fx' : ''}`} aria-label={`${s.name}, page ${pg.part + 1} sur ${pg.parts}`} aria-hidden={i === page ? undefined : 'true'} data-testid="binder-page">
                 <div className="bd-grid">
                   {pg.slots.map((x, k) => !live ? <span key={k} className="tcard ghost" aria-hidden="true" />
-                    : x.cover ? (
+                    : x.cover && s.futur && (d.rewards || []).includes(s.id) ? (
+                      <button key="cover" type="button" className="bd-master" onClick={() => setMaster(s)} aria-label={`Ta carte de Maître : ${masterOf(s).name}`} data-testid="master-pocket"><MiniCard c={masterOf(s)} small /></button>
+                    ) : x.cover ? (
                       <div key="cover" className={`tcard cover s-${s.id}${s.futur ? ' fx' : ''}`} {...(s.futur ? { role: 'button', tabIndex: 0, onClick: () => setStory(s), onKeyDown: e => e.key === 'Enter' && setStory(s), 'aria-label': `${s.name} : lire l'histoire`, 'data-testid': 'story-open' } : {})}>
                         <span className="cv-ic" aria-hidden="true">{s.icon}</span>
                         <b>{s.name}</b>
@@ -358,6 +361,9 @@ export default function Collection() {
         <div>
           <h2>Mon classeur</h2>
           <p className="col-count">{`${d.found} carte${d.found > 1 ? 's' : ''} sur ${d.total}`}</p>
+          <div className="col-seals" aria-label={`${(d.rewards || []).length} saga${(d.rewards || []).length > 1 ? 's' : ''} complétée${(d.rewards || []).length > 1 ? 's' : ''} sur ${d.series.length}`} data-testid="col-seals">
+            {d.series.map((sr, si) => <button key={sr.id} type="button" className={`seal${(d.rewards || []).includes(sr.id) ? ' on' : ''}`} onClick={() => ((d.rewards || []).includes(sr.id) ? setMaster(sr) : goSeries(si))} title={sr.name} aria-label={`${sr.name}${(d.rewards || []).includes(sr.id) ? ' : complétée' : ''}`}><span aria-hidden="true">{sr.icon}</span></button>)}
+          </div>
           <small className="muted">Joue, sors, ouvre des boosters, échange tes doubles… et complète chaque série.</small>
           <button type="button" className="col-share" onClick={() => setProf(true)} data-testid="collector-share">Partager mon profil collectionneur</button>
         </div>
@@ -376,6 +382,11 @@ export default function Collection() {
       <TravelSection onClaimed={() => load(false)} />
       <TeaserBanner />
       <CollectorsBoard found={d?.series?.filter(x => x.futur).reduce((n, x) => n + x.items.filter(p => p.have).length, 0)} />
+      {master && createPortal(
+        <div className="pc-zoom ms-zoom" role="dialog" aria-modal="true" aria-label="Carte de Maître" onClick={() => setMaster(null)} data-testid="master-zoom">
+          <MiniCard c={masterOf(master)} />
+          <p className="ms-cap">{`Saga complétée : ${master.name}`}<small>Touche pour fermer</small></p>
+        </div>, document.body)}
       {open && <PieceSheet c={open} onClose={() => setOpen(null)} showcase={d.showcase || []} onShowcase={toggleShow} />}
       {story && <StorySheet s={d.series.find(x => x.id === story.id) || story} onClose={() => setStory(null)} onCard={id => { const c = byId.get(id); if (c) setOpen(c); }} />}
       {reveal && <Reveal list={reveal} onDone={seen} />}

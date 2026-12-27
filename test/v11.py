@@ -77,7 +77,7 @@ async def main():
             cb, pb = await phone(br, b)
 
             print("• Fidélité : la carte du palier dans « Nous »")
-            await pa.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pa.get_by_test_id("people-btn").click(); await pa.get_by_test_id("open-nous").click()
             await pa.get_by_test_id("parcours-fidelite").click()
             await expect(pa.get_by_test_id("loyalty-card")).to_contain_text("Palier Bronze")
             await pa.get_by_test_id("loyalty-card").click()
@@ -102,7 +102,7 @@ async def main():
             await pa.get_by_label("Légende").fill("Coucher de soleil 🌅")
             await pa.get_by_test_id("story-send").click()
             await expect(pa.get_by_test_id("story-compose")).to_have_count(0, timeout=10000)
-            await pb.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pb.get_by_test_id("people-btn").click(); await pb.get_by_test_id("open-nous").click()
             ring = pb.locator(".sty-ring.new").first
             await expect(ring).to_be_visible(timeout=10000)
             await ring.click()
@@ -121,7 +121,7 @@ async def main():
             await expect(pb.locator(".placecard")).to_be_visible(timeout=10000)
             await pb.locator(".placecard").get_by_role("button", name=re.compile("Fermer")).first.click()
             # the author sees who viewed and liked
-            await pa.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pa.get_by_test_id("people-btn").click(); await pa.get_by_test_id("open-nous").click()
             await pa.get_by_test_id("story-mine").first.click()
             await expect(pa.get_by_test_id("story-views")).to_contain_text("1 vue", timeout=10000)
             await expect(pa.get_by_test_id("story-views")).to_contain_text("❤️ 1")

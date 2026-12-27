@@ -57,7 +57,7 @@ async def main():
             cb, pb = await phone(br, b)
 
             print("• Compteur Loove : on choisit la date, les jours s'affichent sur les anneaux, dans « Nous », la discussion et la liste")
-            await pa.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pa.get_by_test_id("people-btn").click(); await pa.get_by_test_id("open-nous").click()
             tg = pa.get_by_test_id("together")
             await expect(tg).to_contain_text("Depuis quand êtes-vous ensemble")
             since = (__import__("datetime").date.today() - __import__("datetime").timedelta(days=120)).isoformat()
@@ -126,7 +126,7 @@ async def main():
                 await pa.get_by_test_id("chat").locator(".chat-back").click()
 
             print("• Story texte pour le couple seulement : Lyna la voit, Sam non ; double-tap sur une story ne like pas")
-            await pa.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pa.get_by_test_id("people-btn").click(); await pa.get_by_test_id("open-nous").click()
             await pa.get_by_test_id("story-mine").first.click()
             await pa.get_by_test_id("story-pick-text").click()
             await pa.get_by_test_id("story-text").fill("Joyeux Noël mon cœur 🎄")
@@ -140,7 +140,7 @@ async def main():
             await pb.get_by_test_id("chat").locator(".chat-back").click()
             await pb.wait_for_timeout(400)
             if await pb.locator(".hub").count(): await pb.locator(".hub").get_by_role("button", name="Fermer les discussions").click()
-            await pb.locator(".tabs [role=tab]", has_text="Nous").click()
+            await pb.get_by_test_id("people-btn").click(); await pb.get_by_test_id("open-nous").click()
             await pb.wait_for_timeout(800)
             await pb.get_by_test_id("stories-bar").get_by_role("button", name=re.compile("Story de Deuj")).first.click()
             v = pb.get_by_test_id("story-viewer")

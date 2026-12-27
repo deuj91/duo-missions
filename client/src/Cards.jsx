@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from './lib.js';
+import { api, sharedAudio, store } from './lib.js';
+import { startTilt } from './tilt.js';
 import { Sheet } from './ui.jsx';
 import { RARITY } from '../../shared/collection.js';
+import { TITLES } from '../../shared/cards.js';
 import { CardArt, hasArt } from './cardArt.jsx';
 import { ShareBtn } from './ShareBtn.jsx';
 import { futurOf } from '../../shared/futur.js';
@@ -14,6 +16,7 @@ const left = iso => { const ms = new Date(iso) - Date.now(); if (ms <= 0) return
 
 /** A card shown big in the booster or the chest (same look as the binder's). */
 export function MiniCard({ c, flip = false, small = false }) {
+  if (c.master) return <MasterFace c={c} small={small} flip={flip} />;
   const fx = c.id?.startsWith('f-');
   const series = c.series || futurOf(c.id)?.series || 'debuts';
   return (
@@ -31,12 +34,59 @@ export function MiniCard({ c, flip = false, small = false }) {
   );
 }
 
+/** The Master's card of a saga: secret, only for who completes it — its legendary painting in a golden prismatic frame. */
+export function masterOf(s) {
+  const leg = [...s.items].reverse().find(p => p.r === 'legendaire') || s.items[s.items.length - 1];
+  const t = TITLES.find(x => x.saga === s.id);
+  return { id: leg.id, master: true, saga: s.id, sagaName: s.name, icon: s.icon, name: t?.name || `Maître · ${s.name}`, r: 'legendaire', prism: true, e: s.icon };
+}
+function MasterFace({ c, small, flip }) {
+  return (
+    <div className={`tcard ${small ? 'mini' : 'big'} have legendaire prism master fx s-${c.saga}${flip ? ' flipin' : ''}`} style={{ '--rc': '#ffc23d' }} role="img" aria-label={`Carte de Maître : ${c.name}, ${c.sagaName}`} data-testid="master-card">
+      <span className="tc-face" aria-hidden="true">
+        <span className="tc-ch">Carte de Maître</span>
+        <span className="tc-top"><b>{c.name}</b><i className="tc-gems">{'♛'}</i></span>
+        <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} big={!small} /></span> : <span className="tc-e">{c.icon}</span>}<span className="ms-seal"><i>{c.icon}</i></span></span>
+        {!small && <span className="tc-txt"><small>Carte secrète · unique</small>{`Remise à ceux qui ont réuni les 44 chapitres de ${c.sagaName}.`}</span>}
+        <span className="tc-foot"><span>♛ MAÎTRE</span><span>LOOVE</span></span>
+        <span className="tc-holo" /><span className="tc-prism" />{!small && <span className="tc-live" aria-hidden="true"><i /><i /><i /></span>}<span className="tc-glare" />
+      </span>
+    </div>
+  );
+}
+
 /** Opening a pack: tear it, then the cards turn over one after the other, then all of them at a glance. */
 const RANK = { commune: 0, rare: 1, epique: 2, legendaire: 3 };
+/* a chime per rarity when a card turns over (made in the browser; silent if sound is off) */
+const CHIME = { commune: [523.25], rare: [523.25, 659.25], epique: [523.25, 659.25, 783.99], legendaire: [392, 523.25, 659.25, 783.99, 1046.5], prism: [523.25, 783.99, 1046.5, 1318.5, 1568] };
+function chime(kind, at = 0) {
+  const a = sharedAudio();
+  if (!a || store.get('dm_sound') === 'off') return;
+  const t0 = a.currentTime + at, notes = CHIME[kind] || CHIME.commune, step = kind === 'legendaire' || kind === 'prism' ? 0.11 : 0.08;
+  notes.forEach((f, i) => {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = i === notes.length - 1 && notes.length > 2 ? 'sine' : 'triangle'; o.frequency.value = f;
+    const t = t0 + i * step, len = i === notes.length - 1 ? 0.9 : 0.25;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(kind === 'commune' ? 0.05 : 0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + len + 0.05);
+  });
+}
+/* golden (or rainbow) coins raining down for a legendary pull */
+function Rain({ prism }) {
+  const drops = useState(() => Array.from({ length: 34 }, (_, i) => ({ l: Math.random() * 100, d: 1.8 + Math.random() * 1.6, w: 1.05 + Math.random() * 0.9, x: (Math.random() - 0.5) * 120, s: 6 + Math.random() * 7, c: ['#9d6bff', '#3ee6ff', '#ff5f98', '#ffe066'][i % 4] })))[0];
+  return <div className={`pk-rain${prism ? ' prism' : ''}`} aria-hidden="true">{drops.map((x, i) => <i key={i} style={{ left: `${x.l}%`, width: x.s, height: x.s, '--d': `${x.d}s`, '--w': `${x.w}s`, '--x': `${x.x}px`, '--c': x.c }} />)}</div>;
+}
 export function PackOpen({ cards, onDone, chest = false, label = null, look = null }) {
   // the pull worth showing off: the rarest card of the pack, from rare up
   const best = [...cards].filter(x => RANK[x.r] >= 1 || x.prism).sort((a, b) => (b.prism ? 9 : 0) - (a.prism ? 9 : 0) || RANK[b.r] - RANK[a.r] || (b.shiny ? 1 : 0) - (a.shiny ? 1 : 0))[0] || null;
   const [stage, setStage] = useState(-1); // -1: the closed pack · cards.length: the summary
+  const [tearing, setTearing] = useState(false);
+  const tear = () => {
+    if (tearing) return;
+    startTilt();
+    setTearing(true); navigator.vibrate?.([8, 40, 8, 40, 30]);
+    setTimeout(() => setStage(0), matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 620);
+  };
   const c = cards[stage];
   // a great pull keeps its secret a moment: the back of the card trembles in the colour of its rarity, a tap reveals it
   const big = x => x && (x.prism || RANK[x.r] >= 2);
@@ -44,14 +94,23 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
   const [shown, setShown] = useState(-1);
   const veil = big(c) && shown !== stage;
   useEffect(() => { if (c) navigator.vibrate?.(big(c) ? [12, 80, 12, 80, 12] : 15); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the card turns over: its chime, and a strong buzz for a legendary when it lands
+  const kind = c ? (c.prism ? 'prism' : c.r) : null;
+  const slow = c && (c.prism || c.r === 'legendaire');
+  useEffect(() => {
+    if (!c || veil) return undefined;
+    chime(kind, slow ? 1.0 : 0.5);
+    const t = slow ? setTimeout(() => navigator.vibrate?.([70, 40, 120]), 1050) : null;
+    return () => clearTimeout(t);
+  }, [stage, veil]); // eslint-disable-line react-hooks/exhaustive-deps
   const unveil = () => { setShown(stage); navigator.vibrate?.(c.prism ? [60, 40, 60, 40, 160] : c.r === 'legendaire' ? [40, 50, 40, 50, 120] : [30, 50, 30]); };
   const tagOf = x => x.prism ? '◈ Carte prismatique !' : x.shiny ? '✦ Carte brillante !' : x.no === 1 ? 'Première au monde !' : x.isNew ? 'Nouvelle carte !' : 'Doublon';
   const news = cards.filter(x => x.isNew).length;
   return createPortal(
-    <div className="pack-wrap" role="dialog" aria-modal="true" aria-label={chest ? 'Le coffre' : label || 'Booster'} data-testid="pack">
+    <div className={`pack-wrap${c && !veil && slow ? ' quake' : ''}`} role="dialog" aria-modal="true" aria-label={chest ? 'Le coffre' : label || 'Booster'} data-testid="pack">
       {stage < 0 ? (
-        <button type="button" className={`pack${chest ? ' chest' : ''}${look ? ` pk-${look}` : ''}`} onClick={() => setStage(0)} data-testid="pack-tear" aria-label={chest ? 'Ouvrir le coffre' : 'Ouvrir le booster'}>
-          <span className="pack-foil" aria-hidden="true"><span className="pack-tear" /><b>LOOVE</b><small>{chest ? 'Coffre du 7e jour' : label || `Booster · ${cards.length} cartes`}</small>{label && <small className="pack-n">{`${cards.length} cartes`}</small>}<span className="pack-rings"><i /><i /></span></span>
+        <button type="button" className={`pack${chest ? ' chest' : ''}${look ? ` pk-${look}` : ''}${tearing ? ' tearing' : ''}`} onClick={tear} data-testid="pack-tear" aria-label={chest ? 'Ouvrir le coffre' : 'Ouvrir le booster'}>
+          <span className="pack-foil" aria-hidden="true"><span className="pack-strip" /><span className="pack-tear" /><b>LOOVE</b><small>{chest ? 'Coffre du 7e jour' : label || `Booster · ${cards.length} cartes`}</small>{label && <small className="pack-n">{`${cards.length} cartes`}</small>}<span className="pack-rings"><i /><i /></span></span>
           <span className="pack-hint">Touche pour ouvrir</span>
         </button>
       ) : stage >= cards.length ? (
@@ -73,7 +132,15 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
           <div className="pc-rays" aria-hidden="true" />
           {big(c) && <div className="pk-burst" aria-hidden="true" />}
           <span className={`pack-tag${c.prism ? ' prism' : c.shiny ? ' shiny' : c.isNew ? ' new' : ''}`}>{tagOf(c)}</span>
-          <MiniCard c={c} flip />
+          <div className={`flip3d${slow ? ' slow' : ''}`}>
+            <div className="fl-in">
+              <span className="fl-front"><MiniCard c={c} /></span>
+              <span className="fl-back" aria-hidden="true">L</span>
+            </div>
+          </div>
+          <div className={`rar-flash ${c.r}${slow ? ' big' : ''}`} aria-hidden="true" />
+          {slow && <Rain prism={!!c.prism} />}
+          {(slow || c.r === 'epique') && <span className={`pk-stamp ${c.prism ? 'prism' : c.r}`} aria-hidden="true">{c.prism ? 'PRISMATIQUE' : c.r === 'legendaire' ? 'LÉGENDAIRE' : 'ÉPIQUE'}</span>}
           <span className="pc-rar" style={{ color: RARITY[c.r].color }}>{RARITY[c.r].name}{c.isNew && c.no ? <small className="pc-no">{c.no === 1 ? 'Tu es le premier au monde à l\'avoir' : `Exemplaire n° ${c.no} au monde`}</small> : null}</span>
           <button className="btn" autoFocus onClick={() => (stage + 1 < cards.length ? setStage(stage + 1) : cards.length > 1 ? setStage(cards.length) : onDone())} data-testid="pack-next">{stage + 1 < cards.length ? `Carte suivante (${stage + 2}/${cards.length})` : cards.length > 1 ? 'Voir mes cartes' : 'Dans le classeur !'}</button>
           {cards.length > 2 && stage + 1 < cards.length && <button type="button" className="pack-skip" onClick={() => setStage(cards.length)} data-testid="pack-skip">Tout voir</button>}

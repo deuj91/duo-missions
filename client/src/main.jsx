@@ -1,5 +1,6 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { initTilt } from './tilt.js';
 import App from './App.jsx';
 import Intro, { introWanted } from './Intro.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
@@ -37,6 +38,7 @@ function Root() {
   const [intro, setIntro] = useState(showIntro);
   return <>{intro && <Intro onDone={() => setIntro(false)} />}<App /></>;
 }
+initTilt();
 createRoot(document.getElementById('root')).render(<StrictMode><ErrorBoundary><Root /></ErrorBoundary></StrictMode>);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

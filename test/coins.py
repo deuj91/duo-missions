@@ -48,7 +48,7 @@ async def main():
             p = await c.new_page(); errs = []; p.on("pageerror", lambda e: errs.append(str(e)))
             await p.goto(URL); await p.evaluate(f"localStorage.setItem('dm_token', '{a}')"); await p.goto(URL)
             await expect(p.locator(".tabs")).to_be_visible(timeout=20000)
-            await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             print("• Boutique : 6 offres, la première recharge doublée")
             await p.get_by_test_id("shop-row").click()
             cp = p.get_by_test_id("coin-packs")

@@ -76,7 +76,7 @@ async def main():
 
             print("• Musique (« Nous ») : micro → « daft punk » → YouTube s'ouvre avec la recherche")
             await p.evaluate("window.__sayMode = 'ios'; window.__say = 'daft punk'")
-            await p.locator(".tabs .nav-duo").click()
+            await p.get_by_test_id("music-btn").click()
             pl = p.get_by_test_id("playlist")
             async with c.expect_page() as yt:
                 await pl.get_by_role("button", name="Chercher à la voix").click()

@@ -145,12 +145,12 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
   const act = async (fn, msg) => { try { const r = await fn(); await reload(); if (msg) toast(...msg); return r || true; } catch (e) { toast(e.message, '', 'bad'); return false; } };
 
   return (<>
-    <button ref={btn} className={`peoplebtn${open ? ' on' : ''}`} aria-expanded={open} aria-controls="people-menu" data-testid="people-btn" aria-label={open ? 'Fermer mes proches' : `Mes proches${pending + unread > 0 ? `, ${pending + unread} nouveauté${pending + unread > 1 ? 's' : ''}` : ''}`}
+    <button ref={btn} className={`peoplebtn${open ? ' on' : ''}`} aria-expanded={open} aria-controls="people-menu" data-testid="people-btn" aria-label={open ? 'Fermer Nous et mes proches' : `Nous et mes proches${pending + unread > 0 ? `, ${pending + unread} nouveauté${pending + unread > 1 ? 's' : ''}` : ''}`}
       onClick={() => (open ? close() : setOpen(true))}
       onTouchStart={e => { start.current = e.touches[0].clientY; }}
       onTouchMove={e => { if (!open && start.current != null && start.current - e.touches[0].clientY > 28) { start.current = null; setOpen(true); } }}>
       <span className="pb-faces" aria-hidden="true">{c.partner ? '💞' : '👥'}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><circle cx="17" cy="9" r="2.4" /><path d="M16.5 14.2c2.3.2 4 1.7 4.5 4.3" /></svg></span>
-      <span>{open ? 'Fermer' : 'Mes proches'}</span>
+      <span>{open ? 'Fermer' : 'Nous'}</span>
       {!open && count > 0 && <small>{count}</small>}
       {!open && pending + unread > 0 && <span className="badge">{pending + unread > 9 ? '9+' : pending + unread}</span>}
     </button>
@@ -183,7 +183,7 @@ export function PeopleDrawer({ state, reload, toast, onCouple }) {
           {pane?.kind === 'board' && <Board g={pane.target} c={c} me={state.me} />}
           {pane?.kind === 'cset' && <CircleSettings g={c.circles.find(x => x.id === pane.target.id) || pane.target} c={c} me={state.me} busyAct={act} onDone={() => setPane(null)} />}
           {pane?.kind === 'album' && <Album scope={pane.target.scope} title={pane.target.title} me={state.me} names={c.names} toast={toast} />}
-          {!pane && <PeopleList state={state} c={c} setPane={setPane} act={act} onCouple={onCouple} reload={reload} toast={toast} onChat={conv => { close(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })); }} />}
+          {!pane && <PeopleList state={state} c={c} setPane={setPane} act={act} onCouple={onCouple} reload={reload} toast={toast} onNous={() => { close(); window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' })); }} onChat={conv => { close(); window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })); }} />}
         </div>
       )}
     </section>
@@ -212,11 +212,17 @@ function Row({ p, rel, conv, onChat, setPane, myMood, where }) {
   );
 }
 
-function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast }) {
+function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast, onNous }) {
   const openPolls = id => (c.polls || []).filter(p => p.circleId === id && p.status === 'open' && !(state.me.id in p.votes)).length;
   const conv = id => c.convs.find(v => v.kind !== 'circle' && v.with[0] === id);
   const acts = (c.activities || []).filter(a => a.status === 'open');
+  const duoName = c.partner ? `${state.me.name} & ${c.partner.name}` : state.me.name;
   return (<>
+    <button type="button" className="pp-nous" onClick={onNous} data-testid="open-nous">
+      <span className="pn-faces" aria-hidden="true"><Avatar user={state.me} size={38} />{c.partner && <Avatar user={c.partner} size={38} />}</span>
+      <span className="pn-tx"><b>Nous</b><small>{`${duoName} · scores, collection, compagnon, rendez-vous`}</small></span>
+      <i aria-hidden="true">›</i>
+    </button>
     <div className="pp-quick">
       <button className="btn" onClick={() => setPane({ kind: 'trip' })}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>Je rentre</button>
       <button className="btn ghost" onClick={() => setPane({ kind: 'arrived' })}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Bien arrivé·e</button>

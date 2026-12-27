@@ -24,7 +24,7 @@ def api(method, path, body=None, token=None):
 
 async def toast(page, text): await expect(page.locator(".toast", has_text=text).first).to_be_visible(timeout=8000)
 async def tab(page, name):
-    if name == "duo": await page.locator(".tabs .duo-tab").click()
+    if name in ("duo", "Nous"): await page.get_by_test_id("people-btn").click(); await page.get_by_test_id("open-nous").click()
     else: await page.locator(".tabs [role=tab]", has_text=name).click()
 def step(t): print("•", t)
 

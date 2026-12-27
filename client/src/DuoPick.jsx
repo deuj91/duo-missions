@@ -8,7 +8,6 @@ import { Parcours } from './DuoView.jsx';
 import LoyaltyCard from './Loyalty.jsx';
 import { SouvenirsRow } from './Together.jsx';
 import { WheelRow } from './Wheel.jsx';
-import { PlaylistCard } from './Music.jsx';
 import { ProfileRow } from './Themes.jsx';
 import { TitlesRow } from './Cards.jsx';
 import { AvatarCard, PersonalizeRow } from './Rewards.jsx';
@@ -98,7 +97,6 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
       <AvatarCard me={me} partner={duo} />
       <Parcours panes={{ saison: season, fidelite: <LoyaltyCard />, titres: <TitlesRow /> }} />
       <CalendarRow />
-      <PlaylistCard duo={duo} conv={conv?.id} />
       <div className="nous-tiles">
         <WheelRow />
         <OurDatesRow duo={duo} />

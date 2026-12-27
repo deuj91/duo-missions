@@ -58,7 +58,7 @@ async def main():
                     await p.screenshot(path=f"{OUT}/{tag}-{name}.png")
                     for x in await p.evaluate(CHECK, sel): problems.append(f"[{tag}] {name}: {x}")
                 close = lambda: p.locator(".sheet.on .sheet-h button, .sheet.on button.x").first.click()
-                await p.locator(".tabs .nav-duo").click(); await p.wait_for_timeout(600)
+                await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click(); await p.wait_for_timeout(600)
                 await p.get_by_test_id("wheel-row").scroll_into_view_if_needed()
                 await shot("1-nous", ".souv-row")
                 await p.get_by_test_id("wheel-row").click(); await expect(p.get_by_test_id("wheel")).to_be_visible()

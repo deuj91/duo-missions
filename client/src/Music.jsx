@@ -34,11 +34,12 @@ export function MusicPlayer({ music, compact = false, autoStart = false }) {
  *  With a YouTube key on the server the results show in Loove; without one, the search opens YouTube (app or site). */
 const gToast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));
 const MOODS = [['💞', 'Love', 'chansons d\'amour'], ['🌙', 'Chill', 'chill music'], ['🎉', 'Soirée', 'hits soirée'], ['🏋️', 'Sport', 'workout music'], ['🎤', 'Rap FR', 'rap français'], ['📼', 'Années 2000', 'tubes années 2000']];
-export function PlaylistCard({ duo, conv, toast = gToast }) {
+export function PlaylistCard({ duo, conv, toast = gToast, onNow }) {
   const [q, setQ] = useState('');
   const [res, setRes] = useState(null); // { available, results, q }
   const [busy, setBusy] = useState(false);
-  const [now, setNow] = useState(null); // { music, title }
+  const [now, setNow0] = useState(null); // { music, title }
+  const setNow = v => { setNow0(v); onNow?.(v); };
   const link = musicOf(q);
   const dict = useDictation(t => { setQ(t); search(t); }, { onInterim: t => setQ(t) });
   const open = (url) => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); };

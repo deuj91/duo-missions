@@ -3535,6 +3535,32 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return data;
   }
   app.get('/api/collection', auth, async (req, res) => res.json(await collectionOf(req.user, req.query.fresh === '1')));
+  /* ---------- the home of the collection: the card of the day, our sagas side by side, what my partner found lately, my companion ---------- */
+  app.get('/api/collection/hub', auth, async (req, res) => {
+    const sagas = SERIES.filter(sr => sr.futur);
+    const foundOf = async uid => new Set((await db.query(`SELECT piece FROM collection_found WHERE user_id=$1 AND piece LIKE 'f-%'`, [uid])).map(r => r.piece));
+    const mine = await foundOf(req.user.id);
+    const [pa] = req.user.couple_id ? await db.query('SELECT id, name, slot FROM users WHERE couple_id=$1 AND id<>$2 LIMIT 1', [req.user.couple_id, req.user.id]) : [];
+    const theirs = pa ? await foundOf(pa.id) : null;
+    const recent = pa ? (await db.query(`SELECT piece, at FROM collection_found WHERE user_id=$1 AND piece LIKE 'f-%' ORDER BY at DESC LIMIT 6`, [pa.id]))
+      .map(r => { const pc = ALL_PIECES.find(x => x.id === r.piece); return pc ? { id: pc.id, name: pc.name, r: pc.r, e: pc.e, at: iso(r.at), mine: mine.has(pc.id) } : null; }).filter(Boolean) : [];
+    // the card of the day: the same for everyone today, among the painted saga cards
+    const day = dayOfTz(req.user.tz), painted = await artIds();
+    const pool = sagas.flatMap(sr => sr.items).filter(pc => painted.has(pc.id));
+    const list = pool.length ? pool : sagas.flatMap(sr => sr.items);
+    let h = 0; for (const ch of String(day)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const t = list[h % list.length], ts = sagas.find(sr => sr.items.some(x => x.id === t.id));
+    const [b] = await db.query('SELECT 1 FROM boosters WHERE user_id=$1 AND key=$2', [req.user.id, `day:${day}`]);
+    const rewards = (await db.query('SELECT saga FROM saga_rewards WHERE user_id=$1', [req.user.id])).map(r => r.saga);
+    const [pet] = await db.query('SELECT * FROM pets WHERE owner=$1 ORDER BY active DESC, born LIMIT 1', [req.user.id]);
+    res.json({
+      today: { id: t.id, name: t.name, r: t.r, e: t.e, have: mine.has(t.id), saga: ts.name, icon: ts.icon },
+      booster: !b,
+      sagas: sagas.map(sr => ({ id: sr.id, name: sr.name, icon: sr.icon, total: sr.items.length, me: sr.items.filter(x => mine.has(x.id)).length, them: theirs ? sr.items.filter(x => theirs.has(x.id)).length : null, done: rewards.includes(sr.id) })),
+      partner: pa ? { name: pa.name, slot: pa.slot } : null, recent,
+      pet: pet ? (() => { const v = petView(pet); return { name: v.name, species: v.species, stage: v.stage, mood: v.mood?.name || null, moodId: v.mood?.id || null, asleep: !!v.asleep }; })() : null,
+    });
+  });
   // the collectors' board: me, my partner and my friends, by saga cards found (legendaries as the tie-break)
   app.get('/api/collectors', auth, async (req, res) => {
     const ids = [...new Set([req.user.id, ...(await friendIdsOf(req.user.id)),
