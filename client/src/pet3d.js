@@ -8,7 +8,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadPaint, paintMesh, paintMouth, loadPaintModel, paintModelMesh } from './petPaint.js';
+import { loadPaint, paintMesh, paintMouth, loadPaintModel, paintModelMesh, loadPieces, paintPieces } from './petPaint.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -485,11 +485,17 @@ export function createPet(canvas, opts) {
     const L = look, st = stage, paint = L.paint;
     P = { model: true, paint, spinner, mesh: null, u: null, h: { x: 0, y: 0, z: 0 }, headM: new THREE.Matrix3(), born: 0, blink: 0, nextBlink: 2 };
     const mine = P;
-    loadPaint(paint).then(([map, rigTex]) => {
-      if (P !== mine) return;
+    // in pieces (body, head, wings, tail moving at their joints) when the painting has been cut up, else one picture
+    (paint.pieces ? loadPieces(paint).then(([rigTex, ...maps]) => {
+      const pc = paintPieces(paint, rigTex, maps); pc.mats.forEach(keep); pc.geos.forEach(keep);
+      return { mesh: pc.group, u: pc.u, pose: pc.pose };
+    }) : loadPaint(paint).then(([map, rigTex]) => {
       const { mesh, u, m, geo } = paintMesh(paint, map, rigTex); keep(m); keep(geo);
+      return { mesh, u, pose: null };
+    })).then(({ mesh, u, pose }) => {
+      if (P !== mine) return;
       mesh.position.y = -1.0;
-      spinner.add(mesh); P.mesh = mesh; P.u = u; P.born = now();
+      spinner.add(mesh); P.mesh = mesh; P.u = u; P.pose = pose; P.born = now();
       lightFor(true, true);
       // and its real 3D model, for when you turn it (loaded quietly afterwards)
       if (paint.model) {
@@ -627,6 +633,18 @@ export function createPet(canvas, opts) {
       else if (kind === 'look') { hy += Math.sin(Math.min(k / 1.6, 1) * TAU) * 0.5; if (k > 1.6) react = null; }
       else react = null;
     }
+    // natural motion: it stretches going up and squashes coming down, and its wings, tail and head lag a
+    // little behind the body (follow-through), so moves feel springy instead of mechanical
+    if (P.paint) {
+      const vy = (y - (P.py ?? y)) / Math.max(dt, 1e-3), vx = (px - (P.px ?? px)) / Math.max(dt, 1e-3);
+      P.py = y; P.px = px;
+      P.vy = lerp(P.vy || 0, vy, 0.25); P.vx = lerp(P.vx || 0, vx, 0.2);
+      const st = Math.max(-0.09, Math.min(0.09, P.vy * 0.05));
+      sy *= 1 + st; sx *= 1 - st * 0.6;
+      flap += Math.max(-0.35, Math.min(0.35, -P.vy * 0.12));
+      tail += Math.max(-0.4, Math.min(0.4, -P.vx * 0.25));
+      roll += Math.max(-0.12, Math.min(0.12, -P.vx * 0.05));
+    }
     // pop in when the model appears
     const born = P.mesh ? Math.min((t - P.born) / 0.45, 1) : 0;
     const pop = born < 1 ? 1 - Math.pow(1 - born, 3) * Math.cos(born * 7) : 1;
@@ -643,9 +661,10 @@ export function createPet(canvas, opts) {
       // with its 3D model: the painting faces you, the real 3D takes over as soon as it turns away, and back
       if (P.solid && P.u) {
         const away = Math.abs(Math.atan2(Math.sin(pet.rotation.y), Math.cos(pet.rotation.y)));
-        const b = Math.min(1, Math.max(0, (away - 0.22) / 0.3)), blend = b * b * (3 - 2 * b);
+        // no ghosting: the 3D appears solid underneath, and the painting fades away on top of it
+        const b = Math.min(1, Math.max(0, (away - 0.26) / 0.12)), blend = b * b * (3 - 2 * b);
         P.u.uAlpha.value = 1 - blend; P.mesh.visible = blend < 0.995 && P.mesh.visible;
-        P.solid.visible = blend > 0.005; P.solid.material.opacity = blend; P.solid.material.depthWrite = blend > 0.6;
+        P.solid.visible = blend > 0.002; P.solid.material.opacity = 1; P.solid.material.transparent = false; P.solid.material.depthWrite = true;
       }
       P.spinner.rotation.set(0, 0, pitch * (react && (react.kind === 'salto' || react.kind === 'play') ? 1 : 0) + roll * 0.6);
     } else { pet.rotation.y = spin + extraSpin; P.spinner.rotation.set(pitch, 0, roll); }
@@ -661,6 +680,7 @@ export function createPet(canvas, opts) {
       const uu = P.u;
       uu.uFlap.value = flap * 0.7; uu.uFold.value = fold * 0.6; uu.uTail.value = tail * 0.6;
       uu.uYaw.value = 0; uu.uPitch.value = P.h.x * 0.6; uu.uRoll.value = P.h.z * 0.5 + P.h.y * 0.08; uu.uBlink.value = P.blink;
+      P.pose?.();
     }
     if (P.aura) P.aura.material.opacity = 0.38 + Math.sin(t * 1.4) * 0.14;
     if (P.halo) P.halo.rotation.z = t * 0.8;

@@ -14,7 +14,18 @@ med = cv2.medianBlur(tex, 9); gm = cv2.cvtColor(med, cv2.COLOR_RGB2GRAY).astype(
 # holes: black texels between islands, and dark specks much darker than their surroundings
 hole = ((tex.max(-1) < 6) | (g < gm * 0.55)).astype(np.uint8)
 hole = cv2.dilate(hole, np.ones((3, 3), np.uint8)) * 255
-fixed = cv2.inpaint(tex, hole, 3, cv2.INPAINT_TELEA)
+# fast fill: small specks by inpainting, the big empty atlas areas by pushing island colours outwards
+spk = hole.copy(); n_, lab_, st_, _ = cv2.connectedComponentsWithStats((hole > 0).astype(np.uint8))
+big = np.zeros_like(hole)
+for i_ in range(1, n_):
+    if st_[i_, cv2.CC_STAT_AREA] > 400: big[lab_ == i_] = 255
+spk[big > 0] = 0
+fixed = cv2.inpaint(tex, spk, 3, cv2.INPAINT_TELEA) if spk.any() else tex.copy()
+known = (big == 0).astype(np.uint8)
+for _ in range(24):
+    if known.all(): break
+    grown = cv2.dilate(fixed, np.ones((3, 3), np.uint8)); gk = cv2.dilate(known, np.ones((3, 3), np.uint8))
+    sel = (gk > 0) & (known == 0); fixed[sel] = grown[sel]; known = gk
 mesh.visual.material = trimesh.visual.material.PBRMaterial(baseColorTexture=Image.fromarray(fixed), metallicFactor=0.0, roughnessFactor=0.65)
 mesh.export(tmp)
 G = ['npx', '-y', '@gltf-transform/cli@4']

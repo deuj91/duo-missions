@@ -113,5 +113,5 @@ for pair in sys.argv[1:]:
     src, out = pair.split(':')
     im = resize_foreground(Image.open(src).convert('RGBA'), 0.85)
     with torch.no_grad():
-        mesh, _ = model.run_image([im], bake_resolution=1024, remesh='none', vertex_count=-1)
+        mesh, _ = model.run_image([im], bake_resolution=int(os.environ.get('BAKE', 2048)), remesh='none', vertex_count=-1)
     mesh.export(out, include_normals=True); print('ok', out, flush=True)

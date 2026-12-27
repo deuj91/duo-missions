@@ -139,7 +139,7 @@ export function loadPaintModel(url) {
 /* fits the 3D model on the painting: same height (the painted creature's), feet on the ground, centred */
 export function paintModelMesh(paint, geo, map) {
   // lit softly, with a little of its own colour glowing so it is as bright as the painting next to it
-  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.8, metalness: 0, emissiveMap: map, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.42, transparent: true, opacity: 0 });
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.8, metalness: 0, emissiveMap: map, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.3, transparent: false, opacity: 1 });
   const mesh = new THREE.Mesh(geo, m);
   const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
   const k = (PAINT_H * (paint.fill || 0.97)) / size.y;
@@ -147,4 +147,93 @@ export function paintModelMesh(paint, geo, map) {
   mesh.position.set(-c.x * k, -1.0 - bb.min.y * k, -c.z * k);
   mesh.renderOrder = 3;
   return { mesh, m };
+}
+
+/* ── Pieces (the professional way: like Live2D / Spine rigs) ──────────────────────────────────────────
+   Each piece (body, head, wings, tail) is its own picture on its own surface, turning around its joint.
+   Nothing is ever stretched: the drawing stays exactly as painted, and the body was repainted under the
+   pieces so a moving wing or head never uncovers a hole. */
+const PIECES = ['body', 'tail', 'wingL', 'wingR', 'head'];
+export function loadPieces(paint) {
+  return Promise.all([tex(paint.rig, false), ...PIECES.map(k => (paint.pieces[k] ? tex(paint.url.replace('-paint.webp', `-${k}.webp`), true) : Promise.resolve(null)))]);
+}
+export function paintPieces(paint, rigTex, maps) {
+  const w = PAINT_H * paint.aspect, H = PAINT_H;
+  const at = (x, y) => new THREE.Vector2((x - 0.5) * w, (1 - y) * H);
+  const shared = {
+    uRig: { value: rigTex }, uDepth: { value: 0.42 }, uFacing: { value: 1 }, uAlpha: { value: 1 }, uBlink: { value: 0 },
+    uLid: { value: new THREE.Color(paint.lid) }, uLash: { value: new THREE.Color(paint.lash) },
+  };
+  const eyes = paint.eyes.map(e => new THREE.Vector4(e[0], 1 - e[1], e[2] * 1.06, e[3] * 1.06));
+  while (eyes.length < 2) eyes.push(new THREE.Vector4(-9, -9, 0.01, 0.01));
+  const group = new THREE.Group();
+  const joints = {}, mats = [], geos = [];
+  const pivots = { wingL: paint.hingeL, wingR: paint.hingeR, tail: paint.tail, head: paint.neck };
+  const zs = { body: 0, tail: -0.004, wingL: -0.008, wingR: -0.008, head: 0.012 };
+  PIECES.forEach((k, i) => {
+    const r = paint.pieces[k]; const map = maps[i];
+    if (!r || !map) return;
+    const [x0, y0, x1, y1] = r;
+    const pw = (x1 - x0) * w, ph = (y1 - y0) * H;
+    const geo = new THREE.PlaneGeometry(pw, ph, Math.max(8, Math.round(140 * (x1 - x0))), Math.max(8, Math.round(140 * (y1 - y0))));
+    const m = new THREE.ShaderMaterial({
+      uniforms: { ...shared, uMap: { value: map }, uRect: { value: new THREE.Vector4(x0, 1 - y1, x1 - x0, y1 - y0) }, uEyes: { value: eyes }, uIsHead: { value: k === 'head' ? 1 : 0 } },
+      transparent: true, side: THREE.DoubleSide, depthWrite: false, depthTest: false,
+      vertexShader: `
+uniform sampler2D uRig; uniform vec4 uRect; uniform float uDepth, uFacing;
+varying vec2 vUv; varying vec2 vPic;
+void main() {
+  vUv = uv; vPic = uRect.xy + uv * uRect.zw;            // where this point is on the whole painting
+  float d = texture2D(uRig, vPic).a;                     // its relief
+  vec3 p = position; p.z = (d - 0.45) * uDepth * uFacing;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`,
+      fragmentShader: `
+uniform sampler2D uMap; uniform vec4 uEyes[2]; uniform float uBlink, uAlpha, uIsHead; uniform vec3 uLid, uLash;
+varying vec2 vUv; varying vec2 vPic;
+void main() {
+  vec4 c = texture2D(uMap, vUv);
+  if (c.a < 0.02) discard;
+  vec3 col = c.rgb;
+  if (uIsHead > 0.5 && uBlink > 0.01) {
+    for (int i = 0; i < 2; i++) {
+      vec4 e = uEyes[i]; vec2 d = (vPic - e.xy) / e.zw;
+      if (dot(d, d) < 1.0) {
+        float t = -d.y, rr = length(d), edge = -1.0 + 2.5 * uBlink;
+        float lid = smoothstep(edge + 0.06, edge - 0.06, t) * (1.0 - smoothstep(0.88, 1.0, rr));
+        vec3 lidCol = uLid * mix(1.06, 0.84, clamp((t + 1.0) / 2.0, 0.0, 1.0)) * mix(1.0, 0.86, smoothstep(0.55, 1.0, rr));
+        col = mix(col, lidCol, lid);
+        float shut = smoothstep(0.65, 1.0, uBlink);
+        float lashAt = mix(edge, 0.05 + 0.45 * (1.0 - d.x * d.x), shut);
+        float lash = (1.0 - smoothstep(0.05, 0.16, abs(t - lashAt))) * smoothstep(0.05, 0.35, uBlink) * (1.0 - smoothstep(0.7, 0.95, abs(d.x)));
+        col = mix(col, uLash, lash);
+      }
+    }
+  }
+  gl_FragColor = vec4(col, c.a * uAlpha);
+  #include <colorspace_fragment>
+}`,
+    });
+    const mesh = new THREE.Mesh(geo, m);
+    const pv = pivots[k] ? at(pivots[k][0], pivots[k][1]) : new THREE.Vector2(0, 0);
+    const joint = new THREE.Group(); joint.position.set(pv.x, pv.y, zs[k]);
+    const c = at((x0 + x1) / 2, (y0 + y1) / 2);
+    mesh.position.set(c.x - pv.x, c.y - pv.y, 0);
+    mesh.renderOrder = 10 + i;   // drawn after (over) the 3D model while it fades
+    joint.add(mesh); group.add(joint);
+    joints[k] = joint; mats.push(m); geos.push(geo);
+  });
+  // the pose, read from the same values the single-picture version used
+  const u = { ...shared, uFlap: { value: 0 }, uFold: { value: 0 }, uTail: { value: 0 }, uYaw: { value: 0 }, uPitch: { value: 0 }, uRoll: { value: 0 } };
+  function pose() {
+    const f = u.uFlap.value, fold = u.uFold.value;
+    for (const [k, sd] of [['wingL', -1], ['wingR', 1]]) {
+      const j = joints[k]; if (!j) continue;
+      j.rotation.z = sd * f;
+      j.scale.x = 1 - 0.18 * Math.abs(Math.sin(f * 1.4)) - 0.22 * fold;   // a wing beating seen a little edge-on
+    }
+    if (joints.tail) joints.tail.rotation.z = u.uTail.value * 0.8;
+    if (joints.head) { joints.head.rotation.z = u.uRoll.value; joints.head.position.y = at(0, paint.neck[1]).y - u.uPitch.value * 0.03 * H; }
+  }
+  return { group, u, mats, geos, pose, joints };
 }
