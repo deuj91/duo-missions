@@ -8,7 +8,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadPaint, paintMesh, paintMouth } from './petPaint.js';
+import { loadPaint, paintMesh, paintMouth, loadPaintModel, paintModelMesh } from './petPaint.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -491,6 +491,14 @@ export function createPet(canvas, opts) {
       mesh.position.y = -1.0;
       spinner.add(mesh); P.mesh = mesh; P.u = u; P.born = now();
       lightFor(true, true);
+      // and its real 3D model, for when you turn it (loaded quietly afterwards)
+      if (paint.model) {
+        loadPaintModel(paint.model).then(({ geo, map: m3 }) => {
+          if (P !== mine) return;
+          const { mesh: solid, m: sm } = paintModelMesh(paint, geo, m3); keep(sm);
+          solid.visible = false; spinner.add(solid); P.solid = solid;
+        }).catch(() => {});
+      }
     }).catch(() => { if (P === mine) { scene.remove(pet); disposables.splice(0).forEach(x => x.dispose?.()); P = {}; pet = buildCreature(); pet.userData.scale = [0.95, 0.82, 0.92, 1.0, 1.05][stage] || 1; pet.scale.setScalar(pet.userData.scale); scene.add(pet); } });
     if (st >= 3) {
       const aura = new THREE.Sprite(keep(new THREE.SpriteMaterial({ map: T.soft, color: col(L.glow), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));
@@ -632,6 +640,13 @@ export function createPet(canvas, opts) {
       const facing = Math.cos(pet.rotation.y) >= 0 ? 1 : -1;
       // seen from the side, it keeps some volume: the relief grows as it turns away
       if (P.u) { P.u.uFacing.value = facing; P.u.uDepth.value = 0.42 + 0.55 * Math.abs(Math.sin(pet.rotation.y)); }
+      // with its 3D model: the painting faces you, the real 3D takes over as soon as it turns away, and back
+      if (P.solid && P.u) {
+        const away = Math.abs(Math.atan2(Math.sin(pet.rotation.y), Math.cos(pet.rotation.y)));
+        const b = Math.min(1, Math.max(0, (away - 0.22) / 0.3)), blend = b * b * (3 - 2 * b);
+        P.u.uAlpha.value = 1 - blend; P.mesh.visible = blend < 0.995 && P.mesh.visible;
+        P.solid.visible = blend > 0.005; P.solid.material.opacity = blend; P.solid.material.depthWrite = blend > 0.6;
+      }
       P.spinner.rotation.set(0, 0, pitch * (react && (react.kind === 'salto' || react.kind === 'play') ? 1 : 0) + roll * 0.6);
     } else { pet.rotation.y = spin + extraSpin; P.spinner.rotation.set(pitch, 0, roll); }
     P.h.x = lerp(P.h.x, hx, 0.12); P.h.y = lerp(P.h.y, hy, 0.12); P.h.z = lerp(P.h.z, hz, 0.08);
@@ -641,7 +656,7 @@ export function createPet(canvas, opts) {
       P.nextBlink -= dt;
       if (P.nextBlink <= 0) { P.blinkT = t; P.nextBlink = 2.5 + Math.random() * 3.5; }
       const bk = P.blinkT != null ? Math.max(0, 1 - Math.abs((t - P.blinkT) / 0.09 - 1)) : 0;
-      const lidTarget = asleep ? 1 : Math.max(bk, sad ? 0.42 : 0);
+      const lidTarget = asleep ? 1 : Math.max(bk, sad ? 0.3 : 0);
       P.blink = asleep || sad ? lerp(P.blink, lidTarget, 0.12) : lidTarget;
       const uu = P.u;
       uu.uFlap.value = flap * 0.7; uu.uFold.value = fold * 0.6; uu.uTail.value = tail * 0.6;

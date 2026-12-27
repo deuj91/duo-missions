@@ -41,7 +41,7 @@ export function paintMesh(paint, map, rigTex) {
   const u = {
     uMap: { value: map }, uRig: { value: rigTex },
     uFlap: { value: 0 }, uFold: { value: 0 }, uTail: { value: 0 },
-    uYaw: { value: 0 }, uPitch: { value: 0 }, uRoll: { value: 0 }, uBlink: { value: 0 }, uDepth: { value: 0.42 }, uFacing: { value: 1 },
+    uYaw: { value: 0 }, uPitch: { value: 0 }, uRoll: { value: 0 }, uBlink: { value: 0 }, uDepth: { value: 0.42 }, uFacing: { value: 1 }, uAlpha: { value: 1 },
     uHL: { value: v2(paint.hingeL) }, uHR: { value: v2(paint.hingeR) }, uTH: { value: v2(paint.tail) }, uNeck: { value: v2(paint.neck) },
     uMid: { value: (((paint.hingeL[0] + paint.hingeR[0]) / 2) - 0.5) * w }, uH: { value: PAINT_H },
     uEyes: { value: eyes }, uLid: { value: new THREE.Color(paint.lid) }, uLash: { value: new THREE.Color(paint.lash) },
@@ -73,7 +73,7 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`,
     fragmentShader: `
-uniform sampler2D uMap; uniform vec4 uEyes[2]; uniform float uBlink; uniform vec3 uLid, uLash;
+uniform sampler2D uMap; uniform vec4 uEyes[2]; uniform float uBlink, uAlpha; uniform vec3 uLid, uLash;
 varying vec2 vUv; varying float vShade;
 void main() {
   vec4 c = texture2D(uMap, vUv);
@@ -98,7 +98,7 @@ void main() {
       col = mix(col, uLash, lash);
     }
   }
-  gl_FragColor = vec4(col, c.a);
+  gl_FragColor = vec4(col, c.a * uAlpha);
   #include <colorspace_fragment>
 }`,
   });
@@ -113,4 +113,38 @@ export function paintMouth(paint, u, out = new THREE.Vector3()) {
   const a = u.uRoll.value, s = Math.sin(a), k = Math.cos(a);
   const x = mo.x - nk.x, y = mo.y - nk.y;
   return out.set(k * x - s * y + nk.x , s * x + k * y + nk.y - u.uPitch.value * 0.02 * PAINT_H, 0.12);
+}
+
+/* The sculpted 3D model made from the same painting: shown while the companion is turned away. */
+const glbCache = new Map();
+export function loadPaintModel(url) {
+  if (!glbCache.has(url)) {
+    const p = Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/libs/meshopt_decoder.module.js')])
+      .then(([{ GLTFLoader }, { MeshoptDecoder }]) => new Promise((resolve, reject) => {
+        const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder);
+        l.load(url, g => {
+          let mesh = null; g.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
+          if (!mesh) { reject(new Error('modèle vide')); return; }
+          const geo = mesh.geometry; if (!geo.attributes.normal) geo.computeVertexNormals(); geo.computeBoundingBox();
+          const map = mesh.material.map || null; if (map) { map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; }
+          resolve({ geo, map });
+        }, undefined, reject);
+      }));
+    p.catch(() => glbCache.delete(url));
+    glbCache.set(url, p);
+  }
+  return glbCache.get(url);
+}
+
+/* fits the 3D model on the painting: same height (the painted creature's), feet on the ground, centred */
+export function paintModelMesh(paint, geo, map) {
+  // lit softly, with a little of its own colour glowing so it is as bright as the painting next to it
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.8, metalness: 0, emissiveMap: map, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.42, transparent: true, opacity: 0 });
+  const mesh = new THREE.Mesh(geo, m);
+  const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+  const k = (PAINT_H * (paint.fill || 0.97)) / size.y;
+  mesh.scale.setScalar(k);
+  mesh.position.set(-c.x * k, -1.0 - bb.min.y * k, -c.z * k);
+  mesh.renderOrder = 3;
+  return { mesh, m };
 }
