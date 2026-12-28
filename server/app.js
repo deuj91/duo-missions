@@ -615,7 +615,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     if (got) return storeArt(id, ap, got.mime, got.buf, got.src);
     // with a (free) Pollinations key: the new gateway; without one: the old open endpoint
-    const key = process.env.ART_KEY, model = process.env.ART_MODEL || (key ? 'flux' : '');
+    // ART_ANON=1: the open endpoint even with a key (when the key's free credit is spent)
+    const key = process.env.ART_ANON === '1' ? '' : process.env.ART_KEY, model = process.env.ART_ANON === '1' ? 'flux' : process.env.ART_MODEL || (key ? 'flux' : '');
     const base = key ? (process.env.ART_URL || 'https://gen.pollinations.ai/image/') : ART_URL;
     const url = `${base}${encodeURIComponent(ap.prompt)}?width=512&height=720&seed=${ap.seed}${model ? `&model=${model}` : ''}&nologo=true&private=true&enhance=false`;
     const r = await fetchImpl(url, { signal: AbortSignal.timeout(180_000), headers: { accept: 'image/*', ...(key ? { authorization: `Bearer ${key}` } : {}) } }).catch(e => ({ ok: false, status: e.name }));
