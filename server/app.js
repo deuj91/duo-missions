@@ -589,7 +589,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const txt = await r.text();
     if (!r.ok) {
       // the free daily allowance (10 000 neurons) is spent: Cloudflare answers 429 / error 4006
-      if (r.status === 429 || /4006|neurons|daily free allocation/i.test(txt)) throw new Error('quota cloudflare');
+      if (/4006|neurons|daily free allocation/i.test(txt)) throw new Error(`quota cloudflare ${r.status} ${txt.slice(0, 140)}`);
+      // a 429 without those words is « too many at once »: wait a few minutes, not the whole day
+      if (r.status === 429) throw new Error(`busy cloudflare ${txt.slice(0, 160)}`);
       throw new Error(`cloudflare ${r.status} ${txt.slice(0, 160)}`);
     }
     let b64 = null; try { const j = JSON.parse(txt); b64 = j.result?.image || j.image; } catch { /* below */ }
@@ -606,8 +608,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     let got = null;
     if (cfOn()) {
       try { got = await cfPaint(ap); } catch (e) {
+        if (/^busy/.test(e.message)) { art.cfUntil = Date.now() + 5 * 60e3; logger.log?.(`illustrations : Cloudflare occupé (${e.message.slice(0, 120)}), reprise dans 5 min`); throw e; }
         if (!/quota/.test(e.message)) throw e;
-        art.cfUntil = nextUtcMidnight(); logger.log?.(`illustrations : crédit Cloudflare du jour épuisé, Pollinations jusqu'à ${new Date(art.cfUntil).toISOString()}`);
+        art.cfUntil = nextUtcMidnight(); logger.log?.(`illustrations : crédit Cloudflare du jour épuisé (${e.message.slice(0, 160)}), Pollinations jusqu'à ${new Date(art.cfUntil).toISOString()}`);
       }
     }
     if (got) return storeArt(id, ap, got.mime, got.buf, got.src);
