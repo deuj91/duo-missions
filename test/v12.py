@@ -1,6 +1,6 @@
-"""Loove v12 dans de vrais navigateurs, à deux téléphones (un couple, Deuj et Lyna, et une amie, Sam) :
+"""Duoove v12 dans de vrais navigateurs, à deux téléphones (un couple, Deuj et Lyna, et une amie, Sam) :
 double-tap ❤️ sur un message (pas sur les stories), « … écrit », épingler un message et une discussion, position en direct,
-vocal ×1,5 / ×2 avec son texte, compteur de jours Loove, story texte, story pour le couple seulement, proches,
+vocal ×1,5 / ×2 avec son texte, compteur de jours Duoove, story texte, story pour le couple seulement, proches,
 bulles des stories sur la carte, souvenirs. Run after `npm run build`:  python3 test/v12.py"""
 import asyncio, os, subprocess, time, json, urllib.request, re, tempfile, base64, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -56,7 +56,7 @@ async def main():
             ca, pa = await phone(br, a)
             cb, pb = await phone(br, b)
 
-            print("• Compteur Loove : on choisit la date, les jours s'affichent sur les anneaux, dans « Nous », la discussion et la liste")
+            print("• Compteur Duoove : on choisit la date, les jours s'affichent sur les anneaux, dans « Nous », la discussion et la liste")
             await pa.get_by_test_id("people-btn").click(); await pa.get_by_test_id("open-nous").click()
             tg = pa.get_by_test_id("together")
             await expect(tg).to_contain_text("Depuis quand êtes-vous ensemble")

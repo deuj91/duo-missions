@@ -111,7 +111,7 @@ export function SagaNudge({ data, onGo, onClaimed }) {
           <li><i aria-hidden="true">♛</i><span>Carte secrète<b>{masterOf(won.saga).name}</b></span></li>
           {won.title && <li><i aria-hidden="true">🏅</i><span>Nouveau titre (sous ton nom)<b>{won.title}</b></span></li>}
           <li><i className="prism-dot" aria-hidden="true" /><span>Carte prismatique<b>{won.card.name}</b></span></li>
-          <li><i aria-hidden="true"><span className="coin" /></i><span>Pièces Loove<b>{`+${won.coins}`}</b></span></li>
+          <li><i aria-hidden="true"><span className="coin" /></i><span>Pièces Duoove<b>{`+${won.coins}`}</b></span></li>
         </ul>
         <button className="btn" autoFocus onClick={() => { setWon(null); onClaimed?.(); }} data-testid="saga-reward-ok">Magnifique !</button>
       </div>, document.body)}

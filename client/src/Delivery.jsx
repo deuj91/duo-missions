@@ -87,7 +87,7 @@ export function DeliverySettings() {
           </div>
         </div>
       ))}
-      <p className="muted small">Sans choix, Loove te demande à chaque fois.</p>
+      <p className="muted small">Sans choix, Duoove te demande à chaque fois.</p>
     </section>
   );
 }

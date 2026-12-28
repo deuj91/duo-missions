@@ -86,7 +86,7 @@ async def main():
             await expect(menu.get_by_text("Maison enregistrée")).to_be_visible()
             await moi.screenshot(path=str(SHOTS / "hp1-adresse.png"))
 
-            step("Modifier : un point sur la vraie carte de Loove (le menu s'efface, on touche l'endroit)")
+            step("Modifier : un point sur la vraie carte de Duoove (le menu s'efface, on touche l'endroit)")
             await menu.get_by_role("button", name="modifier l'adresse").click()
             await menu.get_by_role("button", name="🗺️ Sur la carte").click()
             bar = moi.get_by_role("status", name="Choisir un point sur la carte")

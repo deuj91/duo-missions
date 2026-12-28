@@ -1,4 +1,4 @@
-# Loove sur l'App Store : la marche à suivre
+# Duoove sur l'App Store : la marche à suivre
 
 Tout le code est prêt (dossier `ios/`). Il reste les étapes qui demandent ton compte Apple.
 Compte environ 1 h la première fois, puis chaque nouvelle version se publie en poussant un tag.
@@ -14,7 +14,7 @@ Compte environ 1 h la première fois, puis chaque nouvelle version se publie en 
 2. **App ID** `com.loove.app.widgets` (l'écran verrouillé / Dynamic Island), sans case particulière.
 
 ## 3. La clé des notifications (APNs) — sert aussi aux trajets en direct
-- **Keys** › **+** › nom « Loove APNs » › cocher **Apple Push Notifications service (APNs)** › Continue › Register.
+- **Keys** › **+** › nom « Duoove APNs » › cocher **Apple Push Notifications service (APNs)** › Continue › Register.
 - Télécharge le fichier `AuthKey_XXXXXXXXXX.p8` (une seule fois possible !) et note le **Key ID**.
 - Ton **Team ID** est en haut à droite de developer.apple.com (10 caractères).
 - Sur Render (service loove › Environment), ajoute :
@@ -25,14 +25,14 @@ Compte environ 1 h la première fois, puis chaque nouvelle version se publie en 
   (Claude peut le faire pour toi avec le connecteur Render : donne-lui juste ces valeurs.)
 
 ## 4. L'app dans App Store Connect (https://appstoreconnect.apple.com)
-- **Apps** › **+** › Nouvelle app : iOS, nom « Loove », langue Français, bundle `com.loove.app`, SKU `loove`.
+- **Apps** › **+** › Nouvelle app : iOS, nom « Duoove », langue Français, bundle `com.loove.app`, SKU `loove`.
 - Note l'**Apple ID** de l'app (Infos de l'app, un nombre) → à mettre dans `codemagic.yaml` (`APP_STORE_APPLE_ID`).
 - **Utilisateurs et accès** › **Intégrations** › **Clés API App Store Connect** › **+** : nom « Codemagic », accès « Gestionnaire d'apps ».
   Télécharge la clé .p8, note l'**Issuer ID** et le **Key ID**.
 
 ## 5. Codemagic (compile sur Mac à ta place, 500 min gratuites/mois)
 1. https://codemagic.io › se connecter avec GitHub › ajouter le dépôt `deuj91/duo-missions`.
-2. **Teams › Integrations › Developer Portal** › ajouter la clé API de l'étape 4, nom **Loove ASC**.
+2. **Teams › Integrations › Developer Portal** › ajouter la clé API de l'étape 4, nom **Duoove ASC**.
 3. Il lit `codemagic.yaml` tout seul. Pour lancer une version :
    `git tag ios-1 && git push origin ios-1` (puis ios-2, ios-3…), ou « Start new build » dans Codemagic.
 4. 20–30 min plus tard, la version est dans **TestFlight** : installe l'app TestFlight sur ton iPhone et teste.
@@ -44,7 +44,7 @@ Compte environ 1 h la première fois, puis chaque nouvelle version se publie en 
 - **Confidentialité des données** : position (liée à l'utilisateur, pour les fonctionnalités de l'app),
   e-mail, nom, photos, contenu des messages. Aucun suivi publicitaire.
 - **Notes pour la revue** (localisation « Toujours ») :
-  « Loove partage la position uniquement avec les proches choisis par l'utilisateur (couple, amis), pour suivre
+  « Duoove partage la position uniquement avec les proches choisis par l'utilisateur (couple, amis), pour suivre
   un trajet « Je rentre » et valider une mission à l'arrivée. Le partage se désactive dans Réglages. »
   Donne aussi un compte de démo (e-mail + mot de passe) avec un duo déjà formé.
 

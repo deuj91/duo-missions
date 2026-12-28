@@ -1,4 +1,4 @@
-/* Compagnons: ten fantastic creatures from the sagas, adopted with Loove coins, fed with fantastic food, played with,
+/* Compagnons: ten fantastic creatures from the sagas, adopted with Duoove coins, fed with fantastic food, played with,
    cuddled. They grow (bébé → jeune → adulte → ancestral) when they are well looked after, rest when tired, and can be
    left in the care of a friend or a partner who accepts. Everything that changes with time is computed here
    (the same on the server and in the app). */

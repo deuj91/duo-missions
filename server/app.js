@@ -213,7 +213,7 @@ function localNow(tz, now = new Date()) {
 }
 // birthday: day and month only, "MM-DD" (a full "YYYY-MM-DD" from an older app is accepted, its year dropped).
 // Kept as "2000-MM-DD" (a leap year, so 29 February exists): the real year is never stored.
-// minimum age to use Loove (13 by default, MIN_AGE to change it); the year of birth stays private
+// minimum age to use Duoove (13 by default, MIN_AGE to change it); the year of birth stays private
 const MIN_AGE = Number(process.env.MIN_AGE) || 13;
 function ageOf(year, mmdd, now = new Date()) {
   const [mo, da] = String(mmdd || '01-01').split('-').map(Number);
@@ -226,7 +226,7 @@ function birthYear(v) {
   if (!Number.isInteger(y) || y < 1900 || y > new Date().getFullYear()) fail(400, 'Année de naissance invalide');
   return y;
 }
-const tooYoung = () => fail(403, `Loove est réservé aux personnes de ${MIN_AGE} ans et plus`);
+const tooYoung = () => fail(403, `Duoove est réservé aux personnes de ${MIN_AGE} ans et plus`);
 function birthDate(v) {
   const s = String(v ?? '').trim();
   let m = /^(\d{2})-(\d{2})$/.exec(s), mo, da;
@@ -277,7 +277,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* security headers */
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Loove', '1'); // lets the phone tell our pages from a host's "waking up" page
+    res.setHeader('X-Duoove', '1'); // lets the phone tell our pages from a host's "waking up" page
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(self)');
@@ -481,7 +481,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!key || !from) return false;
     const r = await fetchImpl('https://api.brevo.com/v3/smtp/email', {
       method: 'POST', headers: { 'api-key': key, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ sender: { name: 'Loove', email: from }, to: [{ email: to }], subject, htmlContent: html, textContent: textBody }),
+      body: JSON.stringify({ sender: { name: 'Duoove', email: from }, to: [{ email: to }], subject, htmlContent: html, textContent: textBody }),
     }).catch(() => null);
     if (!r?.ok) { logger.warn?.(`mail: ${r ? r.status : 'réseau'}`); return false; }
     return true;
@@ -498,9 +498,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       await db.query(`INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES($1,$2, now() + interval '1 hour')`, [sha(token), u.id]);
       const link = `${publicUrl()}/reset?t=${token}`;
       if (mailOn) {
-        await sendMail(email, 'Ton nouveau mot de passe Loove',
+        await sendMail(email, 'Ton nouveau mot de passe Duoove',
           `<p>Salut ${u.name.replace(/[<>&"]/g, '')},</p><p>Pour choisir un nouveau mot de passe, touche ce lien (valable 1 heure) :</p><p><a href="${link}">Choisir mon nouveau mot de passe</a></p><p>Si ce n'est pas toi, ignore cet e-mail : rien ne change.</p>`,
-          `Salut ${u.name}, pour choisir un nouveau mot de passe Loove (valable 1 heure) : ${link}\nSi ce n'est pas toi, ignore cet e-mail.`);
+          `Salut ${u.name}, pour choisir un nouveau mot de passe Duoove (valable 1 heure) : ${link}\nSi ce n'est pas toi, ignore cet e-mail.`);
       } else logger.log?.(`[dev] lien de réinitialisation pour ${email} : ${link}`);
       app.locals.lastResetLink = link; // tests
     }
@@ -556,7 +556,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
         RETURNING count`, [fp, kind, String(place).slice(0, 60), String(message || 'inconnu').slice(0, 400), String(stack).slice(0, 2000), String(build).slice(0, 40), String(ua).slice(0, 200), set.size]);
       if (push && [1, 10, 100, 1000].includes(r.count) && admins().length) {
         const ids = await db.query('SELECT id FROM users WHERE lower(email) = ANY($1)', [admins()]);
-        for (const a of ids) push.sendTo(a.id, { title: r.count === 1 ? `⚠️ Loove : nouveau bug (${kind === 'server' ? 'serveur' : 'téléphone'})` : `⚠️ Loove : ce bug est arrivé ${r.count} fois`, body: `${place ? `${place} · ` : ''}${String(message).slice(0, 120)}`, kind: 'admin_error', id: fp }).catch(() => {});
+        for (const a of ids) push.sendTo(a.id, { title: r.count === 1 ? `⚠️ Duoove : nouveau bug (${kind === 'server' ? 'serveur' : 'téléphone'})` : `⚠️ Duoove : ce bug est arrivé ${r.count} fois`, body: `${place ? `${place} · ` : ''}${String(message).slice(0, 120)}`, kind: 'admin_error', id: fp }).catch(() => {});
       }
     } catch { /* never fail because of the reporter */ }
   }
@@ -955,7 +955,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   const kmTxt = m => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
   const arrivedWord = u => (u.gender === 'f' ? 'arrivée' : u.gender === 'm' ? 'arrivé' : 'arrivé·e');
   const MAX_ACC = 100; // a GPS fix less precise than this never confirms an arrival
-  const LOST_MS = 5 * 60_000; // no position for 5 min: the owner is asked to reopen Loove
+  const LOST_MS = 5 * 60_000; // no position for 5 min: the owner is asked to reopen Duoove
   const mapTrip = (t, me) => ({ id: t.id, by: t.user_id, dest: { name: t.dest_name, lat: t.dest_lat, lng: t.dest_lng }, mode: t.mode, status: t.status,
     etaAt: iso(t.eta_at), dist: t.dist_m, startedAt: iso(t.started_at), endedAt: iso(t.ended_at), at: iso(t.last_at), lost: !!t.warned_at && t.status === 'active',
     pos: t.status === 'active' && t.last_lat != null ? { lat: t.last_lat, lng: t.last_lng } : null,
@@ -1005,7 +1005,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const ev = { kind: 'trip', id: t.id, by: req.user.id };
     liveTrip(t, req.user, 'start');
     notifyUsers([...new Set([...watchers, req.user.id, ...old.flatMap(o => JSON.parse(o.watchers))])], ev, null);
-    notifyUsers(watchers, ev, { title: `${req.user.name} ${dest.name === 'Maison' ? 'rentre 🏠' : `part vers ${dest.name} 🚗`}`, body: eta ? `Arrivée vers ${hhmmIn(eta, req.user.tz)} · ${kmTxt(dist)}` : 'Suis le trajet en direct dans Loove' });
+    notifyUsers(watchers, ev, { title: `${req.user.name} ${dest.name === 'Maison' ? 'rentre 🏠' : `part vers ${dest.name} 🚗`}`, body: eta ? `Arrivée vers ${hhmmIn(eta, req.user.tz)} · ${kmTxt(dist)}` : 'Suis le trajet en direct dans Duoove' });
     res.status(201).json(mapTrip(t, req.user.id));
   });
   /* the trip on the followers' lock screen (Live Activity): started by a push, updated as it goes, ended at the arrival */
@@ -1119,13 +1119,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     liveTrip({ ...t, dist_m: dist, eta_at: eta, warned_at: null }, user, 'update');
     notifyUsers([...w, user.id], { kind: 'trip_live', id: t.id, by: user.id, trip: mapTrip({ ...t, dist_m: dist, eta_at: eta, last_lat: lat, last_lng: lng, last_at: new Date(), warned_at: null }, null) }, null);
   }
-  // every minute: a trip whose phone went quiet (Loove closed in a browser, no network) is flagged; a trip never confirmed expires
+  // every minute: a trip whose phone went quiet (Duoove closed in a browser, no network) is flagged; a trip never confirmed expires
   async function sweepTrips() {
     const quiet = await db.query(`UPDATE trips SET warned_at=now() WHERE status='active' AND warned_at IS NULL AND COALESCE(last_at, started_at) < $1 RETURNING *`, [new Date(Date.now() - LOST_MS)]);
     for (const t of quiet) {
       const w = JSON.parse(t.watchers || '[]');
       notifyUsers([...w, t.user_id], { kind: 'trip', id: t.id, by: t.user_id }, null);
-      notifyUsers([t.user_id], { kind: 'trip', id: t.id, by: 'loove' }, { title: 'Ton trajet n\'est plus suivi 📍', body: 'Rouvre Loove : ton arrivée ne peut être confirmée que par ta position' });
+      notifyUsers([t.user_id], { kind: 'trip', id: t.id, by: 'loove' }, { title: 'Ton trajet n\'est plus suivi 📍', body: 'Rouvre Duoove : ton arrivée ne peut être confirmée que par ta position' });
     }
     const old = await db.query(`SELECT t.*, u.name, u.gender, u.tz FROM trips t JOIN users u ON u.id=t.user_id WHERE t.status='active'
       AND ((t.eta_at IS NOT NULL AND t.eta_at < $1) OR t.started_at < $2)`, [new Date(Date.now() - 90 * 60_000), new Date(Date.now() - 6 * 3600_000)]);
@@ -1259,7 +1259,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       const [r] = await db.query('UPDATE geo_notes SET opened_at=now() WHERE id=$1 AND opened_at IS NULL RETURNING *', [n.id]);
       if (!r) continue;
       found.push(r);
-      notifyUsers([user.id], { kind: 'note_found', id: r.id, by: r.from_user }, { title: '💌 Tu as trouvé un mot caché !', body: 'Ouvre Loove pour le lire' });
+      notifyUsers([user.id], { kind: 'note_found', id: r.id, by: r.from_user }, { title: '💌 Tu as trouvé un mot caché !', body: 'Ouvre Duoove pour le lire' });
       notifyUsers([r.from_user], { kind: 'note_found', id: r.id, by: user.id }, { title: `${user.name} a trouvé ton mot caché 💌`, body: r.hint || r.body.slice(0, 80) });
     }
     return found;
@@ -1427,7 +1427,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     notifyUsers([...new Set([req.user.id, ...ids, ...old.flatMap(o => JSON.parse(o.recipients))])], ev, null);
     const [u] = await db.query('SELECT battery, battery_at, share_battery FROM users WHERE id=$1', [req.user.id]);
     const bat = batteryOf({ ...u, battery_charging: false });
-    notifyUsers(ids, ev, { title: `🆘 ${req.user.name} a besoin d'aide`, body: `${pos ? 'Position en direct dans Loove' : 'Position pas encore reçue'}${bat ? ` · 🔋 ${bat.level} %` : ''} · touche pour voir` });
+    notifyUsers(ids, ev, { title: `🆘 ${req.user.name} a besoin d'aide`, body: `${pos ? 'Position en direct dans Duoove' : 'Position pas encore reçue'}${bat ? ` · 🔋 ${bat.level} %` : ''} · touche pour voir` });
     res.status(201).json({ ...mapSos(x, req.user.id), told: ids.length });
   });
   async function trackSos(user, lat, lng, acc) {
@@ -2046,7 +2046,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     }
     const once = b.once === true;
     if (once && poll) fail(400, 'Un sondage ne peut pas être à vue unique');
-    // a sticker of Loove's own set, or a GIF from GIPHY
+    // a sticker of Duoove's own set, or a GIF from GIPHY
     const st = b.sticker ? stickerOf(String(b.sticker)) : null;
     if (b.sticker && !st) fail(400, 'Sticker inconnu');
     if (st?.tier && tierIndex(await tierNow(user.id)) < tierIndex(st.tier)) fail(403, `Sticker réservé au palier ${TIERS[tierIndex(st.tier)].name}`);
@@ -2156,7 +2156,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const k = { id: crypto.randomUUID(), conv: c.conv, from: req.user.id, to, video, state: 'ring', at: Date.now(), on: null };
     calls.set(k.id, k);
     notifyUsers([to], { kind: 'call_ring', id: k.id, by: req.user.id, conv: c.conv, call: pubCall(k), name: req.user.name },
-      { title: video ? `🎥 ${req.user.name} t'appelle en vidéo` : `📞 ${req.user.name} t'appelle`, body: 'Ouvre Loove pour répondre' });
+      { title: video ? `🎥 ${req.user.name} t'appelle en vidéo` : `📞 ${req.user.name} t'appelle`, body: 'Ouvre Duoove pour répondre' });
     setTimeout(() => { if (k.state === 'ring') endCall(k, 'missed').catch(() => {}); }, CALL_RING_MS + 2000);
     res.status(201).json(pubCall(k));
   });
@@ -2225,7 +2225,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [u] = await db.query('SELECT tier FROM users WHERE id=$1', [uid]);
     if (u && u.tier !== t.id) {
       await db.query('UPDATE users SET tier=$2 WHERE id=$1', [uid, t.id]);
-      if (tierIndex(t.id) > tierIndex(u.tier)) notifyUsers([uid], { kind: 'tier_up', by: null, tier: t.id }, { title: `${t.icon} Tu passes ${t.name} !`, body: 'De nouveaux bonus sont débloqués dans Loove' });
+      if (tierIndex(t.id) > tierIndex(u.tier)) notifyUsers([uid], { kind: 'tier_up', by: null, tier: t.id }, { title: `${t.icon} Tu passes ${t.name} !`, body: 'De nouveaux bonus sont débloqués dans Duoove' });
     }
     return data;
   }
@@ -2272,7 +2272,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const kind = b.kind === 'video' ? 'video' : b.kind === 'text' ? 'text' : 'photo';
     // who sees it: everyone of mine, my couple only, or my close friends
     const audience = ['all', 'couple', 'close'].includes(b.audience) ? b.audience : 'all';
-    if (audience === 'couple' && !req.user.couple_id) fail(400, 'Tu n\'es pas en couple dans Loove');
+    if (audience === 'couple' && !req.user.couple_id) fail(400, 'Tu n\'es pas en couple dans Duoove');
     let buf = null, mime = null;
     if (kind !== 'text') {
       const m = /^data:([a-z]+\/[a-z0-9.+-]+)(;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || ''));
@@ -2626,11 +2626,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (u.id === req.user.id) fail(400, 'C\'est ton propre lien 😄');
     if (req.user.couple_id && u.couple_id === req.user.couple_id) fail(409, `${u.name} est déjà ton couple 💞`);
     if (await isBlocked(req.user.id, u.id)) fail(403, 'Impossible d\'ajouter cette personne');
-    if (minorOf(req.user) && (await db.query('SELECT count(*)::int AS n FROM friendships WHERE user_a=$1 OR user_b=$1', [req.user.id]))[0].n >= 100) fail(409, 'Avant 16 ans, Loove limite le cercle à 100 amis');
+    if (minorOf(req.user) && (await db.query('SELECT count(*)::int AS n FROM friendships WHERE user_a=$1 OR user_b=$1', [req.user.id]))[0].n >= 100) fail(409, 'Avant 16 ans, Duoove limite le cercle à 100 amis');
     const [a, b] = [req.user.id, u.id].sort();
     const added = await db.query('INSERT INTO friendships(user_a,user_b) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [a, b]);
     if (added.length) {
-      notifyUsers([u.id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a rejoint ton cercle 🎉`, body: 'Vous êtes amis sur Loove : écris-lui !' });
+      notifyUsers([u.id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a rejoint ton cercle 🎉`, body: 'Vous êtes amis sur Duoove : écris-lui !' });
     }
     const welcome = added.length ? await giveWelcome(req.user, u.name, u.id) : null;
     res.status(added.length ? 201 : 200).json({ id: u.id, name: u.name, already: !added.length, ...(welcome ? { welcome } : {}) });
@@ -2823,11 +2823,11 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (!known) fail(403, 'Envoie-lui plutôt ton lien d\'invitation');
     if (back.length) { // they asked me too: friends at once
       await makeFriends(req.user.id, id);
-      notifyUsers([id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a accepté ta demande 🎉`, body: 'Vous êtes amis sur Loove' });
+      notifyUsers([id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a accepté ta demande 🎉`, body: 'Vous êtes amis sur Duoove' });
       return res.json({ status: 'friends' });
     }
     const added = await db.query('INSERT INTO friend_requests(from_user,to_user) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [req.user.id, id]);
-    if (added.length) notifyUsers([id], { kind: 'friend_request', by: req.user.id }, { title: `${req.user.name} veut t'ajouter sur Loove 👋`, body: 'Accepte ou refuse dans Mes proches' });
+    if (added.length) notifyUsers([id], { kind: 'friend_request', by: req.user.id }, { title: `${req.user.name} veut t'ajouter sur Duoove 👋`, body: 'Accepte ou refuse dans Mes proches' });
     notifyUsers([req.user.id], { kind: 'friend_request', by: req.user.id });
     res.status(added.length ? 201 : 200).json({ status: 'sent' });
   });
@@ -2839,7 +2839,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (answer === 'accept') {
       if (await isBlocked(req.user.id, id)) fail(403, 'Impossible d\'ajouter cette personne');
       await makeFriends(req.user.id, id);
-      notifyUsers([id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a accepté ta demande 🎉`, body: 'Vous êtes amis sur Loove : écris-lui !' });
+      notifyUsers([id, req.user.id], { kind: 'friend', by: req.user.id }, { title: `${req.user.name} a accepté ta demande 🎉`, body: 'Vous êtes amis sur Duoove : écris-lui !' });
     } else notifyUsers([req.user.id], { kind: 'friend_request', by: req.user.id });
     res.json({ ok: true });
   });
@@ -2848,7 +2848,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     notifyUsers([req.user.id, req.params.id], { kind: 'friend_request', by: req.user.id });
     res.json({ ok: true });
   });
-  // contacts from the phone: which of these e-mails already use Loove (nothing is stored)
+  // contacts from the phone: which of these e-mails already use Duoove (nothing is stored)
   app.post('/api/contacts/match', auth, limiter({ windowMs: 3600_000, max: 10 }), async (req, res) => {
     const list = Array.isArray(req.body?.emails) ? req.body.emails : [];
     if (list.length > 300) fail(400, '300 contacts maximum à la fois');
@@ -3209,7 +3209,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     let d;
     try {
       const r = await fetch(`${base}/${prof}/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson&steps=true`,
-        { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Loove/10 (+https://loove.onrender.com)' } });
+        { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Duoove/10 (+https://loove.onrender.com)' } });
       d = await r.json();
     } catch { fail(503, 'Le guidage ne répond pas, réessaie dans un instant'); }
     const route = d?.routes?.[0];
@@ -3359,7 +3359,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ prize });
   });
 
-  /* ---------- public profile (by choice, 16 and over): a page to put in a bio, to add me in Loove ---------- */
+  /* ---------- public profile (by choice, 16 and over): a page to put in a bio, to add me in Duoove ---------- */
   const RESERVED = new Set(['admin', 'loove', 'support', 'aide', 'help', 'api', 'www', 'moderation', 'staff', 'equipe', 'team']);
   const ageOk = u => !u.birth_year || new Date().getFullYear() - u.birth_year >= 16;
   app.get('/api/profile', auth, async (req, res) => {
@@ -3660,7 +3660,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ daily: !b, extra: u.boosters_extra, opened: n, odds: goldenNow() ? GOLDEN_ODDS : BOOSTER_ODDS, shiny: SHINY_ODDS, prism: PRISM_ODDS, packs: BOOSTER_PACKS,
       golden: { start: new Date(g.start).toISOString(), end: new Date(g.end).toISOString(), live: goldenNow() }, duo: await duoState(req.user) });
   });
-  /* ---------- the duo booster: once a day, when both partners have opened Loove that day ---------- */
+  /* ---------- the duo booster: once a day, when both partners have opened Duoove that day ---------- */
   async function markDuoDay(user) {
     if (!user.couple_id) return;
     const day = dayOfTz(user.tz);
@@ -4409,7 +4409,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return (await db.query('SELECT * FROM wishes WHERE pair_id = ANY($1) ORDER BY done_at IS NOT NULL, created_at DESC LIMIT 200', [pairs])).map(mapWish);
   }
   const othersOf = (user, pair) => (pair.startsWith('f:') ? pair.slice(2).split(':').filter(id => id !== user.id) : null);
-  // music search: with a YouTube key (free, Google Cloud) the results show inside Loove; without one the app opens YouTube
+  // music search: with a YouTube key (free, Google Cloud) the results show inside Duoove; without one the app opens YouTube
   const musicCache = new Map();
   const musicLimit = limiter({ windowMs: 60_000, max: 20 });
   app.get('/api/music/search', auth, musicLimit, async (req, res) => {
@@ -4434,7 +4434,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       res.json({ available: true, results });
     } catch (e) { logger.warn?.(`youtube: ${e.message}`); res.json({ available: false, results: [] }); }
   });
-  // « Notre playlist »: one music link per duo (a couple or two friends), played inside Loove
+  // « Notre playlist »: one music link per duo (a couple or two friends), played inside Duoove
   app.get('/api/playlist', auth, async (req, res) => {
     const { pair } = await pairWith(req.user, String(req.query.with || ''));
     const [r] = await db.query('SELECT * FROM pair_playlists WHERE pair_id=$1', [pair]);
@@ -4447,7 +4447,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const m = musicOf(url);
     if (!m) fail(400, 'Colle un lien Spotify, Apple Music, Deezer ou YouTube');
     await db.query(`INSERT INTO pair_playlists(pair_id, url, by_user) VALUES($1,$2,$3) ON CONFLICT (pair_id) DO UPDATE SET url=EXCLUDED.url, by_user=EXCLUDED.by_user, at=now()`, [pair, m.url, req.user.id]);
-    notifyUsers([o.id], { kind: 'playlist', by: req.user.id }, { title: `🎵 ${req.user.name} a changé votre playlist`, body: `Écoutez-la ensemble dans Loove (${m.name})` });
+    notifyUsers([o.id], { kind: 'playlist', by: req.user.id }, { title: `🎵 ${req.user.name} a changé votre playlist`, body: `Écoutez-la ensemble dans Duoove (${m.name})` });
     res.json({ playlist: { url: m.url, by: req.user.id, at: new Date().toISOString(), music: m } });
   });
   app.post('/api/wishes', auth, async (req, res) => {
@@ -4684,7 +4684,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       [req.params.id, req.user.couple_id, req.user.id]);
     if (!r) await whyNot(req, 'sender');
     notify(req.user.couple_id, { kind: 'wallet', id: r.id, by: req.user.id },
-      { title: `${req.user.name} t'a envoyé ${eur(r.amount_cents)}`, body: `Vérifie que tu l'as bien reçu, puis confirme dans Loove${NOTE(r.note)}` });
+      { title: `${req.user.name} t'a envoyé ${eur(r.amount_cents)}`, body: `Vérifie que tu l'as bien reçu, puis confirme dans Duoove${NOTE(r.note)}` });
     res.json({ tx: mapTx(r) });
   });
 
@@ -5024,7 +5024,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   }
 
   /* ---------- couple goal ---------- */
-  // the day we got together: the Loove counter (days together) and the round dates
+  // the day we got together: the Duoove counter (days together) and the round dates
   app.put('/api/couple/since', auth, needCouple, async (req, res) => {
     const v = req.body?.date;
     if (v == null || v === '') {
@@ -5272,7 +5272,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       const ch = challengeFor(c.id, day);
       if (push) {
         const people = await db.query('SELECT id FROM users WHERE couple_id=$1', [c.id]);
-        for (const p of people) push.sendTo(p.id, { title: 'Défi du jour 🎯', body: `${ch.title} · à envoyer depuis Loove`, kind: 'challenge', id: null }).catch(() => {});
+        for (const p of people) push.sendTo(p.id, { title: 'Défi du jour 🎯', body: `${ch.title} · à envoyer depuis Duoove`, kind: 'challenge', id: null }).catch(() => {});
       }
       sent++;
     }
@@ -5326,7 +5326,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     res.json({ pausedUntil: until ? until.toISOString() : null });
   });
 
-  /* ---------- the Loove assistant: Claude when a key is set on the server, else the built-in guide ---------- */
+  /* ---------- the Duoove assistant: Claude when a key is set on the server, else the built-in guide ---------- */
   const ASSIST_DAY = Number(process.env.ASSISTANT_DAILY) || 30;
   const assistLimit = limiter({ windowMs: 60_000, max: 12 });
   const LANGS = { fr: 'français', en: 'English', es: 'español', el: 'ελληνικά', ar: 'العربية' };
@@ -5349,13 +5349,13 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
           .map(m => ({ role: m.role, content: m.text.slice(0, 1200) }));
         while (hist.length && hist[0].role !== 'user') hist.shift();
         const lang = LANGS[req.user.lang] || LANGS.fr;
-        const system = `Tu es l'assistant de Loove, une application pour les couples et les amis : missions à se donner sur une carte, discussions, stories, collection, roue du jour, thèmes, sorties. Tu parles à ${req.user.name}${req.user.couple_id ? ', qui est en couple dans l\'app' : ''}.
+        const system = `Tu es l'assistant de Duoove, une application pour les couples et les amis : missions à se donner sur une carte, discussions, stories, collection, roue du jour, thèmes, sorties. Tu parles à ${req.user.name}${req.user.couple_id ? ', qui est en couple dans l\'app' : ''}.
 Règles :
 - Réponds en ${lang}, avec chaleur et clarté, en 5 phrases au plus, sans titre ni tableau.
-- Pour tout ce qui concerne Loove, appuie-toi UNIQUEMENT sur le guide ci-dessous. Si la réponse n'y est pas, dis honnêtement que tu ne sais pas et propose d'écrire au support (Réglages › Aide). N'invente jamais de bouton ni de fonction.
+- Pour tout ce qui concerne Duoove, appuie-toi UNIQUEMENT sur le guide ci-dessous. Si la réponse n'y est pas, dis honnêtement que tu ne sais pas et propose d'écrire au support (Réglages › Aide). N'invente jamais de bouton ni de fonction.
 - Tu peux aussi aider sur la vie à deux et entre amis : idées de rendez-vous, de missions, de messages, de surprises. Reste bienveillant, jamais de contenu sexuel, dangereux ou blessant.
-- En cas de danger ou de détresse, conseille d'appeler le 112 (ou le 3114 en France pour la détresse) et le bouton SOS de Loove.
-Guide de Loove :
+- En cas de danger ou de détresse, conseille d'appeler le 112 (ou le 3114 en France pour la détresse) et le bouton SOS de Duoove.
+Guide de Duoove :
 ${helpText}`;
         try {
           const r = await fetchImpl(process.env.ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages', {
@@ -5374,7 +5374,7 @@ ${helpText}`;
     res.json({ answer: 'Je n\'ai pas trouvé la réponse dans le guide. Essaie avec d\'autres mots, ou écris au support depuis Réglages › Aide : on te répond vite.', ai: false, related: related.length ? related : HELP.slice(0, 4).map(h => h.q) });
   });
 
-  /* ---------- Loove coins: won by playing, spent in the shop ---------- */
+  /* ---------- Duoove coins: won by playing, spent in the shop ---------- */
   async function coinsOf(user) {
     const id = user.id;
     await db.query(`INSERT INTO coin_log(user_id, key, amount) SELECT $1, 'm:' || id, 15 FROM missions WHERE to_user=$1 AND status='validated' ON CONFLICT DO NOTHING`, [id]);
@@ -5424,7 +5424,7 @@ ${helpText}`;
     const [o] = await db.query(`UPDATE coin_orders SET status='paid', paid_at=now() WHERE id=$1 AND status='pending' RETURNING *`, [id]);
     if (!o) return null;
     await db.query('INSERT INTO coin_log(user_id, key, amount) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [o.user_id, `buy-coins:${o.id}`, o.coins + o.bonus]);
-    notifyUsers([o.user_id], { kind: 'coins', by: null }, { title: `🪙 +${o.coins + o.bonus} pièces Loove`, body: 'Merci ! Elles sont dans ta boutique.' });
+    notifyUsers([o.user_id], { kind: 'coins', by: null }, { title: `🪙 +${o.coins + o.bonus} pièces Duoove`, body: 'Merci ! Elles sont dans ta boutique.' });
     return o;
   }
   app.get('/api/coins/packs', auth, async (req, res) => {
@@ -5443,7 +5443,7 @@ ${helpText}`;
     const s2 = await stripeApi('checkout/sessions', {
       mode: 'payment', client_reference_id: req.user.id, locale: ['fr', 'en', 'es', 'el'].includes(req.user.lang) ? req.user.lang : 'auto',
       'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': 'eur', 'line_items[0][price_data][unit_amount]': String(p.price),
-      'line_items[0][price_data][product_data][name]': `${(p.coins + bonus).toLocaleString('fr-FR')} pièces Loove`,
+      'line_items[0][price_data][product_data][name]': `${(p.coins + bonus).toLocaleString('fr-FR')} pièces Duoove`,
       'metadata[user]': req.user.id, 'metadata[pack]': p.id,
       success_url: `${origin}/?paid={CHECKOUT_SESSION_ID}`, cancel_url: `${origin}/?paid=cancel`,
     });
@@ -5614,7 +5614,7 @@ ${helpText}`;
     if (REF_LEGEND.includes(n)) { const p = drawCard('legendaire', 'futur'); await giveCard(byId, p.id, false); legend = { id: p.id, name: p.name }; }
     notifyUsers([byId], { kind: 'sponsor', by: newcomer.id, n }, legend
       ? { title: `🏆 ${n} amis venus grâce à toi !`, body: `Carte légendaire offerte : ${legend.name}, et un booster en plus` }
-      : { title: `🎁 ${newcomer.name} a rejoint Loove grâce à toi`, body: 'Un booster offert : ouvre-le dans ta collection' });
+      : { title: `🎁 ${newcomer.name} a rejoint Duoove grâce à toi`, body: 'Un booster offert : ouvre-le dans ta collection' });
     return { n, legend };
   }
   async function giveWelcome(user, byName, byId = null) {
@@ -5643,7 +5643,7 @@ ${helpText}`;
     res.json({ ok: true });
   });
 
-  /* ---------- « Viens me rejoindre »: my position for 30 minutes, for someone without Loove ---------- */
+  /* ---------- « Viens me rejoindre »: my position for 30 minutes, for someone without Duoove ---------- */
   app.post('/api/join-link', auth, async (req, res) => {
     if (minorOf(req.user)) fail(403, 'Le partage de position par lien est réservé aux 16 ans et plus');
     const [u] = await db.query('SELECT loc_lat, loc_at, paused_until FROM users WHERE id=$1', [req.user.id]);
@@ -5684,7 +5684,7 @@ ${helpText}`;
     if (!t) fail(410, 'Ce QR code a expiré ou a déjà servi : affiches-en un nouveau sur ton ancien téléphone');
     const [u] = await db.query('SELECT id, name, token_v FROM users WHERE id=$1', [t.user_id]);
     if (!u) fail(410, 'Compte introuvable');
-    notifyUsers([u.id], { kind: 'transfer', by: u.id }, { title: '📱 Connexion sur un nouveau téléphone', body: 'Ton compte Loove vient d\'être ouvert avec ton QR code.' });
+    notifyUsers([u.id], { kind: 'transfer', by: u.id }, { title: '📱 Connexion sur un nouveau téléphone', body: 'Ton compte Duoove vient d\'être ouvert avec ton QR code.' });
     res.json({ token: sign(u), name: u.name });
   });
 
@@ -5792,9 +5792,9 @@ ${helpText}`;
       const when = new Date(local.getFullYear(), local.getMonth(), local.getDate() + n).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
       const alert = stage === 'j7' ? { title: `🎂 Anniversaire de ${u.name} dans 7 jours`, body: `${when[0].toUpperCase()}${when.slice(1)}. Une idée de cadeau ou de surprise ?` }
         : stage === 'j1' ? { title: `🎂 Anniversaire de ${u.name} demain`, body: 'Pense à ta surprise et à ton message.' }
-          : { title: `🎉 C'est l'anniversaire de ${u.name} aujourd'hui`, body: 'Souhaite-lui dans Loove.' };
+          : { title: `🎉 C'est l'anniversaire de ${u.name} aujourd'hui`, body: 'Souhaite-lui dans Duoove.' };
       notifyUsers(ids, { kind: 'birthday', by: u.id, stage }, alert);
-      if (stage === 'j0') notifyUsers([u.id], { kind: 'birthday', by: 'loove', stage: 'me' }, { title: `Joyeux anniversaire ${u.name} 🎂`, body: 'Toute l\'équipe Loove te souhaite une belle journée.' });
+      if (stage === 'j0') notifyUsers([u.id], { kind: 'birthday', by: 'loove', stage: 'me' }, { title: `Joyeux anniversaire ${u.name} 🎂`, body: 'Toute l\'équipe Duoove te souhaite une belle journée.' });
       sent++;
     }
     return sent;
@@ -5932,7 +5932,7 @@ ${helpText}`;
   const icsTime = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   function makeIcs({ uid, title, start, minutes, where, lat, lng, note, alarmMin }) {
     const end = new Date(new Date(start).getTime() + minutes * 60_000);
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Loove//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Duoove//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
       `UID:${uid}@loove`, `DTSTAMP:${icsTime(new Date())}`, `DTSTART:${icsTime(start)}`, `DTEND:${icsTime(end)}`, `SUMMARY:${icsText(title)}`,
       ...(where ? [`LOCATION:${icsText(where)}`] : []), ...(lat != null && lng != null ? [`GEO:${(+lat).toFixed(6)};${(+lng).toFixed(6)}`] : []),
       ...(note ? [`DESCRIPTION:${icsText(note)}`] : []),
@@ -5945,11 +5945,11 @@ ${helpText}`;
     if (b.kind === 'date') {
       const [d] = await db.query('SELECT * FROM dates WHERE id=$1 AND (from_user=$2 OR to_user=$2)', [String(b.id || ''), req.user.id]);
       if (!d || !d.at) fail(404, 'Rendez-vous introuvable');
-      ev = { uid: `date-${d.id}`, title: `💘 ${d.place_name}`, start: d.at, minutes: 120, where: d.place_name, lat: d.lat, lng: d.lng, note: d.note || 'Rendez-vous Loove', alarmMin: 60 };
+      ev = { uid: `date-${d.id}`, title: `💘 ${d.place_name}`, start: d.at, minutes: 120, where: d.place_name, lat: d.lat, lng: d.lng, note: d.note || 'Rendez-vous Duoove', alarmMin: 60 };
     } else if (b.kind === 'mission') {
       const [m] = await db.query('SELECT * FROM missions WHERE id=$1 AND (from_user=$2 OR to_user=$2)', [String(b.id || ''), req.user.id]);
       if (!m || !m.due_at) fail(404, 'Pas de mission à échéance');
-      ev = { uid: `mission-${m.id}`, title: `🎯 ${m.title}`, start: new Date(new Date(m.due_at).getTime() - 30 * 60_000), minutes: 30, where: m.address, lat: m.lat, lng: m.lng, note: m.description || 'Mission Loove', alarmMin: 30 };
+      ev = { uid: `mission-${m.id}`, title: `🎯 ${m.title}`, start: new Date(new Date(m.due_at).getTime() - 30 * 60_000), minutes: 30, where: m.address, lat: m.lat, lng: m.lng, note: m.description || 'Mission Duoove', alarmMin: 30 };
     } else fail(400, 'Que faut-il ajouter ?');
     const key = crypto.randomBytes(18).toString('base64url');
     const now = Date.now();
@@ -5959,7 +5959,7 @@ ${helpText}`;
   });
   app.get('/calendrier/:key.ics', (req, res) => {
     const it = icsLinks.get(req.params.key);
-    if (!it || it.exp < Date.now()) return res.status(404).type('text/plain').send('Lien expiré : rouvre-le depuis Loove.');
+    if (!it || it.exp < Date.now()) return res.status(404).type('text/plain').send('Lien expiré : rouvre-le depuis Duoove.');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Disposition', `inline; filename="${it.name}.ics"`);
     res.type('text/calendar; charset=utf-8').send(it.body);

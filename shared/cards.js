@@ -66,7 +66,7 @@ export const LOGIN_TRACK = [
 
 // titles shown under your name; earned by playing
 export const TITLES = [
-  { id: 'recrue', name: 'Nouvelle recrue', how: 'Bienvenue sur Loove' },
+  { id: 'recrue', name: 'Nouvelle recrue', how: 'Bienvenue sur Duoove' },
   { id: 'aventurier', name: 'Aventurier', how: '25 missions réussies' },
   { id: 'collectionneur', name: 'Collectionneur', how: '24 cartes dans ton classeur' },
   { id: 'maitre', name: 'Maître du classeur', how: 'Les 48 cartes de base' },

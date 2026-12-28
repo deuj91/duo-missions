@@ -3,7 +3,7 @@ import { api } from './lib.js';
 import { sagaCard } from '../../shared/sagas.js';
 import { hasPhoto, photoUrl } from './cardPhoto.js';
 
-// sharing a card: the story image + a link whose preview shows the painting and which invites to Loove (a booster for both)
+// sharing a card: the story image + a link whose preview shows the painting and which invites to Duoove (a booster for both)
 let myCode = null;
 export async function shareCardOf(p) {
   if (!myCode) myCode = await api('GET', '/invite').then(d => d.code).catch(() => null);

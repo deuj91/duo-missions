@@ -142,7 +142,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   }, [myRank.level, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Brief and Progrès now live in « Nous »
-  const [tab, setTab] = useState(() => { const t = store.get('dm_tab'); return t === 'brief' || t === 'progress' ? 'duo' : ['map', 'missions', 'duo'].includes(t) ? t : 'map'; });
+  const [tab, setTab] = useState(() => { const t = store.get('dm_tab'); return t === 'brief' || t === 'progress' ? 'duo' : ['map', 'missions', 'duo', 'collection', 'pet'].includes(t) ? t : 'map'; });
   const [sheet, setSheet] = useState(null); // 'create' | 'settings' | null
   const filter = 'all'; // every mission on the map
   const [selected, setSelected] = useState(null);
@@ -455,7 +455,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   // the location must stay on: asked again at every opening until it is
   const [askShare, setAskShare] = useState(true);
   const closeAskShare = () => setAskShare(false);
-  // iPhone app only: keep sending the position when Loove is closed (nothing happens in a browser)
+  // iPhone app only: keep sending the position when Duoove is closed (nothing happens in a browser)
   useEffect(() => { backgroundLocation(!!me.shareLocation || onTrip).catch(() => {}); }, [me.shareLocation, onTrip]);
   useTripKeepAlive(onTrip, !!me.shareLocation);
 
@@ -861,7 +861,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {askShare && !me.shareLocation && !geo.denied && !picking && !sel && !place && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
               <b>📍 Active ta position</b>
-              <p>Loove a besoin de ta localisation : {couplePartner ? `${couplePartner.name} te voit` : 'tes proches te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
+              <p>Duoove a besoin de ta localisation : {couplePartner ? `${couplePartner.name} te voit` : 'tes proches te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
               <div className="row tight">
                 <button className="btn ghost sm" onClick={closeAskShare}>Plus tard</button>
                 <button className="btn sm" onClick={() => { closeAskShare(); setSharing(true); }}>Activer</button>
@@ -972,7 +972,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
           extra={<SosSettings state={state} toast={toast} onMe={reload} />}
           apps={<DeliverySettings />}
-          onLogout={() => setAsk({ text: 'Te déconnecter de Loove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} onDeleted={logout} />
+          onLogout={() => setAsk({ text: 'Te déconnecter de Duoove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} onDeleted={logout} />
       </Sheet>
 
       <Confirm ask={ask} onClose={() => setAsk(null)} />

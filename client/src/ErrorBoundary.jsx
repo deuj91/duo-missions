@@ -6,7 +6,7 @@ export default class ErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { error: null }; }
   static getDerivedStateFromError(error) { return { error }; }
   componentDidCatch(error, info) {
-    console.error('Loove a rencontré une erreur :', error, info?.componentStack);
+    console.error('Duoove a rencontré une erreur :', error, info?.componentStack);
     reportError('écran', error);
   }
   render() {
@@ -29,7 +29,7 @@ export class Safe extends Component {
   constructor(props) { super(props); this.state = { error: null }; }
   static getDerivedStateFromError(error) { return { error }; }
   componentDidCatch(error, info) {
-    console.error(`Loove (${this.props.name || 'écran'}) :`, error, info?.componentStack);
+    console.error(`Duoove (${this.props.name || 'écran'}) :`, error, info?.componentStack);
     reportError(this.props.name || 'écran', error);
   }
   render() {
@@ -37,7 +37,7 @@ export class Safe extends Component {
     const retry = () => this.setState({ error: null });
     return (
       <div className="safe-fail" role="alert">
-        <p><b>Oups, ce panneau a eu un souci.</b><br />Le reste de Loove fonctionne normalement.</p>
+        <p><b>Oups, ce panneau a eu un souci.</b><br />Le reste de Duoove fonctionne normalement.</p>
         <div className="row">
           <button className="btn ghost" onClick={() => { retry(); this.props.onClose?.(); }}>Fermer</button>
           <button className="btn" onClick={retry}>Réessayer</button>

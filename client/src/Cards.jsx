@@ -179,7 +179,7 @@ export function BoosterShop({ onClose, onOpened }) {
   return createPortal(<>
     <Sheet open title="Boosters" onClose={onClose}>
       <div className="bshop" data-testid="booster-shop">
-        <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="bs-coins">{coins ?? '…'}</b><small>pièces Loove</small></div>
+        <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="bs-coins">{coins ?? '…'}</b><small>pièces Duoove</small></div>
         {!d ? <p className="muted">Chargement…</p> : (<>
           <h4>Les incontournables</h4>
           <div className="bs-list">{packs.filter(p => ['neo', 'prestige'].includes(p.id)).map(pk => item(pk))}</div>
@@ -281,7 +281,7 @@ function DailySheet({ d, onClose, onWon }) {
         {won ? (
           <div className="cal-won" role="status">
             <b>{`Jour ${won.day} récupéré !`}</b>
-            {won.coins && <span>{`+${won.coins} pièces Loove`}</span>}
+            {won.coins && <span>{`+${won.coins} pièces Duoove`}</span>}
             {won.sticker && <span>{`Sticker rare ${won.sticker.e} ${won.sticker.t}`}</span>}
             {won.booster && <span>Un booster en plus, à ouvrir dans ton classeur</span>}
           </div>

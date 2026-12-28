@@ -92,7 +92,7 @@ export function TripForm({ c, busyAct, onDone, toast }) {
         }}>Partager mon trajet</button>
       </div>
       <p className="muted small">📡 Ton arrivée est confirmée <b>uniquement par ta position GPS</b>, quand tu es sur place : pas de bouton « arrivé ».
-        {isNative() ? ' Le suivi continue même appli fermée.' : ' Dans le navigateur, garde Loove ouverte pendant le trajet (l\'écran reste allumé) : un iPhone coupe la position des sites fermés.'}</p>
+        {isNative() ? ' Le suivi continue même appli fermée.' : ' Dans le navigateur, garde Duoove ouverte pendant le trajet (l\'écran reste allumé) : un iPhone coupe la position des sites fermés.'}</p>
     </div>
   );
 }
@@ -156,14 +156,14 @@ export function TripBar({ state, reload, toast }) {
             <span className="tb-tx">
               <b>{mine ? `Tu ${home ? 'rentres' : `vas à ${t.dest.name}`}` : `${name(t.by)} ${home ? 'rentre' : `va à ${t.dest.name}`}`}</b>
               <small>{eta}{t.dist != null ? ` · ${fmtKm(t.dist / 1000)}` : ''}{!mine && t.battery ? ` · ${batteryLabel(t.battery)}` : ''}</small>
-              {quiet ? <small className="tb-lost">📡 {mine ? 'Position non reçue : garde Loove ouverte' : `Signal perdu${since ? ` depuis ${since} min` : ''}`}</small>
+              {quiet ? <small className="tb-lost">📡 {mine ? 'Position non reçue : garde Duoove ouverte' : `Signal perdu${since ? ` depuis ${since} min` : ''}`}</small>
                 : <small className="tb-gps">📡 Arrivée confirmée par GPS</small>}
             </span>
             {mine ? (<>
               <button className="btn sm" data-testid="trip-link" onClick={async () => {
                 try {
                   const l = await api('POST', `/trips/${t.id}/link`);
-                  const text = `Suis mon trajet en direct (Loove, valable 2 h) : ${l.url}`;
+                  const text = `Suis mon trajet en direct (Duoove, valable 2 h) : ${l.url}`;
                   if (navigator.share) await navigator.share({ title: 'Mon trajet en direct', text, url: l.url }).catch(() => {});
                   else { await navigator.clipboard?.writeText(l.url).catch(() => {}); toast('Lien de suivi copié 🔗', 'Envoie-le par SMS ou WhatsApp : il marche 2 h, sans l\'app'); }
                   window.dispatchEvent(new CustomEvent('dm-trip-link', { detail: l.url }));

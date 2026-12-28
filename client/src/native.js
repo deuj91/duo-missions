@@ -20,14 +20,14 @@ export async function backgroundLocation(on) {
   }
   if (watcher) return true;
   watcher = BackgroundGeolocation.addWatcher({
-    backgroundTitle: 'Loove suit ta position',
+    backgroundTitle: 'Duoove suit ta position',
     backgroundMessage: 'Partage avec tes proches ou trajet en cours : ton arrivée est confirmée par GPS.',
     requestPermissions: true,
     stale: false,
     distanceFilter: 25, // metres
   }, (loc, err) => {
     if (err) {
-      if (err.code === 'NOT_AUTHORIZED' && window.confirm('Loove a besoin de ta position « Toujours » pour te suivre appli fermée. Ouvrir les réglages ?')) BackgroundGeolocation.openSettings();
+      if (err.code === 'NOT_AUTHORIZED' && window.confirm('Duoove a besoin de ta position « Toujours » pour te suivre appli fermée. Ouvrir les réglages ?')) BackgroundGeolocation.openSettings();
       return;
     }
     if (!loc) return;
@@ -49,13 +49,13 @@ export async function backgroundLocation(on) {
   return true;
 }
 
-/** iPhone app only: open Loove's page in the phone's Settings (location, notifications…). */
+/** iPhone app only: open Duoove's page in the phone's Settings (location, notifications…). */
 export async function openAppSettings() {
   if (!isNative()) return false;
   try { await BackgroundGeolocation.openSettings(); return true; } catch { return false; }
 }
 
-/* ---------- the iPhone app's own features (Loove's Swift bridge: ios/App/App/LooveNative.swift) ---------- */
+/* ---------- the iPhone app's own features (Duoove's Swift bridge: ios/App/App/LooveNative.swift) ---------- */
 const LooveNative = registerPlugin('LooveNative');
 const PushNotifications = registerPlugin('PushNotifications');
 const Haptics = registerPlugin('Haptics');
@@ -128,5 +128,5 @@ export async function faceIdAvailable() {
   try { return !!(await LooveNative.biometryAvailable()).available; } catch { return false; }
 }
 export async function faceIdCheck() {
-  try { return !!(await LooveNative.biometry({ reason: 'Déverrouiller Loove' })).ok; } catch { return false; }
+  try { return !!(await LooveNative.biometry({ reason: 'Déverrouiller Duoove' })).ok; } catch { return false; }
 }

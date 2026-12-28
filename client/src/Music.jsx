@@ -22,7 +22,7 @@ export function MusicPlayer({ music, compact = false, autoStart = false }) {
       ) : (
         <button type="button" className="music-open" onClick={() => setOn(true)} data-testid="music-play">
           <span className="mu-logo">{LOGO[music.service]}</span>
-          <span className="mu-tx"><b>{KIND[music.kind] || 'Musique'} {music.name}</b><small>Écouter ici, sans quitter Loove</small></span>
+          <span className="mu-tx"><b>{KIND[music.kind] || 'Musique'} {music.name}</b><small>Écouter ici, sans quitter Duoove</small></span>
           <span className="mu-play" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M7 5v14l12-7z" fill="currentColor" /></svg></span>
         </button>
       )}
@@ -31,7 +31,7 @@ export function MusicPlayer({ music, compact = false, autoStart = false }) {
 }
 
 /** « Musique » in « Nous »: look for a song and listen to it right here (YouTube's own player, free).
- *  With a YouTube key on the server the results show in Loove; without one, the search opens YouTube (app or site). */
+ *  With a YouTube key on the server the results show in Duoove; without one, the search opens YouTube (app or site). */
 const gToast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));
 const MOODS = [['💞', 'Love', 'chansons d\'amour'], ['🌙', 'Chill', 'chill music'], ['🎉', 'Soirée', 'hits soirée'], ['🏋️', 'Sport', 'workout music'], ['🎤', 'Rap FR', 'rap français'], ['📼', 'Années 2000', 'tubes années 2000']];
 export function PlaylistCard({ duo, conv, toast = gToast, onNow }) {

@@ -3,7 +3,7 @@ import { api } from './lib.js';
 import { Avatar } from './ui.jsx';
 import { playMelody, myRing } from './ringtones.js';
 
-/* Calls between two people, audio or video, straight in Loove (WebRTC: voice and image go from phone to phone,
+/* Calls between two people, audio or video, straight in Duoove (WebRTC: voice and image go from phone to phone,
    the server only passes the messages that connect them). One call at a time. */
 
 // a ring made with the phone's own audio (nothing to download): incoming = two-tone, outgoing = long beeps

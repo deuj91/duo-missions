@@ -1,4 +1,4 @@
-// Loove's loyalty programme: the more you play over time (the last 90 days), the higher your tier.
+// Duoove's loyalty programme: the more you play over time (the last 90 days), the higher your tier.
 // Each tier unlocks looks (a ring around your photo, stickers, themes) and more room (places, stories, videos).
 // Shared by the server (limits, checks) and the app (the card, the locks).
 

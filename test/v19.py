@@ -1,4 +1,4 @@
-"""Loove v19 dans un vrai navigateur : événement de 48 h (bandeau, 8 cartes, booster gratuit), vitrine (3 cartes),
+"""Duoove v19 dans un vrai navigateur : événement de 48 h (bandeau, 8 cartes, booster gratuit), vitrine (3 cartes),
 film de fin de saga (titre, chapitres, fin, revoir). Run after `npm run build`:  python3 test/v19.py"""
 import asyncio, os, subprocess, time, json, urllib.request, tempfile, sys, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

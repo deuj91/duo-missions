@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from './lib.js';
 import { LooveDays, daysSince, nextRound, togetherLabel } from './ChatExtras.jsx';
 
-/** « Ensemble depuis… »: the Loove rings with our number of days, the next round date; the day can be set or changed. */
+/** « Ensemble depuis… »: the Duoove rings with our number of days, the next round date; the day can be set or changed. */
 export function TogetherCard({ couple, partner, reload, toast }) {
   const since = couple?.togetherSince || null;
   const [edit, setEdit] = useState(false);

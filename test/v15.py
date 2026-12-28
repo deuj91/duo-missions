@@ -1,4 +1,4 @@
-"""Loove v15 : booster du jour (ouverture, 3 cartes), récompense des 7 jours, carte éphémère du moment, échanges (interface), titres.
+"""Duoove v15 : booster du jour (ouverture, 3 cartes), récompense des 7 jours, carte éphémère du moment, échanges (interface), titres.
 Run after `npm run build`:  python3 test/v15.py   (captures dans /tmp/v15)"""
 import asyncio, os, subprocess, time, json, urllib.request, tempfile, sys, re, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

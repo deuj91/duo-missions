@@ -1,4 +1,4 @@
-// Loove in English, Spanish, Greek or Arabic: the app is written in French; on a phone in another language (or when
+// Duoove in English, Spanish, Greek or Arabic: the app is written in French; on a phone in another language (or when
 // chosen in Réglages), every text shown is translated as it appears (a watcher on the page), and the server answers
 // in that language too. What people write themselves (messages, mission titles, notes) is never touched.
 // Each dictionary is loaded only by the people who use it (French phones download none).
@@ -93,7 +93,7 @@ function start(voice) {
     const t = toEnglish(document.title); if (t) document.title = t;
   };
   if (document.body) go(); else addEventListener('DOMContentLoaded', go);
-  // the voice-over (Radio Loove) and the guidance voice speak the language too
+  // the voice-over (Radio Duoove) and the guidance voice speak the language too
   const S = window.SpeechSynthesisUtterance;
   if (S) window.SpeechSynthesisUtterance = function (text) { const u = new S(toEnglish(text) ?? text); u.lang = voice; Object.defineProperty(u, 'lang', { get: () => voice, set: () => {} }); return u; };
   // confirm() / alert() texts

@@ -18,7 +18,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         return configuration
     }
 
-    /// The buttons under Loove's notifications, on the iPhone and mirrored on the Apple Watch.
+    /// The buttons under Duoove's notifications, on the iPhone and mirrored on the Apple Watch.
     /// The server sets aps.category (server/apns.js); client/src/native.js acts on the button tapped.
     private func registerNotificationActions() {
         let open: UNNotificationActionOptions = [.foreground]

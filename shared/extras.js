@@ -33,7 +33,7 @@ export const shopItem = id => SHOP.find(x => x.id === id) || null;
 
 // how coins are won (shown in the shop)
 export const COIN_RULES = [
-  { k: 'day', t: 'Ouvrir Loove chaque jour', n: 5 },
+  { k: 'day', t: 'Ouvrir Duoove chaque jour', n: 5 },
   { k: 'mission', t: 'Une mission réussie', n: 15 },
   { k: 'piece', t: 'Une pièce de collection trouvée', n: 20 },
   { k: 'wheel', t: 'Un tour de roue', n: 5 },

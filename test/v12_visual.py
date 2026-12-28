@@ -1,4 +1,4 @@
-"""v12 on an iPhone screen, in French, Spanish and Arabic: the Loove counter, pinned bar, typing dots, live location,
+"""v12 on an iPhone screen, in French, Spanish and Arabic: the Duoove counter, pinned bar, typing dots, live location,
 voice speed and text, the story choice, a text story with its audience, close friends, souvenirs. Every state is
 photographed (/tmp/v12_visual) and checked for overlaps, overflowing text, buttons too small, things off screen."""
 import asyncio, os, subprocess, time, json, urllib.request, re, tempfile, base64, sys

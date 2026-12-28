@@ -34,7 +34,7 @@ export default function Welcome({ me }) {
         <p>{s.text}</p>
         {last && (
           <div className="wl-geo">
-            <p className="small">Loove a besoin de ta position pour la carte, les trajets et les missions qui se valident à l'arrivée.</p>
+            <p className="small">Duoove a besoin de ta position pour la carte, les trajets et les missions qui se valident à l'arrivée.</p>
             <button className="btn ghost sm" disabled={geo === 'ok'} onClick={() => {
               if (!navigator.geolocation) { setGeo('no'); return; }
               navigator.geolocation.getCurrentPosition(() => setGeo('ok'), e => setGeo(e.code === 1 ? 'no' : 'later'), { timeout: 15000, maximumAge: 60000 });

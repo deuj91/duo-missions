@@ -1,4 +1,4 @@
-/* Loove's ringtones: short original melodies synthesised by the phone (nothing to download).
+/* Duoove's ringtones: short original melodies synthesised by the phone (nothing to download).
    The one chosen (bought in the shop) plays for incoming calls; its first notes chime for the duo's messages. */
 import { RINGTONES } from '../../shared/rewards.js';
 
@@ -34,7 +34,7 @@ export function playMelody(id, { c = ctx(), notes = 99, vol = 0.12 } = {}) {
   return end;
 }
 
-/** The ringtone chosen on this phone (only one that is owned, else Loove's). */
+/** The ringtone chosen on this phone (only one that is owned, else Duoove's). */
 export function myRing(owned = window.__looveWho?.owned || []) {
   let id = 'loove';
   try { id = localStorage.getItem('loove_ring') || 'loove'; } catch { /* private mode */ }

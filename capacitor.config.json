@@ -1,6 +1,6 @@
 {
   "appId": "com.loove.app",
-  "appName": "Loove",
+  "appName": "Duoove",
   "webDir": "dist",
   "server": {
     "url": "https://loove.onrender.com",

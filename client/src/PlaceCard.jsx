@@ -119,7 +119,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
           </p>
         </div>
       )}
-      {noPhoto && <p className="small muted nophoto" role="status">Pas encore de photo de ce lieu dans Loove.</p>}
+      {noPhoto && <p className="small muted nophoto" role="status">Pas encore de photo de ce lieu dans Duoove.</p>}
       {zoom != null && gp?.photos[zoom] && (
         <div className="gzoom" role="dialog" aria-modal="true" aria-label="Photo" onClick={() => setZoom(null)}>
           <img src={gp.photos[zoom].url.replace(/\/(\d+)px-/, '/1280px-')} alt={`${title}, photo ${zoom + 1}`} referrerPolicy="no-referrer"
@@ -147,7 +147,7 @@ export default function PlaceCard({ place, myPos, partner, onClose, onMission, o
       ) : step === 'date' ? (
         <form className="dateform" onSubmit={async e => { e.preventDefault(); if (await onDate({ place: title, type: place.type, lat: place.lat, lng: place.lng, at: new Date(when).toISOString(), note: dnote.trim() })) setStep(null); }}>
           <p className="state">Proposer un rendez-vous à {partner.name}</p>
-          <label className="f" htmlFor="dwhen">Quand ? (proposé par Loove, modifiable)</label>
+          <label className="f" htmlFor="dwhen">Quand ? (proposé par Duoove, modifiable)</label>
           <input className="in" id="dwhen" type="datetime-local" value={when} min={toLocalInput(new Date())} onChange={e => setWhen(e.target.value)} required />
           <input className="in" maxLength={140} placeholder="Un petit mot (facultatif)" value={dnote} onChange={e => setDnote(e.target.value)} aria-label="Petit mot" style={{ marginTop: 8 }} />
           {when && Date.parse(when) < Date.now() && <p className="err small">Cette heure est déjà passée.</p>}

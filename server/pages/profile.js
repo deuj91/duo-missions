@@ -51,8 +51,8 @@ ${c.titles.length ? `<div class="col-t">${c.titles.map(t => `<span>🏅 ${esc(t)
 
 export function profilePage({ name, handle, tier, frame, since, stats, badges, add, origin, title: badge = null, showcase = [], collector = null }) {
   const d = since ? new Date(since) : null;
-  const title = `${name} (@${handle}) sur Loove`;
-  const desc = collector?.found ? `${name} collectionne ${collector.found} cartes sur Loove (${collector.legend} légendaires). Ajoute-le·la et jouez ensemble.` : `${name} est ${tier.icon} ${tier.name} sur Loove : ${stats.did} missions réussies. Ajoute-le·la et jouez ensemble dans votre ville.`;
+  const title = `${name} (@${handle}) sur Duoove`;
+  const desc = collector?.found ? `${name} collectionne ${collector.found} cartes sur Duoove (${collector.legend} légendaires). Ajoute-le·la et jouez ensemble.` : `${name} est ${tier.icon} ${tier.name} sur Duoove : ${stats.did} missions réussies. Ajoute-le·la et jouez ensemble dans votre ville.`;
   const img = showcase.find(c => c.img)?.img;
   return `${head(title, desc, `${origin}/u/${handle}`, img ? `${origin}${img.replace('&s=1', '')}` : null)}<main>
 <div class="av" style="background:${RINGS[frame] || 'conic-gradient(#ff3d8b,#7c5cff,#2ee6ff,#ff3d8b)'}"><span>${esc((name || '?').trim().charAt(0).toUpperCase())}</span></div>
@@ -61,14 +61,14 @@ export function profilePage({ name, handle, tier, frame, since, stats, badges, a
 <div class="stats"><div><b>${stats.did}</b><small>missions réussies</small></div><div><b>${stats.gave}</b><small>missions données</small></div><div><b>${stats.streak}</b><small>jours de meilleure série</small></div></div>
 ${collectorBlock(collector)}${showcase.length ? `<h2 class="sc-h">Sa vitrine</h2><div class="sc">${showcase.map(c => `<a class="sc-c ${esc(c.r)}" href="/c/${encodeURIComponent(c.id)}"><span class="sc-i">${c.img ? `<img src="${esc(c.img)}" alt="">` : `<i>${esc(c.e)}</i>`}</span><b>${esc(c.name)}</b></a>`).join('')}</div>` : ''}
 ${badges.length ? `<div class="badges" aria-label="Thèmes gagnés">${badges.map(b => `<span>🎨 ${esc(b)}</span>`).join('')}</div>` : ''}
-<a class="add" href="${esc(add)}">💌 Ajouter ${esc(name)} sur Loove</a>
-${d ? `<p class="since">Sur Loove depuis ${MONTHS[d.getMonth()]} ${d.getFullYear()}</p>` : ''}
+<a class="add" href="${esc(add)}">💌 Ajouter ${esc(name)} sur Duoove</a>
+${d ? `<p class="since">Sur Duoove depuis ${MONTHS[d.getMonth()]} ${d.getFullYear()}</p>` : ''}
 <a class="brand" href="/">${RINGS_SVG}LOOVE</a>
 </main></body></html>`;
 }
 
 export function profileMissing() {
-  return `${head('Profil introuvable · Loove', 'Ce profil Loove n\'existe pas ou n\'est pas public.')}<main class="miss">
+  return `${head('Profil introuvable · Duoove', 'Ce profil Duoove n\'existe pas ou n\'est pas public.')}<main class="miss">
 <h1>Profil introuvable</h1><p>Ce profil n'existe pas, ou son propriétaire ne l'a pas rendu public.</p>
-<a class="add" href="/">Découvrir Loove</a><a class="brand" href="/">${RINGS_SVG}LOOVE</a></main></body></html>`;
+<a class="add" href="/">Découvrir Duoove</a><a class="brand" href="/">${RINGS_SVG}LOOVE</a></main></body></html>`;
 }

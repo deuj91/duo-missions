@@ -1,12 +1,12 @@
-// « Viens me rejoindre »: someone without Loove sees where I am, for 30 minutes, in a browser. Same look as the trip page.
+// « Viens me rejoindre »: someone without Duoove sees where I am, for 30 minutes, in a browser. Same look as the trip page.
 import { trackPage } from './track.js';
 
 export const joinPage = () => trackPage()
-  .replace('Loove · Trajet en direct', 'Loove · Viens me rejoindre')
+  .replace('Duoove · Trajet en direct', 'Duoove · Viens me rejoindre')
   .replace('<script src="/suivi.js">', '<script src="/viens.js">')
   .replace('Ouvrir dans Plans', 'M\'y rendre avec Plans')
-  .replace('Lien partagé depuis Loove, valable 2 heures. La position s\'arrête à l\'arrivée.', 'Lien partagé depuis Loove, valable 30 minutes. La position n\'est plus montrée ensuite.')
-  .replace('</p>', '</p><p class="muted" style="text-align:center;padding:0 20px 30px"><a href="/" style="color:#ff8ab8">Découvrir Loove</a></p>');
+  .replace('Lien partagé depuis Duoove, valable 2 heures. La position s\'arrête à l\'arrivée.', 'Lien partagé depuis Duoove, valable 30 minutes. La position n\'est plus montrée ensuite.')
+  .replace('</p>', '</p><p class="muted" style="text-align:center;padding:0 20px 30px"><a href="/" style="color:#ff8ab8">Découvrir Duoove</a></p>');
 
 export const joinScript = () => `(() => {
   const token = location.pathname.split('/').pop();

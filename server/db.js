@@ -523,7 +523,7 @@ CREATE INDEX IF NOT EXISTS messages_conv_at ON messages(conv, created_at);
 -- V48: the collection: moments marked on opening the app (a night, a holiday, 11:11…), pieces found (and seen)
 CREATE TABLE IF NOT EXISTS collection_marks (user_id TEXT NOT NULL, mark TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, mark));
 CREATE TABLE IF NOT EXISTS collection_found (user_id TEXT NOT NULL, piece TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), seen BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY (user_id, piece));
--- V49: our playlist (a couple, or two friends): a Spotify / Apple Music / Deezer / YouTube link played inside Loove
+-- V49: our playlist (a couple, or two friends): a Spotify / Apple Music / Deezer / YouTube link played inside Duoove
 CREATE TABLE IF NOT EXISTS pair_playlists (pair_id TEXT PRIMARY KEY, url TEXT NOT NULL, by_user TEXT, at TIMESTAMPTZ NOT NULL DEFAULT now());
 -- V50: statuses that end by themselves, pause mode (hidden from the map), coins, calendars, our dates, games and effects in the chat,
 -- the vault, the welcome gift, « viens me rejoindre » links, moving to a new phone, the assistant's daily count
@@ -624,7 +624,7 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS messages_expires ON messages(expires_at) WHERE expires_at IS NOT NULL;
 -- V38: the language of each person (errors and notifications in English for phones not in French)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'fr';
--- V37: a trip shared by a link with someone who doesn't have Loove (2 hours at most)
+-- V37: a trip shared by a link with someone who doesn't have Duoove (2 hours at most)
 CREATE TABLE IF NOT EXISTS trip_links (
   token TEXT PRIMARY KEY,
   trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,

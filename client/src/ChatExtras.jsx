@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './lib.js';
 
-/* ---------- days together: the Loove rings with the number of days on them ---------- */
+/* ---------- days together: the Duoove rings with the number of days on them ---------- */
 export function daysSince(date) {
   if (!date) return null;
   const [y, m, d] = String(date).split('-').map(Number);
@@ -208,7 +208,7 @@ export function LivePicker({ onPick, onClose }) {
   return (
     <div className="live-pick" role="group" aria-label="Partager ma position en direct" data-testid="live-pick">
       <div className="sched-top"><b>📍 Ma position en direct</b><button type="button" className="chat-replyx" onClick={onClose} aria-label="Annuler">✕</button></div>
-      <p>La carte dans le message suit ta position tant que Loove est ouverte.</p>
+      <p>La carte dans le message suit ta position tant que Duoove est ouverte.</p>
       <div className="sched-quick">{[[15, '15 min'], [60, '1 heure'], [480, '8 heures']].map(([n, l]) => <button type="button" key={n} onClick={() => onPick(n)}>{l}</button>)}</div>
     </div>
   );

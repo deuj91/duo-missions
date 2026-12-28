@@ -48,7 +48,7 @@ export default function LockScreen({ onForgot }) {
     }
   }
   return (
-    <div className="lock" role="dialog" aria-modal="true" aria-label="Loove est verrouillée" data-testid="lock">
+    <div className="lock" role="dialog" aria-modal="true" aria-label="Duoove est verrouillée" data-testid="lock">
       <div className="lock-logo" aria-hidden="true">LOOVE</div>
       <p>Entre ton code</p>
       <div className={`lock-dots${bad ? ' bad' : ''}`} aria-live="polite" aria-label={`${code.length} chiffre${code.length > 1 ? 's' : ''} sur 4`}>
@@ -76,11 +76,11 @@ export function LockSetting({ toast }) {
     if (c.length < 4) { setStep(s => ({ ...s, code: c })); return; }
     if (!step.first) { setStep({ first: c, code: '' }); return; }
     if (step.first !== c) { toast?.('Les deux codes ne correspondent pas', 'Recommence', 'bad'); setStep({ code: '' }); return; }
-    await setLock(c, face); setStep(null); setOn(true); toast?.('Loove est verrouillée 🔐', face ? 'Avec Face ID ou ton code' : 'Ton code sera demandé à l\'ouverture');
+    await setLock(c, face); setStep(null); setOn(true); toast?.('Duoove est verrouillée 🔐', face ? 'Avec Face ID ou ton code' : 'Ton code sera demandé à l\'ouverture');
   };
   return (
     <div className="setting lock-set">
-      <span><b>🔐 Verrouiller Loove</b><small>{on ? 'Un code est demandé à l\'ouverture et après une minute hors de l\'app.' : `Protège tes messages et ta position avec un code à 4 chiffres${face ? ' ou Face ID' : ''}.`}</small></span>
+      <span><b>🔐 Verrouiller Duoove</b><small>{on ? 'Un code est demandé à l\'ouverture et après une minute hors de l\'app.' : `Protège tes messages et ta position avec un code à 4 chiffres${face ? ' ou Face ID' : ''}.`}</small></span>
       {on ? <button className="btn sm ghost" onClick={() => { clearLock(); setOn(false); toast?.('Verrouillage retiré', ''); }}>Retirer</button>
         : <button className="btn sm" onClick={() => setStep({ code: '' })}>Choisir un code</button>}
       {step && (

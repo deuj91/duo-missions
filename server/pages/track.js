@@ -1,8 +1,8 @@
-// Public page of a shared trip (« lien de suivi »): someone without Loove follows the trip in a browser for 2 hours.
+// Public page of a shared trip (« lien de suivi »): someone without Duoove follows the trip in a browser for 2 hours.
 // No outside script (the site's CSP): a tiny map made of OpenStreetMap tiles, refreshed every 10 s.
 export const trackPage = () => `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
-<title>Loove · Trajet en direct</title><meta name="theme-color" content="#0b0620">
+<title>Duoove · Trajet en direct</title><meta name="theme-color" content="#0b0620">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0b0620;color:#f3eeff;font:16px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif}
 header{padding:calc(16px + env(safe-area-inset-top)) 18px 10px;display:flex;align-items:center;gap:10px}
@@ -24,7 +24,7 @@ a.btn{display:block;text-align:center;margin:12px;padding:14px;border-radius:16p
 <div id="map"><span class="att">© OpenStreetMap</span></div>
 <div class="card"><h1 id="t">Chargement…</h1><div class="big" id="eta"></div><div class="bar"><i id="bar" style="width:5%"></i></div><div class="muted" id="sub"></div></div>
 <a class="btn" id="maps" href="#" target="_blank" rel="noopener" hidden>Ouvrir dans Plans</a>
-<p class="muted" style="text-align:center;padding:0 20px 30px">Lien partagé depuis Loove, valable 2 heures. La position s'arrête à l'arrivée.</p>
+<p class="muted" style="text-align:center;padding:0 20px 30px">Lien partagé depuis Duoove, valable 2 heures. La position s'arrête à l'arrivée.</p>
 <script src="/suivi.js"></script></body></html>`;
 
 export const trackScript = () => `(() => {

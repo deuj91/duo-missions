@@ -94,7 +94,7 @@ export function JoinLinkSetting({ me }) {
   async function stop() { await api('DELETE', '/join-link').catch(() => {}); setLink(null); toast('Lien arrêté', 'Plus personne ne voit ta position par ce lien'); }
   return (
     <div className="setting" data-testid="join-set">
-      <span><b>📍 Viens me rejoindre</b><small>{link ? `Lien actif jusqu'à ${until(link.until)}` : 'Un lien de 30 min avec ta position, pour quelqu\'un qui n\'a pas Loove.'}</small></span>
+      <span><b>📍 Viens me rejoindre</b><small>{link ? `Lien actif jusqu'à ${until(link.until)}` : 'Un lien de 30 min avec ta position, pour quelqu\'un qui n\'a pas Duoove.'}</small></span>
       {link ? <button className="btn sm ghost" onClick={stop}>Arrêter</button> : <button className="btn sm" onClick={make}>Créer le lien</button>}
     </div>
   );
@@ -153,7 +153,7 @@ export function WelcomeGift({ me, k }) {
     <div className="gift-wrap" role="dialog" aria-modal="true" aria-label="Ton cadeau de bienvenue" data-testid="welcome-gift">
       <div className="gift">
         <div className="gift-box" aria-hidden="true"><span className="gift-glow" /><i>{g.sticker?.e || '🎁'}</i></div>
-        <h2>{g.by ? `Bienvenue sur Loove, de la part de ${g.by} !` : 'Bienvenue sur Loove !'}</h2>
+        <h2>{g.by ? `Bienvenue sur Duoove, de la part de ${g.by} !` : 'Bienvenue sur Duoove !'}</h2>
         {g.sticker && <p>{`Un sticker rare rien que pour toi : ${g.sticker.e} ${g.sticker.t}. Il est déjà dans tes stickers.`}</p>}
         {g.booster > 0 && <p data-testid="gift-booster">🎴 Et un booster de cartes offert : ouvre-le dans ta collection !</p>}
         {g.mission && <div className="gift-m"><small>Ta première mission, si tu veux</small><b>{g.mission.title}</b><span>{g.mission.description}</span></div>}
@@ -165,7 +165,7 @@ export function WelcomeGift({ me, k }) {
     </div>, document.body);
 }
 
-/* ---------- the Loove assistant ---------- */
+/* ---------- the Duoove assistant ---------- */
 export function AssistantSheet({ onClose }) {
   const [info, setInfo] = useState(null);
   const [msgs, setMsgs] = useState([]); // { role, text, related? }
@@ -188,10 +188,10 @@ export function AssistantSheet({ onClose }) {
     finally { setBusy(false); }
   }
   return createPortal(
-    <Sheet open title="Assistant Loove" onClose={onClose}>
+    <Sheet open title="Assistant Duoove" onClose={onClose}>
       <div className="asst" data-testid="assistant">
         <div className="asst-list" ref={list} aria-live="polite">
-          <div className="asst-m bot"><span className="asst-av" aria-hidden="true" /><p>{info?.ai ? 'Salut ! Pose-moi une question sur Loove : missions, stories, carte, collection… Je peux aussi t\'aider à trouver une idée de sortie ou un petit mot.' : 'Salut ! Pose-moi une question sur Loove : missions, stories, carte, collection…'}</p></div>
+          <div className="asst-m bot"><span className="asst-av" aria-hidden="true" /><p>{info?.ai ? 'Salut ! Pose-moi une question sur Duoove : missions, stories, carte, collection… Je peux aussi t\'aider à trouver une idée de sortie ou un petit mot.' : 'Salut ! Pose-moi une question sur Duoove : missions, stories, carte, collection…'}</p></div>
           {msgs.map((m, i) => (
             <div key={i} className={`asst-m ${m.role === 'user' ? 'me' : 'bot'}`}>
               {m.role !== 'user' && <span className="asst-av" aria-hidden="true" />}
@@ -206,14 +206,14 @@ export function AssistantSheet({ onClose }) {
           <input className="in" value={q} onChange={e => setQ(e.target.value)} maxLength={500} placeholder="Ta question…" aria-label="Ta question" enterKeyHint="send" />
           <button className="btn" type="submit" disabled={busy || q.trim().length < 2} aria-label="Envoyer la question">Envoyer</button>
         </form>
-        <p className="muted small asst-note">{!info?.ai ? 'Réponses tirées du guide de Loove. Un souci ? Écris au support depuis Réglages.'
+        <p className="muted small asst-note">{!info?.ai ? 'Réponses tirées du guide de Duoove. Un souci ? Écris au support depuis Réglages.'
           : info.left == null ? 'Réponses générées par une IA, elles peuvent se tromper. Un souci ? Écris au support depuis Réglages.'
             : `Réponses générées par une IA, elles peuvent se tromper. Questions restantes aujourd'hui : ${info.left}.`}</p>
       </div>
     </Sheet>, document.body);
 }
 export function AssistantRow() {
-  return <button type="button" className="souv-row" onClick={() => window.dispatchEvent(new Event('dm-assistant-open'))} data-testid="assistant-row"><span className="asst-ic" aria-hidden="true" /><b>Assistant Loove</b><small>Une question ? Il te répond tout de suite</small><i aria-hidden="true">›</i></button>;
+  return <button type="button" className="souv-row" onClick={() => window.dispatchEvent(new Event('dm-assistant-open'))} data-testid="assistant-row"><span className="asst-ic" aria-hidden="true" /><b>Assistant Duoove</b><small>Une question ? Il te répond tout de suite</small><i aria-hidden="true">›</i></button>;
 }
 /** One assistant for the whole app (opened from « Nous » or from Réglages). */
 export function AssistantHost() {
@@ -252,7 +252,7 @@ function CalendarSheet({ cal, onClose, onChange }) {
   return createPortal(
     <Sheet open title={cal.name} onClose={onClose}>
       <div className={`cal ${cal.kind}`} data-testid="calendar">
-        <p className="muted small">{cal.kind === 'avent' ? 'Une case par jour, jusqu\'au 24 décembre : des pièces Loove, des stickers rares et un grand cadeau à la dernière case.' : 'Une case par jour, jusqu\'au 14 février : des pièces Loove, des stickers rares et un grand cadeau à la dernière case.'}</p>
+        <p className="muted small">{cal.kind === 'avent' ? 'Une case par jour, jusqu\'au 24 décembre : des pièces Duoove, des stickers rares et un grand cadeau à la dernière case.' : 'Une case par jour, jusqu\'au 14 février : des pièces Duoove, des stickers rares et un grand cadeau à la dernière case.'}</p>
         <div className="cal-grid">
           {cal.boxes.map(b => {
             const isToday = b.n === cal.today;
@@ -267,7 +267,7 @@ function CalendarSheet({ cal, onClose, onChange }) {
         </div>
         {won && (
           <div className="cal-won" role="status">
-            <b>{`Case n° ${won.n} : +${won.prize.coins} pièces Loove`}</b>
+            <b>{`Case n° ${won.n} : +${won.prize.coins} pièces Duoove`}</b>
             {won.prize.sticker && <span>{`et le sticker rare ${won.prize.sticker.e} ${won.prize.sticker.t}`}</span>}
             {won.prize.unlock && <span>{`et le thème ${won.prize.unlock.name} 🎨`}</span>}
             <small>{`Tu as maintenant ${won.coins} pièces.`}</small>
@@ -331,7 +331,7 @@ function OurDatesSheet({ duo, list, reload: again, onClose }) {
   return createPortal(
     <Sheet open title="Nos dates" onClose={onClose}>
       <div className="odates" data-testid="our-dates">
-        <p className="muted small">{`Notez vos dates importantes avec ${duo.name} : Loove vous les rappelle la veille et le jour même, chaque année.`}</p>
+        <p className="muted small">{`Notez vos dates importantes avec ${duo.name} : Duoove vous les rappelle la veille et le jour même, chaque année.`}</p>
         {sorted.length > 0 && (
           <ul className="od-list">
             {sorted.map(d => (
@@ -357,7 +357,7 @@ function OurDatesSheet({ duo, list, reload: again, onClose }) {
     </Sheet>, document.body);
 }
 
-/* ---------- Loove coins and the shop ---------- */
+/* ---------- Duoove coins and the shop ---------- */
 const KIND_T = { emote: 'Emotes animées', outfit: 'Avatar : tenues et accessoires', trail: 'Traînées sur la carte', maptheme: 'Thèmes de carte', sframe: 'Cadres de story', ring: 'Sonneries', accent: 'Couleurs', frame: 'Cadres de profil', wall: 'Fonds', sticker: 'Stickers rares', effect: 'Effets plein écran' };
 // the little picture of each thing sold
 function ShopArt({ x, k }) {
@@ -380,7 +380,7 @@ export function ShopRow() {
     return () => window.removeEventListener('dm-shop-open', o);
   }, []);
   return <>
-    <button type="button" className="souv-row shop-row" onClick={() => setOpen(true)} data-testid="shop-row"><span className="coin" aria-hidden="true" /><b>Boutique Loove</b><small>{coins == null ? 'Tes pièces' : coins === 1 ? '1 pièce à dépenser' : `${coins} pièces à dépenser`}</small><i aria-hidden="true">›</i></button>
+    <button type="button" className="souv-row shop-row" onClick={() => setOpen(true)} data-testid="shop-row"><span className="coin" aria-hidden="true" /><b>Boutique Duoove</b><small>{coins == null ? 'Tes pièces' : coins === 1 ? '1 pièce à dépenser' : `${coins} pièces à dépenser`}</small><i aria-hidden="true">›</i></button>
     {open && <ShopSheet onClose={() => { setOpen(false); load(); }} />}
   </>;
 }
@@ -398,10 +398,10 @@ function ShopSheet({ onClose }) {
     catch (e) { toast(e.message, '', 'bad'); } finally { setBusy(null); }
   }
   return createPortal(
-    <Sheet open title="Boutique Loove" onClose={onClose}>
+    <Sheet open title="Boutique Duoove" onClose={onClose}>
       <div className="shop" data-testid="shop">
         {!d ? <p className="muted">Chargement…</p> : (<>
-          <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="coins">{d.coins}</b><small>pièces Loove</small></div>
+          <div className="shop-bal"><span className="coin lg" aria-hidden="true" /><b data-testid="coins">{d.coins}</b><small>pièces Duoove</small></div>
           {!isNative() && <CoinPacks />}
           <button type="button" className="souv-row shop-bs" onClick={() => setBs(true)} data-testid="shop-boosters"><span className="bs-pack pk-neo sm" aria-hidden="true"><b>X</b></span><b>Boosters de cartes</b><small>Des cartes futuristes et des boosters à thème pour compléter ton classeur</small><i aria-hidden="true">›</i></button>
           {bs && <BoosterShop onClose={() => { setBs(false); load(); }} onOpened={() => window.dispatchEvent(new Event('dm-collect'))} />}
@@ -473,7 +473,7 @@ function CoinPacks() {
       </div>
       <label className="cp-consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} data-testid="coin-consent" />
         <span>Je veux recevoir mes pièces tout de suite et je renonce à mon droit de rétractation de 14 jours pour cet achat.</span></label>
-      <p className="muted small">Paiement sécurisé par Stripe (carte, Apple Pay, Google Pay). Les pièces servent uniquement dans Loove et n'ont pas de valeur en argent.</p>
+      <p className="muted small">Paiement sécurisé par Stripe (carte, Apple Pay, Google Pay). Les pièces servent uniquement dans Duoove et n'ont pas de valeur en argent.</p>
     </section>
   );
 }
@@ -486,7 +486,7 @@ export function PaidReturn() {
     if (id === 'cancel') { setTimeout(() => toast('Paiement annulé', 'Aucun montant n\'a été débité'), 900); return; } // once the app is on screen
     let n = 0;
     const look = () => api('GET', `/coins/order/${encodeURIComponent(id)}`).then(o => {
-      if (o.status === 'paid') { toast(`🪙 +${o.coins} pièces Loove`, `Merci ! Tu as maintenant ${o.total} pièces`); window.dispatchEvent(new Event('dm-shop-open')); }
+      if (o.status === 'paid') { toast(`🪙 +${o.coins} pièces Duoove`, `Merci ! Tu as maintenant ${o.total} pièces`); window.dispatchEvent(new Event('dm-shop-open')); }
       else if (++n < 6) setTimeout(look, 2000);
       else toast('Paiement en cours de validation', 'Tes pièces arrivent dans quelques instants');
     }).catch(e => toast(e.message, '', 'bad'));

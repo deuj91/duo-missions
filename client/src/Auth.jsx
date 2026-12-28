@@ -46,7 +46,7 @@ export default function Auth({ onToken }) {
     e.preventDefault();
     if (mode === 'register' && !birthOk(f.birthDate)) { setErr('Choisis le jour et le mois de ton anniversaire'); return; }
     if (mode === 'register' && !f.birthYear) { setErr('Choisis ton année de naissance'); return; }
-    if (mode === 'register' && ageFrom(f.birthYear, f.birthDate) < 13) { setErr('Loove est réservé aux personnes de 13 ans et plus'); return; }
+    if (mode === 'register' && ageFrom(f.birthYear, f.birthDate) < 13) { setErr('Duoove est réservé aux personnes de 13 ans et plus'); return; }
     setErr(''); setBusy(true);
     if (mode === 'forgot') {
       try { await api('POST', '/auth/forgot', { email: f.email }); setSent(true); } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
@@ -64,7 +64,7 @@ export default function Auth({ onToken }) {
       <div className="horizon" aria-hidden="true"><span className="sun" /><Skyline className="city" /></div>
       <form className="card" onSubmit={submit}>
         <div className="brand big">LOOVE</div>
-        {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Loove</p>}
+        {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Duoove</p>}
         <p className="lead">Ta ville devient votre terrain de jeu : des missions, des trajets suivis en direct et des points à gagner, avec ton amour et tes amis.</p>
         {isNative() && (<>
           <button type="button" className="btn apple wide" disabled={busy} onClick={async () => {
