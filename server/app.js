@@ -656,7 +656,18 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     try { list = JSON.parse(readFileSync(IMPORT_FILE, 'utf8')); } catch { return 0; }
     const done = new Map((await db.query("SELECT id, prompt FROM card_art WHERE prompt LIKE 'figma:%'")).map(r => [r.id, r.prompt]));
     let n = 0;
-    for (const { id, url } of list) {
+    for (const { id, url, file } of list) {
+      if (file) { // a painting shipped with the code (server/art-files/<id>.jpg), made for free elsewhere
+        if (!artPrompt(id) || !/^[a-z0-9-]+\.jpg$/.test(file) || done.get(id) === `figma:file:${file}`) continue;
+        try {
+          const buf = readFileSync(new URL(`./art-files/${file}`, import.meta.url));
+          await db.query('INSERT INTO card_art(id, mime, data, prompt, small) VALUES($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET mime=EXCLUDED.mime, data=EXCLUDED.data, prompt=EXCLUDED.prompt, small=EXCLUDED.small, at=now()', [id, 'image/jpeg', buf, `figma:file:${file}`, thumbOf(buf)]);
+          artMem.delete(id); artMem.delete(`${id}@s`);
+          (await artIds()).add(id); art.ver.set(id, Math.floor(Date.now() / 1000).toString(36));
+          n++; logger.log?.(`illustration importée : ${id} (${Math.round(buf.length / 1024)} Ko)`);
+        } catch (e) { logger.log?.(`illustration ${id} non importée : ${e.message}`); }
+        continue;
+      }
       if (!artPrompt(id) || done.get(id) === `figma:${url}`) continue;
       try {
         const u = new URL(url);
