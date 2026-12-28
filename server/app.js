@@ -618,7 +618,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // ART_ANON=1: the open endpoint even with a key (when the key's free credit is spent)
     const key = process.env.ART_ANON === '1' ? '' : process.env.ART_KEY, model = process.env.ART_ANON === '1' ? 'flux' : process.env.ART_MODEL || (key ? 'flux' : '');
     const base = key ? (process.env.ART_URL || 'https://gen.pollinations.ai/image/') : ART_URL;
-    const url = `${base}${encodeURIComponent(ap.prompt)}?width=512&height=720&seed=${ap.seed}${model ? `&model=${model}` : ''}&nologo=true&private=true&enhance=false`;
+    const [pw, ph] = process.env.ART_ANON === '1' ? [704, 1024] : [512, 720];
+    const url = `${base}${encodeURIComponent(ap.prompt)}?width=${pw}&height=${ph}&seed=${ap.seed}${model ? `&model=${model}` : ''}&nologo=true&private=true&enhance=false`;
     const r = await fetchImpl(url, { signal: AbortSignal.timeout(180_000), headers: { accept: 'image/*', ...(key ? { authorization: `Bearer ${key}` } : {}) } }).catch(e => ({ ok: false, status: e.name }));
     if (!r.ok) throw new Error(`image ${r.status}`);
     const mime = (r.headers.get('content-type') || '').split(';')[0];
@@ -749,7 +750,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
           for (let k = 0; k < 2 && !ok; k++) {
             try { ok = await paintOne(id); art.done++; art.last = id; in402 = 0; } catch (e) {
               art.error = `${id}: ${e.message}`; logger.warn?.(`illustration ratée : ${art.error}`);
-              if (/402/.test(e.message) && ++in402 >= 6 && process.env.ART_KEY && !cfOn()) { await waitRefill(); continue; }
+              if (/402/.test(e.message) && ++in402 >= 6 && process.env.ART_KEY && process.env.ART_ANON !== '1' && !cfOn()) { await waitRefill(); continue; }
               await new Promise(w => setTimeout(w, busy(e) ? Math.max(delay * 5, 30_000) * (k + 1) : delay * (k + 2)));
             }
           }
