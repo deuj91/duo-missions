@@ -71,8 +71,12 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
       <section className="setgroup" aria-label="Partage et sécurité">
         <h3 className="sg-t">Partage et sécurité</h3>
         <div className="setting">
-          <span><b>Partager ma position avec {couple ? partner.name : 'mes proches'}</b><small>{me.shareLocation ? `${couple ? `${partner.name} te voit` : 'Tes proches te voient'} en direct quand ton app est ouverte` : 'Ta position reste sur ton téléphone'}</small></span>
+          <span><b>Partager ma position en direct</b><small>{me.shareLocation ? 'Seulement avec les personnes que tu choisis' : 'Ta position reste sur ton téléphone'}</small></span>
           <button className={`btn sm${me.shareLocation ? ' ghost' : ''}`} disabled={busy} onClick={() => onShare(!me.shareLocation)}>{me.shareLocation ? 'Arrêter' : 'Partager'}</button>
+        </div>
+        <div className="setting">
+          <span><b>Qui voit ma position</b><small>{(me.locationWith || []).length === 0 ? 'Personne pour l\'instant' : (me.locationWith || []).length === 1 ? '1 personne' : `${me.locationWith.length} personnes`}</small></span>
+          <button className="btn sm ghost" data-testid="loc-who-open" onClick={() => window.dispatchEvent(new Event('dm-loc-who'))}>Choisir</button>
         </div>
         <div className="setting">
           <span><b>Prévenir {couple ? partner.name : 'mes proches'} quand je m'installe quelque part</b><small>{!me.shareLocation ? 'Demande le partage de ta position' : me.placeAlerts ? 'Après 5 min dans un bar, un resto, un café ou une boutique' : 'Désactivé : personne n\'est prévenu'}</small></span>

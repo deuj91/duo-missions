@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { friendPinHtml } from './friendPins.js';
 import { storyPinHtml } from './storyPin.js';
 import { batteryLabel } from './battery.js';
 import { fetchPlaces, placeIconUrl, PLACE_TYPES } from './places.js';
@@ -46,7 +47,7 @@ const ago = iso => {
 export default function MapView({
   missions, slotOf, myPos, accuracy, heading, partner, partnerPhoto, me: meUser, myPhoto, picking, draftPos, selected, newIds, focus, fit,
   follow, mapStyle, tiles, satellite = false, initial: start, onSelect, onPick, onMove, onUserMove, onPartner,
-  showPlaces = true, place = null, onPlace, found = null, myPlaces = null, territory = null, navRoute = null, storyPins = null,
+  showPlaces = true, place = null, onPlace, found = null, myPlaces = null, territory = null, navRoute = null, storyPins = null, friendsPos = null,
 }) {
   const el = useRef(null);
   const map = useRef(null);
@@ -278,6 +279,19 @@ export default function MapView({
       title: `${partner.name}, ${ago(loc.at)}`, keyboard: true, zIndexOffset: 400,
     }).on('click', ev => { L.DomEvent.stopPropagation(ev); cb.current.onPartner?.(); }).addTo(g);
   }, [partner, partnerPhoto, tick]);
+
+  /* friends who share their position with me */
+  const friendGroup = useRef(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (!friendGroup.current) friendGroup.current = L.layerGroup().addTo(m);
+    friendGroup.current.clearLayers();
+    for (const f of friendsPos || []) {
+      L.marker([f.location.lat, f.location.lng], { icon: L.divIcon({ className: 'mate-wrap', iconSize: [48, 64], iconAnchor: [24, 24], html: friendPinHtml(f) }), title: f.name, keyboard: true, zIndexOffset: 390 })
+        .on('click', ev => { L.DomEvent.stopPropagation(ev); cb.current.onUserMove?.(); m.setView([f.location.lat, f.location.lng], Math.max(m.getZoom(), 16)); }).addTo(friendGroup.current);
+    }
+  }, [friendsPos, tick]);
 
   /* draft marker while creating */
   useEffect(() => {

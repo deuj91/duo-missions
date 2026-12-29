@@ -356,6 +356,16 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     `SELECT CASE WHEN user_a=$1 THEN user_b ELSE user_a END AS id FROM friendships WHERE user_a=$1 OR user_b=$1
      UNION SELECT cm2.user_id FROM circle_members cm JOIN circle_members cm2 ON cm2.circle_id=cm.circle_id WHERE cm.user_id=$1 AND cm2.user_id<>$1`, [uid])).map(r => r.id);
 
+  /* ---------- who sees my live position: my partner (unless I say no) and the friends I picked, nobody else ---------- */
+  async function locViewers(u) {
+    const [partner] = u.couple_id ? await db.query('SELECT id FROM users WHERE couple_id=$1 AND id<>$2', [u.couple_id, u.id]) : [];
+    const said = new Map((await db.query('SELECT viewer_id, allow FROM location_viewers WHERE user_id=$1', [u.id])).map(r => [r.viewer_id, r.allow]));
+    const friends = [...said.values()].some(Boolean) ? (await db.query('SELECT CASE WHEN user_a=$1 THEN user_b ELSE user_a END AS id FROM friendships WHERE user_a=$1 OR user_b=$1', [u.id])).map(r => r.id) : [];
+    return [...(partner && said.get(partner.id) !== false ? [partner.id] : []), ...friends.filter(id => id !== partner?.id && said.get(id) === true)];
+  }
+  // the partner said no to me? (the usual case is yes)
+  const locRefused = async (owner, viewer) => (await db.query('SELECT 1 FROM location_viewers WHERE user_id=$1 AND viewer_id=$2 AND NOT allow', [owner, viewer])).length > 0;
+
   /* ---------- presence: "en ligne" while the app is open and in front, else "vu il y a x min" ---------- */
   const presence = new Map(); // userId -> Map<connId, { active }>
   const isOnline = uid => [...(presence.get(uid)?.values() || [])].some(c => c.active);
@@ -531,6 +541,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       await q('DELETE FROM message_reactions WHERE user_id=$1', [id]);
       await q('DELETE FROM offers WHERE from_user=$1 OR to_user=$1', [id]);
       await q('DELETE FROM place_alerts WHERE user_id=$1', [id]);
+      await q('DELETE FROM location_viewers WHERE user_id=$1 OR viewer_id=$1', [id]);
       await q('DELETE FROM memories WHERE by_user=$1', [id]);
       await q(`DELETE FROM activities WHERE target_kind='user' AND target_id=$1`, [id]);
       await q('DELETE FROM reports WHERE reported=$1', [id]);
@@ -821,7 +832,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.delete('/api/admin/errors/:fp', auth, adminOnly, async (req, res) => { await db.query('DELETE FROM app_errors WHERE fp=$1', [req.params.fp]); res.json({ ok: true }); });
 
   async function stateFor(user) {
-    const me = { admin: isAdmin(user) || undefined, id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc,
+    const me = { admin: isAdmin(user) || undefined, id: user.id, email: user.email, name: user.name, slot: user.slot, avatarId: user.avatar_id || null, shareLocation: !!user.share_loc, locationWith: await locViewers(user),
       gender: user.gender || '', placeAlerts: user.place_alerts !== false, shareBattery: user.share_battery !== false,
       sosContacts: JSON.parse(user.sos_contacts || 'null'), birthDate: user.birth_date ? user.birth_date.slice(5) : null, birthYear: user.birth_year || null, minAge: MIN_AGE, tier: (await loyaltyOf(user.id)).tier, owned: [...(await ownedOf(user.id))], ...(minorOf(user) ? { minor: true } : {}),
       trail: trailOf(user.trail) ? user.trail : null, look: lookOf(user),
@@ -863,6 +874,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     ]);
     const byMission = {};
     for (const r of reacts) (byMission[r.mission_id] ||= []).push({ user: r.user_id, emoji: r.emoji, note: r.note, at: iso(r.created_at) });
+    const other = members.find(m => m.id !== user.id);
+    if (other && await locRefused(other.id, user.id)) Object.assign(other, { share_loc: false }); // not shared with me: as if it were off
     const pub = m => (m ? {
       id: m.id, name: m.name, slot: m.slot, avatarId: m.avatar_id || null, tier: m.tier || 'bronze', sharing: !!m.share_loc,
       location: m.share_loc && !pausedNow(m) && m.loc_at && Date.now() - new Date(m.loc_at).getTime() < LOC_TTL ? mapLoc(m) : null,
@@ -944,7 +957,28 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       await db.query(`UPDATE users SET share_loc=$1${b.shareLocation ? '' : ', loc_lat=NULL, loc_lng=NULL, loc_acc=NULL, loc_heading=NULL, loc_at=NULL, dwell_since=NULL, dwell_done=false'} WHERE id=$2`, [b.shareLocation, req.user.id]);
     }
     if (req.user.couple_id) notify(req.user.couple_id, { kind: 'profile', by: req.user.id });
+    if (b.shareLocation === false) notifyUsers(await locViewers(req.user), { kind: 'location', by: req.user.id, location: null });
     res.json({ ok: true });
+  });
+
+  /* ---------- who sees my live position ---------- */
+  const locPeople = async user => {
+    const [partner] = user.couple_id ? await db.query('SELECT id, name, avatar_id FROM users WHERE couple_id=$1 AND id<>$2', [user.couple_id, user.id]) : [];
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id FROM friendships f JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE f.user_a=$1 OR f.user_b=$1 ORDER BY u.name`, [user.id]);
+    const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [user.id])).map(r => [r.target, r.name]));
+    const yes = new Set(await locViewers(user));
+    const one = (u, relation) => ({ id: u.id, name: nicks.get(u.id) || u.name, avatarId: u.avatar_id || null, relation, allow: yes.has(u.id) });
+    return [...(partner ? [one(partner, 'couple')] : []), ...friends.filter(f => f.id !== partner?.id).map(f => one(f, 'friend'))];
+  };
+  app.get('/api/location/viewers', auth, async (req, res) => res.json({ people: await locPeople(req.user) }));
+  app.put('/api/location/viewers', auth, async (req, res) => {
+    const id = String(req.body?.id || ''), allow = req.body?.allow;
+    if (typeof allow !== 'boolean') fail(400, 'Valeur invalide');
+    if (!(await locPeople(req.user)).some(p => p.id === id)) fail(404, 'Personne introuvable');
+    await db.query('INSERT INTO location_viewers(user_id, viewer_id, allow) VALUES($1,$2,$3) ON CONFLICT (user_id, viewer_id) DO UPDATE SET allow=EXCLUDED.allow, at=now()', [req.user.id, id, allow]);
+    // hidden at once on their screen, or shown at their next refresh (asked now); no notification either way
+    notifyUsers([id], allow ? { kind: 'status', by: req.user.id } : { kind: 'location', by: req.user.id, location: null });
+    res.json({ people: await locPeople(req.user) });
   });
 
   /* ---------- "je rentre": a trip shared with chosen people, live arrival time, "bien arrivé·e" ---------- */
@@ -1502,8 +1536,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       driving_at = CASE WHEN $6 = 'now' THEN now() WHEN $6 = 'stop' AND driving_at < now() - interval '60 seconds' THEN NULL ELSE driving_at END
       WHERE id=$5 RETURNING loc_lat, loc_lng, loc_acc, loc_heading, loc_at, driving_at`,
       [lat, lng, acc, heading, req.user.id, drive]);
-    if (isDriving(row) !== isDriving(prev)) notifyUsers((await friendIdsOf(req.user.id)), { kind: 'presence', by: req.user.id, driving: isDriving(row) });
-    if (req.user.couple_id && !(await db.query('SELECT 1 FROM users WHERE id=$1 AND paused_until > now()', [req.user.id])).length) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: mapLoc(row) });
+    if (isDriving(row) !== isDriving(prev)) notifyUsers(await locViewers(req.user), { kind: 'presence', by: req.user.id, driving: isDriving(row) });
+    if (!(await db.query('SELECT 1 FROM users WHERE id=$1 AND paused_until > now()', [req.user.id])).length) notifyUsers(await locViewers(req.user), { kind: 'location', by: req.user.id, location: mapLoc(row) });
     res.json({ stored: true });
     // after the answer: has this person been at the same spot (a bar, a resto…) for 5 minutes?
     app.locals.dwellJob = trackDwell(req.user, lat, lng, acc).catch(e => logger.warn?.(`lieux: ${e.message}`));
@@ -1542,7 +1576,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [recent] = await db.query(`SELECT 1 FROM place_alerts WHERE user_id=$1 AND place_key=$2 AND created_at > now() - interval '3 hours'`, [user.id, place.key]);
     if (recent) return null;
     const [partner] = await db.query('SELECT id, gender FROM users WHERE couple_id=$1 AND id<>$2', [u.couple_id, user.id]);
-    if (!partner) return null;
+    if (!partner || await locRefused(user.id, partner.id)) return null; // they don't see where I am: not told either
     const id = crypto.randomUUID();
     await db.query('INSERT INTO place_alerts(id,user_id,couple_id,place_key,place_name,kind,lat,lng) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
       [id, user.id, u.couple_id, place.key, place.name, place.kind, place.lat, place.lng]);
@@ -1648,7 +1682,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (how === 'take' && req.body?.lat != null && req.body?.lng != null) { lat = coord(req.body.lat, 'Latitude', 90); lng = coord(req.body.lng, 'Longitude', 180); }
     if (lat == null) {
       const [u] = await db.query('SELECT home_lat, home_lng, loc_lat, loc_lng FROM users WHERE id=$1', [to]);
-      [lat, lng] = u?.loc_lat != null ? [u.loc_lat, u.loc_lng] : u?.home_lat != null ? [u.home_lat, u.home_lng] : [null, null];
+      const known = u?.loc_lat != null && (to === req.user.id || !(await locRefused(to, req.user.id)));
+      [lat, lng] = known ? [u.loc_lat, u.loc_lng] : u?.home_lat != null ? [u.home_lat, u.home_lng] : [null, null];
     }
     if (lat == null && req.body?.lat != null && req.body?.lng != null) { lat = coord(req.body.lat, 'Latitude', 90); lng = coord(req.body.lng, 'Longitude', 180); }
     if (lat == null) {
@@ -2640,6 +2675,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   app.delete('/api/friends/:id', auth, async (req, res) => {
     const [a, b] = [req.user.id, String(req.params.id)].sort();
     const n = await db.query('DELETE FROM friendships WHERE user_a=$1 AND user_b=$2 RETURNING 1', [a, b]);
+    await db.query('DELETE FROM location_viewers WHERE (user_id=$1 AND viewer_id=$2) OR (user_id=$2 AND viewer_id=$1)', [a, b]);
     if (!n.length) fail(404, 'Ami introuvable');
     notifyUsers([req.params.id, req.user.id], { kind: 'friend', by: req.user.id });
     res.json({ ok: true });
@@ -2656,6 +2692,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     await db.query('INSERT INTO blocks(blocker,blocked) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user.id, id]);
     const [a, b] = [req.user.id, id].sort();
     await db.query('DELETE FROM friendships WHERE user_a=$1 AND user_b=$2', [a, b]);
+    await db.query('DELETE FROM location_viewers WHERE (user_id=$1 AND viewer_id=$2) OR (user_id=$2 AND viewer_id=$1)', [a, b]);
     notifyUsers([req.user.id, id], { kind: 'friend', by: req.user.id });
     res.json({ blocked: true });
   });
@@ -2679,6 +2716,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     if (req.body?.block) await db.query('INSERT INTO blocks(blocker,blocked) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user.id, id]).then(async () => {
       const [a, b] = [req.user.id, id].sort();
       await db.query('DELETE FROM friendships WHERE user_a=$1 AND user_b=$2', [a, b]);
+      await db.query('DELETE FROM location_viewers WHERE (user_id=$1 AND viewer_id=$2) OR (user_id=$2 AND viewer_id=$1)', [a, b]);
       notifyUsers([req.user.id, id], { kind: 'friend', by: req.user.id });
     });
     res.status(201).json({ ok: true });
@@ -2973,7 +3011,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
 
   // everything about the people around someone: partner, friends, circles, and every conversation with its unread count
   async function circleFor(user, partner) {
-    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.driving_at, u.paused_until, u.status_emoji, u.status_text, u.status_until, u.title, u.avatar_look, f.created_at AS since FROM friendships f
+    const friends = await db.query(`SELECT u.id, u.name, u.avatar_id, u.tier, u.seen_at, u.birth_date, u.share_loc, u.loc_lat, u.loc_lng, u.loc_acc, u.loc_heading, u.loc_at, u.driving_at, u.paused_until, u.status_emoji, u.status_text, u.status_until, u.title, u.avatar_look, f.created_at AS since FROM friendships f
       JOIN users u ON u.id = CASE WHEN f.user_a=$1 THEN f.user_b ELSE f.user_a END WHERE (f.user_a=$1 OR f.user_b=$1) ORDER BY u.name`, [user.id]);
     const circles = await db.query(`SELECT c.id, c.name, c.emoji, c.created_at, cm.joined_at, cm.last_read_at FROM circles c JOIN circle_members cm ON cm.circle_id=c.id AND cm.user_id=$1 ORDER BY c.created_at`, [user.id]);
     const members = circles.length ? await db.query(`SELECT cm.circle_id, u.id, u.name, u.avatar_id, u.seen_at, u.birth_date, u.status_emoji, u.status_text, u.status_until, u.title, u.avatar_look FROM circle_members cm JOIN users u ON u.id=cm.user_id WHERE cm.circle_id = ANY($1) ORDER BY cm.joined_at`, [circles.map(c => c.id)]) : [];
@@ -2981,6 +3019,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     for (const u of [...friends, ...members]) if (nicks.has(u.id) && !u.realName) { u.realName = u.name; u.name = nicks.get(u.id); }
     const person = (u, relation) => ({ id: u.id, name: u.name, ...(u.realName ? { realName: u.realName } : {}), avatarId: u.avatar_id || null, tier: u.tier || 'bronze', relation, online: isOnline(u.id),
       seenAt: seen.has(u.id) ? new Date(seen.get(u.id)).toISOString() : iso(u.seen_at) || null, birthday: u.birth_date ? u.birth_date.slice(5) : null, ...(statusOf(u) ? { status: statusOf(u) } : {}), ...(titleOf(u.title) ? { title: titleOf(u.title).name } : {}), ...(u.share_loc && !pausedNow(u) && isDriving(u) ? { driving: true } : {}), ...(lookOf(u) ? { look: lookOf(u) } : {}) });
+    const seesHim = new Set((await db.query('SELECT user_id FROM location_viewers WHERE viewer_id=$1 AND allow', [user.id])).map(r => r.user_id)); // friends who picked me
+    for (const f of friends) if (!seesHim.has(f.id)) f.share_loc = false;
+    const whereIs = f => (f.share_loc && !pausedNow(f) && f.loc_lat != null && f.loc_at && Date.now() - new Date(f.loc_at).getTime() < LOC_TTL ? { location: mapLoc(f) } : {});
     const friendIds = new Set(friends.map(f => f.id));
     const rel = id => (partner && id === partner.id ? 'couple' : friendIds.has(id) ? 'friend' : 'circle');
     const convs = [];
@@ -3048,7 +3089,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       requests: incoming.map(u => ({ id: u.id, name: u.name, avatarId: null })), asked: outgoing, // photos stay private until friends
       suggestions: suggest.map(u => ({ id: u.id, name: nicks.get(u.id) || u.name, avatarId: u.mate ? u.avatar_id || null : null, mutual: u.mutual, mate: u.mate })),
       activities: (await activitiesFor(user)).filter(a => !hide.has(a.by)), partnerMood: partner ? toward(partner.id) : null,
-      friends: friends.filter(f => !partner || f.id !== partner.id).map(f => ({ ...person(f, 'friend'), mood: toward(f.id) })),
+      friends: friends.filter(f => !partner || f.id !== partner.id).map(f => ({ ...person(f, 'friend'), ...whereIs(f), mood: toward(f.id) })),
       people: Object.fromEntries(people),
       circles: await Promise.all(circles.map(async c => {
         const admin = await adminOf(c.id);
@@ -4525,7 +4566,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [me] = await db.query('SELECT loc_lat, loc_lng, loc_at FROM users WHERE id=$1', [req.user.id]);
     const lat = Number(req.query.lat ?? me?.loc_lat), lng = Number(req.query.lng ?? me?.loc_lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return res.json({ mid: null, reason: 'me' });
-    const fresh = o.share_loc && !pausedNow(o) && o.loc_at && Date.now() - new Date(o.loc_at).getTime() < 6 * 3600_000 && o.loc_lat != null;
+    const fresh = o.share_loc && !(couple && await locRefused(o.id, req.user.id)) && !pausedNow(o) && o.loc_at && Date.now() - new Date(o.loc_at).getTime() < 6 * 3600_000 && o.loc_lat != null;
     if (!fresh) return res.json({ mid: null, reason: 'them' });
     const r = Math.PI / 180;
     const [la1, lo1, la2, lo2] = [lat * r, lng * r, o.loc_lat * r, o.loc_lng * r];
@@ -4905,7 +4946,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       // where: the phone's position, else the last shared one of either of us
       let lat = b.lat, lng = b.lng;
       if (lat == null || lng == null) {
-        const [p] = await db.query(`SELECT loc_lat, loc_lng FROM users WHERE id = ANY($1) AND loc_lat IS NOT NULL ORDER BY (id=$2) DESC, loc_at DESC LIMIT 1`, [[req.user.id, partner.id], req.user.id]);
+        const [p] = await db.query(`SELECT loc_lat, loc_lng FROM users WHERE id = ANY($1) AND loc_lat IS NOT NULL ORDER BY (id=$2) DESC, loc_at DESC LIMIT 1`, [await locRefused(partner.id, req.user.id) ? [req.user.id] : [req.user.id, partner.id], req.user.id]);
         const [m] = p ? [] : await db.query('SELECT lat, lng FROM missions WHERE couple_id=$1 ORDER BY created_at DESC LIMIT 1', [req.user.couple_id]);
         lat = p?.loc_lat ?? m?.lat; lng = p?.loc_lng ?? m?.lng;
       }
@@ -5325,7 +5366,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     } else if ([1, 3, 8].includes(Number(h))) until = new Date(Date.now() + Number(h) * 3600_000);
     else if (Number(h) !== 0) fail(400, 'Durée inconnue');
     await db.query('UPDATE users SET paused_until=$2 WHERE id=$1', [req.user.id, until]);
-    if (req.user.couple_id) notify(req.user.couple_id, { kind: 'location', by: req.user.id, location: null, paused: !!until });
+    notifyUsers(await locViewers(req.user), { kind: 'location', by: req.user.id, location: null, paused: !!until });
     notifyUsers(await relatedIds(req.user.id), { kind: 'status', by: req.user.id });
     res.json({ pausedUntil: until ? until.toISOString() : null });
   });

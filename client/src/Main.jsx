@@ -1,3 +1,5 @@
+import LocationWho from './LocationWho.jsx';
+import { useFriendsPos } from './friendPins.js';
 import { on as shows } from '../../shared/features.js';
 import { PlaylistCard } from './Music.jsx';
 import Hub from './Hub.jsx';
@@ -449,10 +451,15 @@ export default function Main({ state: raw, reload, logout, fb }) {
       .catch(again);
     return () => clearTimeout(retry);
   }, [geo.pos, geo.acc, geo.heading, sending, beat]);
+  const [locWho, setLocWho] = useState(false);
+  useEffect(() => { const o = () => setLocWho(true); window.addEventListener('dm-loc-who', o); return () => window.removeEventListener('dm-loc-who', o); }, []);
   const setSharing = on => act(() => api('PATCH', '/me', { shareLocation: on }), () => {
     sent.current = { at: 0, pos: null };
-    toast(on ? 'Position partagée' : 'Position masquée', on ? `${couplePartner ? couplePartner.name : 'Tes proches'} te ${couplePartner ? 'voit' : 'voient'} quand ton app est ouverte` : `${couplePartner ? couplePartner.name : 'Tes proches'} ne te ${couplePartner ? 'voit' : 'voient'} plus`);
+    toast(on ? 'Position partagée' : 'Position masquée', on ? 'Seulement avec les personnes que tu choisis' : 'Plus personne ne te voit sur la carte');
+    if (on && !(me.locationWith || []).length) setLocWho(true); // nobody picked yet: choose now
   });
+  // the friends who share their position with me: a face each on the map
+  const friendsPos = useFriendsPos(state.circle?.friends);
   // the location must stay on: asked again at every opening until it is
   const [askShare, setAskShare] = useState(true);
   const closeAskShare = () => setAskShare(false);
@@ -638,6 +645,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
         onSend={b => act(() => api('POST', '/mood', { ...b, ...(b.send && geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }),
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />}
       {couplePartner && <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />}
+      {locWho && <LocationWho sharing={!!me.shareLocation} onShare={setSharing} busy={busy} toast={toast} onChanged={reload} onClose={() => setLocWho(false)} />}
       {geo.denied && <LocationFix onRetry={geo.retry} />}
       {themesOpen && <MapThemesSheet owned={new Set(me.owned || [])} onClose={() => setThemesOpen(false)} />}
       <SosBars state={state} reload={reload} toast={toast} />
@@ -676,7 +684,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               setPicking(false); placeDraft(pos); setSheet('create');
             }}
             onMove={onMove}
-            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={mapMarks} storyPins={tab === 'map' && !picking ? storyPins : null} territory={terr?.data || null} homePos={state.circle?.home || null}
+            showPlaces={showPlaces} place={!sel && !picking ? place : null} view3d={view3d} found={searching && !picking ? found : null} myPlaces={mapMarks} storyPins={tab === 'map' && !picking ? storyPins : null} friendsPos={friendsPos} territory={terr?.data || null} homePos={state.circle?.home || null}
             onPlace={p => { if (p?.id?.startsWith('z:note-')) { setNoteOpen(p.id.slice(7)); return; } if (p?.id?.startsWith('z:wish-')) { setWishOpen({ focus: p.id.slice(7) }); return; } if (p?.id?.startsWith('z:step-')) { select(p.id.slice(7).split(':')[0]); return; } setPlace(p); if (p) { setSelected(null); setFollow(false); } }}
           />
           </Suspense>
@@ -841,6 +849,10 @@ export default function Main({ state: raw, reload, logout, fb }) {
                   </svg>
                   <span>Lieux</span>
                 </button>
+                <button className="lp" aria-label="Choisir qui voit ma position" onClick={() => { setLayers(false); setLocWho(true); }} data-testid="layers-who">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="2.8" /></svg>
+                  <span>Qui me voit</span>
+                </button>
                 <button className={`lp svbtn${svPick ? ' on' : ''}`} aria-pressed={svPick} aria-label="Vue de la rue (Street View) : touche la carte"
                   onClick={() => { setSelected(null); setPlace(null); setSvPick(v => !v); setLayers(false); }}>
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="5" r="2.4" /><path d="M9.5 21v-6l-1.5-1v-4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4l-1.5 1v6" /></svg>
@@ -862,7 +874,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {askShare && !me.shareLocation && !geo.denied && !picking && !sel && !place && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
               <b>📍 Active ta position</b>
-              <p>Balisou a besoin de ta localisation : {couplePartner ? `${couplePartner.name} te voit` : 'tes proches te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
+              <p>Balisou a besoin de ta localisation : {couplePartner && (me.locationWith || []).includes(couplePartner.id) ? `${couplePartner.name} te voit` : 'les proches que tu choisis te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
               <div className="row tight">
                 <button className="btn ghost sm" onClick={closeAskShare}>Plus tard</button>
                 <button className="btn sm" onClick={() => { closeAskShare(); setSharing(true); }}>Activer</button>

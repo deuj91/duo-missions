@@ -4331,3 +4331,13 @@ html[data-shell] .musicbtn { width: 44px; height: 44px; border-radius: 50%; disp
 html[data-shell] .peoplebtn:not(.on)::after { content: 'Nous'; top: auto; bottom: 9px; margin: 0; font: 800 10.5px/1 var(--ui, Inter), sans-serif; letter-spacing: .02em; color: #fff; }
 html[data-shell] .peoplebtn:not(.on) .pb-faces { transform: translateY(-6px); }
 html[data-shell] .peoplebtn:not(.on) .pb-faces svg { width: 23px; height: 23px; }
+
+/* « Qui voit ma position » */
+.lw-list { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 4px; max-height: 50vh; overflow-y: auto; }
+.lw-list li { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.lw-list li > span:nth-child(2) { flex: 1; min-width: 0; display: grid; } .lw-list small { color: var(--mute); }
+.lw-sw { flex: none; position: relative; width: 52px; height: 32px; padding: 0; border: 0; border-radius: 99px; background: rgb(var(--fg) / .2); transition: background .2s; }
+.lw-sw::after { content: ''; position: absolute; inset: -8px -6px; }
+.lw-sw i { position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .35); transition: transform .2s; }
+.lw-sw[aria-checked=true] { background: var(--pink-strong); } .lw-sw[aria-checked=true] i { transform: translateX(20px); }
+.lw-sw:disabled { opacity: .6; }

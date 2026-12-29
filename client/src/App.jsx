@@ -37,6 +37,9 @@ if (typeof location !== 'undefined') {
 // identifies this app's live connection, so going to the background is told apart from another open tab
 const CONN = Math.random().toString(36).slice(2, 12);
 
+// a friend's live position, patched in place
+const friendAt = (st, id, location) => (st?.circle?.friends?.some(f => f.id === id) ? { ...st, circle: { ...st.circle, friends: st.circle.friends.map(f => (f.id === id ? { ...f, location } : f)) } } : st);
+
 export default function App() {
   const [token, setTok] = useState(getToken());
   // /t/<code>: a QR code shown by the old phone signs this one in
@@ -228,14 +231,14 @@ export default function App() {
         let ev = {};
         try { ev = JSON.parse(e.data); } catch { /* ignore */ }
         if (ev.kind === 'location' && !ev.location) { // pause mode: the position is hidden at once
-          liveLoc.current = null;
-          setState(st => (st?.partner && ev.by === st.partner.id ? { ...st, partner: { ...st.partner, location: null } } : st));
+          if (liveLoc.current?.by === ev.by) liveLoc.current = null;
+          setState(st => (st?.partner && ev.by === st.partner.id ? { ...st, partner: { ...st.partner, location: null } } : friendAt(st, ev.by, null)));
           reload();
           return;
         }
         if (ev.kind === 'location') { // live position: patched in place, no full reload
-          liveLoc.current = { by: ev.by, location: ev.location };
-          setState(st => (st?.partner && ev.by === st.partner.id && ev.location ? { ...st, partner: { ...st.partner, sharing: true, location: ev.location } } : st));
+          if (ev.by === stateRef.current?.partner?.id) liveLoc.current = { by: ev.by, location: ev.location };
+          setState(st => (st?.partner && ev.by === st.partner.id && ev.location ? { ...st, partner: { ...st.partner, sharing: true, location: ev.location } } : ev.location ? friendAt(st, ev.by, ev.location) : st));
           return;
         }
         if (ev.kind === 'message' && ev.message) { // chat: no full reload

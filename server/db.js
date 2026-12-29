@@ -503,6 +503,8 @@ ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_lng DOUBLE PRECISION;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'all';
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS bg SMALLINT;
 CREATE TABLE IF NOT EXISTS close_friends (user_id TEXT NOT NULL, friend_id TEXT NOT NULL, PRIMARY KEY (user_id, friend_id));
+-- who sees my live position: no row = my partner yes, a friend no
+CREATE TABLE IF NOT EXISTS location_viewers (user_id TEXT NOT NULL, viewer_id TEXT NOT NULL, allow BOOLEAN NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, viewer_id));
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS transcript TEXT;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_until TIMESTAMPTZ;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_lat DOUBLE PRECISION;

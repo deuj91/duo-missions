@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { storyPinHtml } from './storyPin.js';
+import { friendPinHtml } from './friendPins.js';
 // MapLibre 5, "CSP" build: a classic script with its worker as a separate file of the app.
 // (MapLibre 6's ES-module build failed to load on iOS 26 Safari: "Importing a module script failed".)
 import { batteryLabel } from './battery.js';
@@ -73,6 +74,7 @@ export default function MapView({
   follow, mapStyle, initial: start, onSelect, onPick, onMove, onUserMove, onPartner, onFail,
   showPlaces = true, place = null, onPlace, view3d = true, satellite = false, found = null, myPlaces = null, homePos = null, territory = null,
   navRoute = null, // in-app guidance: the real road route ([lng, lat] points), the camera drives along
+  friendsPos = null, // friends who share their live position with me
   storyPins = null, // my people's stories where they were taken: a bubble with their face, a tap opens the story
 }) {
   const el = useRef(null);
@@ -96,7 +98,7 @@ export default function MapView({
     trails.current.update(m, 'mate', pa?.location, pa?.trail);
   };
   const satHidden = useRef(null), satText = useRef(null);
-  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos, navRoute, storyPins };
+  latest.current = { missions, slotOf, myPos, heading, partner, partnerPhoto, meUser, myPhoto, draftPos, selected, newIds, mapStyle, showPlaces, place, view3d, satellite, found, myPlaces, homePos, navRoute, storyPins, friendsPos };
   const PITCH = 45;
   const pitch = () => (latest.current.view3d ? PITCH : 0);
 
@@ -293,7 +295,7 @@ export default function MapView({
         el.current.dataset.ready = '1';
         // map credits (required by the map's licence) stay folded into the small (i) until tapped
         el.current.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine(); drawStories(); drawTerritory(); drawTrails();
+        drawPins(); drawMe(); drawMate(); drawDraft(); drawRoute(); drawPlace(); drawFound(); drawMine(); drawStories(); drawFriends(); drawTerritory(); drawTrails();
         if (latest.current.satellite) applySat();
         flush();
       });
@@ -409,6 +411,28 @@ export default function MapView({
     }
   }
   useEffect(drawStories, [storyPins]); // eslint-disable-line react-hooks/exhaustive-deps
+  // friends who share their position with me: their face, a tap goes to them
+  const friendMk = useRef(new Map());
+  function drawFriends() {
+    const m = map.current;
+    if (!m || !ready.current) return;
+    const list = latest.current.friendsPos || [], keep = new Set(list.map(f => f.id));
+    for (const [id, mk] of friendMk.current) if (!keep.has(id)) { mk.remove(); friendMk.current.delete(id); }
+    for (const f of list) {
+      const html = friendPinHtml(f);
+      let mk = friendMk.current.get(f.id);
+      if (!mk) {
+        const n = document.createElement('div');
+        n.className = 'mate-wrap'; n.setAttribute('role', 'button'); n.tabIndex = 0; n.dataset.testid = 'friend-pin'; n.setAttribute('aria-label', f.name);
+        const go = e => { e.stopPropagation(); const at = latest.current.friendsPos?.find(x => x.id === f.id)?.location; if (at) { cb.current.onUserMove?.(); m.easeTo({ center: ll(at), zoom: Math.max(m.getZoom(), 16), duration: 600 }); } };
+        n.addEventListener('click', go); n.addEventListener('keydown', e => { if (e.key === 'Enter') go(e); });
+        mk = new Marker({ element: n, anchor: 'top', offset: [0, -24] }).setLngLat(ll(f.location)).addTo(m);
+        friendMk.current.set(f.id, mk);
+      } else mk.setLngLat(ll(f.location));
+      if (mk.getElement().dataset.h !== html) { mk.getElement().innerHTML = html; mk.getElement().dataset.h = html; }
+    }
+  }
+  useEffect(() => { drawFriends(); const t = setInterval(drawFriends, 60_000); return () => clearInterval(t); }, [friendsPos]); // eslint-disable-line react-hooks/exhaustive-deps
   // « Territoires »: the zones won together, coloured from violet (1 mission) to pink-gold (many)
   const terrRef = useRef(territory);
   terrRef.current = territory;

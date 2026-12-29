@@ -755,6 +755,16 @@ test('position en direct : seulement si on la partage, et seulement au partenair
   assert.equal(loc.heading, 10, 'cap ramené entre 0 et 360');
   assert.ok(Date.now() - Date.parse(loc.at) < 10_000);
   assert.equal((await state(intrus)).partner, null, 'un inconnu ne voit rien');
+  // my partner can be taken off: nothing in the state, nothing live
+  const luc = (await state(lucas)).me.id;
+  let ppl = (await call('GET', '/api/location/viewers', null, lea)).body.people;
+  assert.deepEqual(ppl.filter(p => p.relation === 'couple').map(p => [p.id, p.allow]), [[luc, true]]);
+  assert.equal((await call('PUT', '/api/location/viewers', { id: luc, allow: false }, lea)).status, 200);
+  const off = (await state(lucas)).partner;
+  assert.equal(off.location, null); assert.equal(off.sharing, false); assert.equal(off.driving, undefined);
+  assert.deepEqual((await state(lea)).me.locationWith, []);
+  assert.equal((await call('PUT', '/api/location/viewers', { id: luc, allow: true }, lea)).status, 200);
+  assert.ok((await state(lucas)).partner.location);
   // turning it off erases the position
   assert.equal((await call('PATCH', '/api/me', { shareLocation: false }, lea)).status, 200);
   const after = (await state(lucas)).partner;
@@ -2145,9 +2155,21 @@ test('réponses citées, stickers, messages programmés, appels', async () => {
     // driving: two positions 20 s apart, 300 m → 54 km/h
     await c2('PATCH', '/api/me', { shareLocation: true }, b);
     await db.query(`UPDATE users SET loc_lat=35.17, loc_lng=33.36, loc_acc=10, loc_at=now() - interval '20 seconds' WHERE id=$1`, [ib]);
+    assert.equal((await c2('PUT', '/api/location/viewers', { id: ia, allow: true }, b)).status, 200); // a friend sees it only once picked
     await c2('PUT', '/api/location', { lat: 35.1727, lng: 33.36, acc: 10 }, b);
     const fa = (await c2('GET', '/api/state', null, a)).body.circle.friends.find(f => f.id === ib);
     assert.equal(fa.driving, true);
+    // who sees my position: friends only when picked, and never once taken off, paused, or no longer friends
+    assert.equal(fa.location.lat, 35.1727);
+    assert.deepEqual((await c2('GET', '/api/state', null, b)).body.me.locationWith.includes(ia), true);
+    assert.equal((await c2('PUT', '/api/location/viewers', { id: ia, allow: 'oui' }, b)).status, 400);
+    assert.equal((await c2('PUT', '/api/location/viewers', { id: 'inconnu', allow: true }, b)).status, 404);
+    const seen = async () => (await c2('GET', '/api/state', null, a)).body.circle.friends.find(f => f.id === ib);
+    await c2('PUT', '/api/pause', { hours: 1 }, b); assert.equal((await seen()).location, undefined);
+    await c2('PUT', '/api/pause', { hours: 0 }, b); assert.ok((await seen()).location);
+    await c2('PUT', '/api/location/viewers', { id: ia, allow: false }, b);
+    assert.equal((await seen()).location, undefined); assert.equal((await seen()).driving, undefined);
+    assert.equal((await c2('GET', '/api/state', null, a)).body.me.locationWith.includes(ib), false, 'rien n\'est réciproque par défaut');
   } finally { srv2.close(); }
 });
 
