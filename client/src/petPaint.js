@@ -98,7 +98,9 @@ void main() {
       col = mix(col, uLash, lash);
     }
   }
-  gl_FragColor = vec4(col, c.a * uAlpha);
+  // fading into the 3D model: a fine dissolve (each pixel is either the painting or the model), never a see-through ghost
+  if (uAlpha < 0.999) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (n > uAlpha) discard; }
+  gl_FragColor = vec4(col, c.a);
   #include <colorspace_fragment>
 }`,
   });
@@ -139,7 +141,14 @@ export function loadPaintModel(url) {
 /* fits the 3D model on the painting: same height (the painted creature's), feet on the ground, centred */
 export function paintModelMesh(paint, geo, map) {
   // lit softly, with a little of its own colour glowing so it is as bright as the painting next to it
-  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.8, metalness: 0, emissiveMap: map, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.3, transparent: false, opacity: 1 });
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.7, metalness: 0, emissiveMap: map, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.32, transparent: false, opacity: 1 });
+  // the scanned colours come out paler than the painting: give them back the painting's richness (saturation, contrast)
+  m.onBeforeCompile = sh => {
+    const grade = 'vec3 gradeC(vec3 c){ float l = dot(c, vec3(0.299, 0.587, 0.114)); c = mix(vec3(l), c, 1.28); return clamp((c - 0.5) * 1.08 + 0.5, 0.0, 1.0); }\n';
+    sh.fragmentShader = grade + sh.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb = gradeC(diffuseColor.rgb);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance = gradeC(totalEmissiveRadiance / 0.32) * 0.32;');
+  };
   const mesh = new THREE.Mesh(geo, m);
   const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
   const k = (PAINT_H * (paint.fill || 0.97)) / size.y;
@@ -210,7 +219,9 @@ void main() {
       }
     }
   }
-  gl_FragColor = vec4(col, c.a * uAlpha);
+  // fading into the 3D model: a fine dissolve (each pixel is either the painting or the model), never a see-through ghost
+  if (uAlpha < 0.999) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (n > uAlpha) discard; }
+  gl_FragColor = vec4(col, c.a);
   #include <colorspace_fragment>
 }`,
     });

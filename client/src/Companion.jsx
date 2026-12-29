@@ -224,6 +224,7 @@ export default function Companion() {
     </div>;
   }
   const mine = pet.owner === window.__looveMe || d.mine.some(p => p.id === pet.id);
+  const away = mine && !!pet.sitter; // entrusted to a friend: only the friend looks after it
   const egg = pet.stage === 0;
   return (
     <div className="companion" style={{ '--h1': sp.habitat[0], '--h2': sp.habitat[1], '--h3': sp.habitat[2], '--glow': sp.look.glow }} data-testid="companion">
@@ -248,12 +249,17 @@ export default function Companion() {
         {!mine && <p className="pet-guest">{`Tu gardes ${pet.name} pour ${pet.ownerName}`}</p>}
         {mine && pet.sitter && <p className="pet-guest">{`En ce moment chez ${pet.sitterName}, qui s'en occupe`}</p>}
       </header>
-      <div className="pet-stage" data-noswipe onClick={() => !egg && !busy && act('hug')} role="button" tabIndex={-1} aria-label={`${pet.name} : le câliner`}>
+      <div className="pet-stage" data-noswipe onClick={() => !egg && !busy && !away && act('hug')} role="button" tabIndex={-1} aria-label={`${pet.name} : le câliner`}>
         <Pet3D look={sp.look} habitat={sp.habitat} stage={pet.stage} smile={pet.mood?.smile ?? 0.6} asleep={pet.asleep} sad={['triste', 'faim'].includes(pet.mood?.id)} warms={pet.warms} react={react} />
         {pet.asleep && <div className="pet-zzz" aria-hidden="true"><i>z</i><i>z</i><i>Z</i></div>}
         <Bursts list={bursts} />
       </div>
-      {egg ? (
+      {away ? (
+        <section className="pet-away" data-testid="pet-away">
+          <p>{`${pet.name} est chez ${pet.sitterName} : c'est ${pet.sitterName} qui s'en occupe pour l'instant.`}</p>
+          <small className="muted">Fais-le rentrer pour t'en occuper à nouveau.</small>
+        </section>
+      ) : egg ? (
         <section className="pet-egg">
           <p>{`Un œuf de ${sp.name}. Réchauffe-le pour qu'il éclose (${pet.warms}/${pet.hatch}).`}</p>
           <button className="btn pet-warm" disabled={busy} onClick={() => act('warm')} data-testid="pet-warm">🔥 Réchauffer l'œuf</button>

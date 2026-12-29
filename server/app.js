@@ -3777,6 +3777,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const act = String(req.body?.act || '');
     if (!['warm', 'feed', 'play', 'hug', 'nap', 'wake'].includes(act)) fail(400, 'Action inconnue');
     const p = await petFor(req.user, req.params.id), sp = speciesOf(p.species);
+    // entrusted to a friend: only the friend looks after it until it comes home
+    if (p.sitter && p.sitter !== req.user.id) fail(403, `${p.name} est confié à un proche : fais-le rentrer pour t'en occuper`);
     const now = Date.now(), s = petNow(p, now);
     const out = { act };
     let { sat, joy, nrg } = s, gain = 0, napUntil = s.napUntil, warms = p.warms, stage = p.stage;

@@ -3297,6 +3297,10 @@ test('v22 : compagnons (adopter, éclore, nourrir, jouer, sieste, grandir, confi
     await db.query('UPDATE pets SET last_hug=NULL WHERE id=$1', [id]);
     assert.equal((await c2('POST', `/api/pets/${id}/act`, { act: 'hug' }, b)).body.coins, 5);
     assert.equal((await c2('GET', '/api/pets', null, a)).body.mine[0].sitterName, 'Lyna');
+    // while Lyna keeps it, Deuj can no longer look after it himself
+    await db.query('UPDATE pets SET last_hug=NULL WHERE id=$1', [id]);
+    const own = await c2('POST', `/api/pets/${id}/act`, { act: 'hug' }, a);
+    assert.equal(own.status, 403); assert.match(own.body.error, /confié/);
     assert.equal((await c2('POST', `/api/pets/${id}/return`, {}, a)).status, 200);
     assert.deepEqual((await c2('GET', '/api/pets', null, b)).body.sitting, []);
     // ---- the live feed: Lyna sees what Deuj did
