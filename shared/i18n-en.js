@@ -1,5 +1,5 @@
 // English for Balisou, generated from the French texts (fr → en). Used by client/src/i18n.js and the server (errors, notifications).
-export const EN = {
+export const EN = {"Remettre le nord en haut": "Turn north back up", 
   "🎁 Ouvrir mon booster gratuit": "🎁 Open my free booster",
   "3 cartes, rare au minimum. Un booster gratuit chaque jour de l'événement. Un doublon rapporte 10 pièces.": "3 cards, rare at least. One free booster every day of the event. A double gives 10 coins.",
   "Ton booster gratuit t'attend · 8 cartes introuvables après": "Your free booster is waiting · 8 cards gone forever after",

@@ -228,6 +228,19 @@ export default function MapView({
   const posKey = myPos ? `${myPos.lat.toFixed(2)},${myPos.lng.toFixed(2)}` : '';
   useEffect(() => { const t = setTimeout(() => offline.current?.(), 8000); return () => clearTimeout(t); }, [posKey, (myPlaces || []).length]);
 
+  /* ---------- the compass: shown once the map is turned, a tap puts north back up ---------- */
+  const touching = useRef(false);
+  const needle = useRef(null);
+  const turnNeedle = () => {
+    const n = needle.current, b = map.current?.getBearing() || 0;
+    if (!n) return;
+    const on = Math.abs(b) > 1 && !(followRef.current && latest.current.navRoute?.length > 1); // guidance turns the map itself
+    n.classList.toggle('on', on);
+    n.tabIndex = on ? 0 : -1;
+    n.firstChild.style.transform = `rotate(${(-b).toFixed(1)}deg)`;
+  };
+  const northUp = () => whenVisible(m => m.easeTo({ bearing: 0, pitch: pitch(), duration: 500 }));
+
   /* ---------- create the map once ---------- */
   useEffect(() => {
     let dead = false;
@@ -242,12 +255,12 @@ export default function MapView({
       try {
       m = new GLMap({
         container: el.current, style, center: [start.lng, start.lat], zoom: (start.zoom || 14) - 1.2, pitch: 0, maxPitch: 60,
-        attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+        attributionControl: { compact: true }, // free camera: one finger moves, two fingers turn, tilt and zoom (right click + drag with a mouse)
+        dragRotate: true, pitchWithRotate: true, touchPitch: true,
         renderWorldCopies: false, fadeDuration: 0, maxZoom: 19, pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         validateStyle: false,
       });
       } catch (e) { onFail?.(e); return; } // no WebGL or engine refused: the app switches to the simple map
-      m.touchZoomRotate.disableRotation();
       map.current = m;
       el.current._map = m; // handy for tests and debugging
       m.on('load', () => {
@@ -303,8 +316,21 @@ export default function MapView({
         el.current.dataset.places = String(m.getLayoutProperty('places', 'visibility') === 'none' ? 0 : m.queryRenderedFeatures({ layers: ['places'] }).length);
       });
       m.on('moveend', () => { const c = m.getCenter(); cb.current.onMove?.({ lat: c.lat, lng: c.lng, zoom: m.getZoom() }); });
-      m.on('dragstart', () => cb.current.onUserMove?.()); // the user takes the camera: stop following
-      m.on('rotate', () => turnBeam());
+      // the user takes the camera: stop following (« Recentrer » or the arrow gives it back)
+      const take = () => { followRef.current = false; cb.current.onUserMove?.(); };
+      const guiding = () => latest.current.navRoute?.length > 1;
+      m.on('dragstart', take);
+      // while guiding, turning, tilting or zooming takes the camera too (elsewhere it can keep following me)
+      for (const ev of ['rotatestart', 'pitchstart', 'zoomstart']) m.on(ev, e => { if (e.originalEvent && guiding()) take(); });
+      for (const ev of ['wheel', 'dblclick']) m.on(ev, () => { if (guiding()) take(); });
+      // a finger on the map: our own camera moves wait, otherwise each one would cancel the gesture before it starts
+      const box = m.getCanvasContainer(), hold = () => { touching.current = true; };
+      const free = e => { if (!e.touches?.length) touching.current = false; };
+      box.addEventListener('touchstart', hold, { passive: true, capture: true });
+      box.addEventListener('mousedown', hold, true);
+      for (const ev of ['touchend', 'touchcancel', 'mouseup', 'blur']) window.addEventListener(ev, free, { passive: true, capture: true });
+      m.on('remove', () => { for (const ev of ['touchend', 'touchcancel', 'mouseup', 'blur']) window.removeEventListener(ev, free, { capture: true }); });
+      m.on('rotate', () => { turnBeam(); turnNeedle(); });
       m.on('error', e => console.warn('carte :', e?.error?.message || e?.message || 'erreur de chargement'));
     })();
     const ro = new ResizeObserver(() => { if (map.current && el.current?.clientWidth) { map.current.resize(); flush(); } });
@@ -457,6 +483,7 @@ export default function MapView({
   useEffect(() => {
     if (!follow) { followed.current = null; return; }
     if (!myPos) return;
+    if (touching.current) return; // a gesture is under way: next time
     if (navRoute?.length > 1) return; // guidance has its own camera, drawn every frame (below)
     const moved = followed.current ? distanceKm(followed.current, myPos) : Infinity;
     if (followed.current && moved < 0.015) return;
@@ -470,6 +497,7 @@ export default function MapView({
   const follower = useRef(null);
   if (!follower.current) follower.current = createFollower();
   const followRef = useRef(follow); followRef.current = follow;
+  useEffect(turnNeedle, [follow, !!navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const fo = follower.current;
     if (!(navRoute?.length > 1)) { fo.reset(); navDisp.current = null; drawMe(); return; }
@@ -490,7 +518,7 @@ export default function MapView({
       if (!f || !m || !ready.current || !c?.clientHeight) return;
       navDisp.current = { lat: f.lat, lng: f.lng };
       me.move(navDisp.current); // position only (the drawing is set by drawMe)
-      if (followRef.current) {
+      if (followRef.current && !touching.current) {
         try {
           m.jumpTo({ center: [f.lng, f.lat], zoom: f.zoom, pitch: latest.current.view3d ? 58 : 0, bearing: f.bearing ?? m.getBearing(),
             padding: { top: Math.round(c.clientHeight * 0.42), bottom: 30, left: 0, right: 0 } });
@@ -499,7 +527,11 @@ export default function MapView({
       if (iconRef.current !== 'photo') turnVehicle(f.bearing ?? latest.current.heading);
     };
     raf = requestAnimationFrame(tick);
-    return () => { dead = true; cancelAnimationFrame(raf); };
+    return () => {
+      dead = true; cancelAnimationFrame(raf);
+      // guidance over: north up again, and me back in the middle of the screen (guidance draws me lower)
+      if (map.current && ready.current) try { map.current.easeTo({ bearing: 0, pitch: pitch(), padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 }); } catch { /* map going away */ }
+    };
   }, [!!navRoute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* fly to a point */
@@ -518,11 +550,18 @@ export default function MapView({
       const padding = fit.trip && height > 520 && width > 260 ? { top: 330, bottom: 60, left: 50, right: 90 }
         : fit.search && height > 520 && width > 260 ? { top: 120, bottom: 270, left: 45, right: 45 } // search bar on top, place card below
           : 60;
-      m.fitBounds(b, { padding, maxZoom: 17, duration: 700, pitch: pitch() });
+      m.fitBounds(b, { padding, maxZoom: 17, duration: 700, pitch: pitch(), bearing: m.getBearing() });
     });
   }, [fit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { el.current?.classList.toggle('picking', !!picking); }, [picking]);
 
-  return <div ref={el} className="map" role="application" aria-label="Carte des missions" />;
+  return (
+    <>
+      <div ref={el} className="map" role="application" aria-label="Carte des missions" />
+      <button ref={needle} type="button" className="ctl map-north" tabIndex={-1} aria-label="Remettre le nord en haut" data-testid="map-north" onClick={northUp}>
+        <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 3l5 12H10z" fill="#ff3d6b" /><path d="M15 27l-5-12h10z" fill="#aeb6d4" /></svg>
+      </button>
+    </>
+  );
 }
