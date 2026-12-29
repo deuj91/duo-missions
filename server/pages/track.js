@@ -20,7 +20,7 @@ header{padding:calc(16px + env(safe-area-inset-top)) 18px 10px;display:flex;alig
 a.btn{display:block;text-align:center;margin:12px;padding:14px;border-radius:16px;background:linear-gradient(135deg,#ff3d8b,#7c4dff);color:#fff;font-weight:700;text-decoration:none}
 .att{position:absolute;right:6px;bottom:4px;font-size:10px;color:#fff9;background:#0006;padding:1px 5px;border-radius:4px}
 </style></head><body>
-<header><span class="logo">LOOVE</span><span class="live" id="live">En direct</span></header>
+<header><span class="logo">BALISOU</span><span class="live" id="live">En direct</span></header>
 <div id="map"><span class="att">© OpenStreetMap</span></div>
 <div class="card"><h1 id="t">Chargement…</h1><div class="big" id="eta"></div><div class="bar"><i id="bar" style="width:5%"></i></div><div class="muted" id="sub"></div></div>
 <a class="btn" id="maps" href="#" target="_blank" rel="noopener" hidden>Ouvrir dans Plans</a>

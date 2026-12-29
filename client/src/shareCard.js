@@ -51,7 +51,7 @@ export async function missionCard({ title, doer, giver, points, when, doerPhoto,
   x.textAlign = 'center'; x.fillStyle = '#fff';
   x.font = '700 96px Oswald, "Arial Narrow", sans-serif';
   x.shadowColor = 'rgba(255,61,139,.9)'; x.shadowBlur = 40;
-  x.fillText('LOOVE', W / 2, 210); x.shadowBlur = 0;
+  x.fillText('BALISOU', W / 2, 210); x.shadowBlur = 0;
   x.font = '600 40px system-ui, -apple-system, sans-serif'; x.globalAlpha = 0.85;
   x.fillText('MISSION RÉUSSIE ✓', W / 2, 290); x.globalAlpha = 1;
 
@@ -122,7 +122,7 @@ export async function cardStory({ img, name, r, chapter, saga, no, owners, emoji
   }
   x.textAlign = 'center';
   x.fillStyle = '#fff'; x.font = '700 64px Oswald, "Arial Narrow", sans-serif'; x.shadowColor = 'rgba(255,61,139,.9)'; x.shadowBlur = 30;
-  x.fillText('LOOVE', W / 2, 150); x.shadowBlur = 0;
+  x.fillText('BALISOU', W / 2, 150); x.shadowBlur = 0;
   x.font = '600 34px system-ui, -apple-system, sans-serif'; x.globalAlpha = 0.8; x.fillText(no && no <= 10 ? '✦ PREMIÈRE ÉDITION ✦' : 'NOUVELLE CARTE', W / 2, 205); x.globalAlpha = 1;
   // the card
   const cw = 760, ch = Math.round(cw * 1.4), cx = (W - cw) / 2, cy = 260;

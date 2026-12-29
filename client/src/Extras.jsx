@@ -130,7 +130,7 @@ export function TransferClaim({ token, onDone }) {
   }, [token, onDone]);
   return (
     <div className="center-msg" role="status" data-testid="transfer-claim">
-      <div className="lock-logo" aria-hidden="true">LOOVE</div>
+      <div className="lock-logo" aria-hidden="true">BALISOU</div>
       {err ? <><p>{err}</p><button className="btn" onClick={() => { history.replaceState(null, '', '/'); onDone(null); }}>Continuer</button></> : <p>Connexion à ton compte…</p>}
     </div>
   );

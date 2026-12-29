@@ -28,7 +28,7 @@ export default function Auth({ onToken }) {
           setBusy(true);
           try { const { token } = await api('POST', '/auth/reset', { token: resetToken, password: pw2.a }); onToken(token); } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
         }}>
-          <div className="brand big">LOOVE</div>
+          <div className="brand big">BALISOU</div>
           <h1 className="h-reset">Nouveau mot de passe</h1>
           <label className="f" htmlFor="np1">Nouveau mot de passe</label>
           <input className="in" id="np1" type="password" autoComplete="new-password" minLength={8} required value={pw2.a} onChange={e => setPw2({ ...pw2, a: e.target.value })} />
@@ -63,7 +63,7 @@ export default function Auth({ onToken }) {
     <main className="gate">
       <div className="horizon" aria-hidden="true"><span className="sun" /><Skyline className="city" /></div>
       <form className="card" onSubmit={submit}>
-        <div className="brand big">LOOVE</div>
+        <div className="brand big">BALISOU</div>
         {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Balisou</p>}
         <p className="lead">Ta ville devient votre terrain de jeu : des missions, des trajets suivis en direct et des points à gagner, avec ton amour et tes amis.</p>
         {isNative() && (<>

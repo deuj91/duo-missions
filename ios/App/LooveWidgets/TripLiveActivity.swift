@@ -116,7 +116,7 @@ struct LockScreenTrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("LOOVE").font(.caption.weight(.heavy)).foregroundColor(Theme.pink).kerning(2)
+                Text("BALISOU").font(.caption.weight(.heavy)).foregroundColor(Theme.pink).kerning(2)
                 Spacer()
                 EtaText(state: state).font(.title2.weight(.bold)).foregroundColor(.white)
             }

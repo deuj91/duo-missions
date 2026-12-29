@@ -49,7 +49,7 @@ export default function LockScreen({ onForgot }) {
   }
   return (
     <div className="lock" role="dialog" aria-modal="true" aria-label="Balisou est verrouillée" data-testid="lock">
-      <div className="lock-logo" aria-hidden="true">LOOVE</div>
+      <div className="lock-logo" aria-hidden="true">BALISOU</div>
       <p>Entre ton code</p>
       <div className={`lock-dots${bad ? ' bad' : ''}`} aria-live="polite" aria-label={`${code.length} chiffre${code.length > 1 ? 's' : ''} sur 4`}>
         {[0, 1, 2, 3].map(i => <i key={i} className={i < code.length ? 'on' : ''} />)}

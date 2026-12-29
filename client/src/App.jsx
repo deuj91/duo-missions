@@ -546,7 +546,7 @@ export default function App() {
   else if (!state) {
     screen = (
       <main className="gate"><div className="card center">
-        <div className="brand big">LOOVE</div>
+        <div className="brand big">BALISOU</div>
         {error
           ? <><p className="err">{error}</p><div className="row"><button className="btn" onClick={() => reload(true)}>Réessayer</button><button className="btn ghost" onClick={logout}>Se déconnecter</button></div></>
           : stuck ? <><p className="muted">{stuckHelp}</p><div className="row"><button className="btn" onClick={() => reload(true)}>Réessayer</button></div></>

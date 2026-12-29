@@ -1772,7 +1772,7 @@ html[data-shell] .f-sign b { font-size: 14px; color: #fff; text-shadow: 0 0 10px
 @media (max-width: 360px) { .compat { flex-direction: column; text-align: center; } }
 
 /* =====================================================================
-   Opening (≈ 3.4 s): a night over a city by the sea → two rings of light meet and lock as the OO of LOOVE
+   Opening (≈ 3.4 s): a night over a city by the sea → two rings of light meet and lock as the OO of BALISOU
    ===================================================================== */
 .intro { position: fixed; inset: 0; z-index: 6000; overflow: hidden; cursor: pointer; --hz: 66%;
   background: linear-gradient(180deg, #03021a 0%, #110838 34%, #3b0f5f 56%, #a1336f 64%, #2a0b45 66%, #0a0420 100%);
@@ -1821,7 +1821,7 @@ html[data-shell] .f-sign b { font-size: 14px; color: #fff; text-shadow: 0 0 10px
 /* the mark: two rings fly in along arcs, lock together, a burst, then L and VE come out of the light */
 .in-mark { position: absolute; left: 50%; top: 31%; width: min(88vw, 440px); transform: translate(-50%, -50%); }
 .in-mark svg { display: block; width: 100%; height: auto; overflow: visible; }
-.in-mark text { font-family: var(--cond, 'Oswald', sans-serif); font-weight: 700; font-size: 128px; filter: drop-shadow(0 4px 0 #3a0b4f) drop-shadow(0 0 18px rgb(255 61 139 / .6)); }
+.in-mark text { font-family: var(--cond, 'Oswald', sans-serif); font-weight: 700; font-size: 92px; letter-spacing: .03em; filter: drop-shadow(0 4px 0 #3a0b4f) drop-shadow(0 0 18px rgb(255 61 139 / .6)); }
 .in-fly, .in-arc { transform-box: view-box; }
 .in-fly.a { animation: in-fx-a 1.05s .55s cubic-bezier(.3, .1, .3, 1) both; }
 .in-fly.b { animation: in-fx-b 1.05s .55s cubic-bezier(.3, .1, .3, 1) both; }
@@ -1834,11 +1834,8 @@ html[data-shell] .f-sign b { font-size: 14px; color: #fff; text-shadow: 0 0 10px
 @keyframes in-trail { 0% { opacity: 0; } 20% { opacity: .9; } 85% { opacity: .6; } 100% { opacity: 0; } }
 .in-burst { opacity: 0; transform-box: fill-box; transform-origin: center; animation: in-burst .7s 1.55s ease-out both; }
 @keyframes in-burst { 0% { opacity: 0; transform: scale(.1); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(2.4); } }
-.in-l, .in-ve { opacity: 0; }
-.in-l { animation: in-l .6s 1.7s cubic-bezier(.2, 1.2, .35, 1) both; }
-.in-ve { animation: in-ve .6s 1.76s cubic-bezier(.2, 1.2, .35, 1) both; }
-@keyframes in-l { from { opacity: 0; transform: translateX(60px); filter: blur(10px); } to { opacity: 1; } }
-@keyframes in-ve { from { opacity: 0; transform: translateX(-60px); filter: blur(10px); } to { opacity: 1; } }
+.in-name { opacity: 0; transform-box: fill-box; transform-origin: 50% 0; animation: in-name .6s 1.7s cubic-bezier(.2, 1.2, .35, 1) both; }
+@keyframes in-name { from { opacity: 0; transform: translateY(-50px) scale(.7); filter: blur(10px); } to { opacity: 1; } }
 .in-flare { position: absolute; top: 0; bottom: 0; left: -30%; width: 24%; transform: skewX(-18deg); pointer-events: none; mix-blend-mode: screen;
   background: linear-gradient(90deg, transparent, rgb(255 255 255 / .85), transparent); filter: blur(4px); opacity: 0; animation: in-flare .8s 2.35s ease-in-out both; }
 @keyframes in-flare { 0% { left: -30%; opacity: 0; } 15% { opacity: 1; } 100% { left: 110%; opacity: 0; } }

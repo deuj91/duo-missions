@@ -46,6 +46,6 @@ ${card.chapter ? `<span class="ch">Chapitre ${Number(card.chapter)}</span>` : ''
 ${card.text ? `<p class="txt">« ${esc(card.text)} »</p>` : '<p class="txt"></p>'}
 <a class="add" href="${esc(join)}">✨ Commencer ma collection</a>
 ${by ? `<p class="gift">🎁 Un booster offert à ${esc(by)} et à toi quand tu le rejoins</p>` : ''}
-<a class="brand" href="/">${RINGS_SVG}LOOVE</a>
+<a class="brand" href="/">${RINGS_SVG}BALISOU</a>
 </main></body></html>`;
 }

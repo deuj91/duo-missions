@@ -63,12 +63,12 @@ ${collectorBlock(collector)}${showcase.length ? `<h2 class="sc-h">Sa vitrine</h2
 ${badges.length ? `<div class="badges" aria-label="Thèmes gagnés">${badges.map(b => `<span>🎨 ${esc(b)}</span>`).join('')}</div>` : ''}
 <a class="add" href="${esc(add)}">💌 Ajouter ${esc(name)} sur Balisou</a>
 ${d ? `<p class="since">Sur Balisou depuis ${MONTHS[d.getMonth()]} ${d.getFullYear()}</p>` : ''}
-<a class="brand" href="/">${RINGS_SVG}LOOVE</a>
+<a class="brand" href="/">${RINGS_SVG}BALISOU</a>
 </main></body></html>`;
 }
 
 export function profileMissing() {
   return `${head('Profil introuvable · Balisou', 'Ce profil Balisou n\'existe pas ou n\'est pas public.')}<main class="miss">
 <h1>Profil introuvable</h1><p>Ce profil n'existe pas, ou son propriétaire ne l'a pas rendu public.</p>
-<a class="add" href="/">Découvrir Balisou</a><a class="brand" href="/">${RINGS_SVG}LOOVE</a></main></body></html>`;
+<a class="add" href="/">Découvrir Balisou</a><a class="brand" href="/">${RINGS_SVG}BALISOU</a></main></body></html>`;
 }

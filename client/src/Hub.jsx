@@ -39,7 +39,7 @@ export default function Hub({ me, onGo }) {
         <div className="chub-side">
           {d.booster && (
             <button type="button" className="chub-pack" onClick={() => onGo('collection')} data-testid="hub-booster">
-              <span className="hp-foil" aria-hidden="true"><b>L</b></span>
+              <span className="hp-foil" aria-hidden="true"><b>B</b></span>
               <span><b>Booster gratuit</b><small>À ouvrir aujourd'hui</small></span>
             </button>
           )}

@@ -27,7 +27,7 @@ export function MiniCard({ c, flip = false, small = false }) {
         <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} big={!small} /></span> : <span className="tc-e">{c.e}</span>}</span>
         {c.no && !small && <span className={`tc-ed${c.no <= 10 ? ' first' : ''}`}>{c.no === 1 ? '1ʳᵉ au monde' : `N° ${c.no}`}</span>}
         {!small && <span className="tc-txt"><small>{RARITY[c.r].name}{c.prism ? ' · prismatique' : c.shiny ? ' · brillante' : ''}</small>{fx ? futurOf(c.id)?.text : c.isNew ? 'Nouvelle dans ton classeur' : 'Doublon : à échanger avec tes proches'}</span>}
-        <span className="tc-foot"><span>{c.prism ? '◈ PRISME' : c.shiny ? '✦ SHINY' : ''}</span><span>{c.isNew ? 'NOUVELLE' : 'LOOVE'}</span></span>
+        <span className="tc-foot"><span>{c.prism ? '◈ PRISME' : c.shiny ? '✦ SHINY' : ''}</span><span>{c.isNew ? 'NOUVELLE' : 'BALISOU'}</span></span>
         {(c.r !== 'commune' || c.prism) && <span className="tc-holo" />}{c.prism && <span className="tc-prism" />}{!small && (c.r === 'legendaire' || c.prism) && <span className="tc-live" aria-hidden="true"><i /><i /><i /></span>}<span className="tc-glare" />
       </span>
     </div>
@@ -48,7 +48,7 @@ function MasterFace({ c, small, flip }) {
         <span className="tc-top"><b>{c.name}</b><i className="tc-gems">{'♛'}</i></span>
         <span className="tc-art"><span className="tc-pat" />{hasArt(c.id) ? <span className="tc-ill scene"><CardArt id={c.id} big={!small} /></span> : <span className="tc-e">{c.icon}</span>}<span className="ms-seal"><i>{c.icon}</i></span></span>
         {!small && <span className="tc-txt"><small>Carte secrète · unique</small>{`Remise à ceux qui ont réuni les 44 chapitres de ${c.sagaName}.`}</span>}
-        <span className="tc-foot"><span>♛ MAÎTRE</span><span>LOOVE</span></span>
+        <span className="tc-foot"><span>♛ MAÎTRE</span><span>BALISOU</span></span>
         <span className="tc-holo" /><span className="tc-prism" />{!small && <span className="tc-live" aria-hidden="true"><i /><i /><i /></span>}<span className="tc-glare" />
       </span>
     </div>
@@ -110,7 +110,7 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
     <div className={`pack-wrap${c && !veil && slow ? ' quake' : ''}`} role="dialog" aria-modal="true" aria-label={chest ? 'Le coffre' : label || 'Booster'} data-testid="pack">
       {stage < 0 ? (
         <button type="button" className={`pack${chest ? ' chest' : ''}${look ? ` pk-${look}` : ''}${tearing ? ' tearing' : ''}`} onClick={tear} data-testid="pack-tear" aria-label={chest ? 'Ouvrir le coffre' : 'Ouvrir le booster'}>
-          <span className="pack-foil" aria-hidden="true"><span className="pack-strip" /><span className="pack-tear" /><b>LOOVE</b><small>{chest ? 'Coffre du 7e jour' : label || `Booster · ${cards.length} cartes`}</small>{label && <small className="pack-n">{`${cards.length} cartes`}</small>}<span className="pack-rings"><i /><i /></span></span>
+          <span className="pack-foil" aria-hidden="true"><span className="pack-strip" /><span className="pack-tear" /><b>BALISOU</b><small>{chest ? 'Coffre du 7e jour' : label || `Booster · ${cards.length} cartes`}</small>{label && <small className="pack-n">{`${cards.length} cartes`}</small>}<span className="pack-rings"><i /><i /></span></span>
           <span className="pack-hint">Touche pour ouvrir</span>
         </button>
       ) : stage >= cards.length ? (
@@ -125,7 +125,7 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
           {veil ? (
             <button type="button" className={`pk-veil${c.prism ? ' prism' : ''}`} onClick={unveil} data-testid="pack-veil" aria-label="Révéler la carte">
               <span className="pk-aura" aria-hidden="true" />
-              <span className="pk-back" aria-hidden="true"><b>L</b></span>
+              <span className="pk-back" aria-hidden="true"><b>B</b></span>
               <span className="pk-hint">{c.prism ? 'Quelque chose d\'unique…' : c.r === 'legendaire' ? 'Une lueur dorée…' : 'Ça brille…'}<small>Touche pour révéler</small></span>
             </button>
           ) : (<>
@@ -135,7 +135,7 @@ export function PackOpen({ cards, onDone, chest = false, label = null, look = nu
           <div className={`flip3d${slow ? ' slow' : ''}`}>
             <div className="fl-in">
               <span className="fl-front"><MiniCard c={c} /></span>
-              <span className="fl-back" aria-hidden="true">L</span>
+              <span className="fl-back" aria-hidden="true">B</span>
             </div>
           </div>
           <div className={`rar-flash ${c.r}${slow ? ' big' : ''}`} aria-hidden="true" />
@@ -171,7 +171,7 @@ export function BoosterShop({ onClose, onOpened }) {
   const item = pk => (
     <button key={pk.id} type="button" className={`bs-it${ask === pk.id ? ' ask' : ''}${coins != null && pk.price > coins ? ' poor' : ''}`} disabled={busy} onClick={() => buy(pk)} data-testid={`bs-${pk.id}`}
       aria-label={ask === pk.id ? `Confirmer : ${pk.name} pour ${pk.price} pièces` : `${pk.name}, ${pk.t}, ${pk.price} pièces`}>
-      <span className={`bs-pack pk-${PACK_LOOK[pk.id] || pk.pool}`} aria-hidden="true"><b>L</b><i>{pk.n}</i></span>
+      <span className={`bs-pack pk-${PACK_LOOK[pk.id] || pk.pool}`} aria-hidden="true"><b>B</b><i>{pk.n}</i></span>
       <span className="bs-tx"><b>{pk.name}</b><small>{pk.t}</small></span>
       <span className="bs-price">{ask === pk.id ? 'Acheter ?' : <><span className="coin sm" aria-hidden="true" />{pk.price}</>}</span>
     </button>
@@ -228,7 +228,7 @@ export function CardActions({ onChange }) {
     <GoldenBanner g={b?.golden} />
     <div className={`ca-strip${b?.duo ? ' five' : ''}`} data-testid="card-actions">
       <button type="button" className={`ca-tile pack-tile${boosters ? ' ready' : ''}`} onClick={boosters ? openBooster : () => toast('Booster ouvert', 'Le prochain arrive demain')} data-testid="booster-btn">
-        <span className="ca-pack" aria-hidden="true"><b>L</b></span>
+        <span className="ca-pack" aria-hidden="true"><b>B</b></span>
         <b>Booster</b><small>{boosters ? (boosters > 1 ? `${boosters} à ouvrir` : 'À ouvrir !') : 'Demain'}</small>
       </button>
       <DuoTile duo={b?.duo} onOpen={openDuo} />

@@ -119,7 +119,7 @@ export const ART2 = {
         <path d="M18 36h64v4H18z" fill="#fff" opacity=".25" />
         <path d="M62 38v28" stroke="#fff" strokeOpacity=".7" strokeWidth="1" strokeDasharray="2 2" />
         <text x="40" y="50" textAnchor="middle" fontSize="7" fontWeight="700" fill="#fff" fontFamily="Oswald, sans-serif" letterSpacing=".5">ADMIT</text>
-        <text x="40" y="60" textAnchor="middle" fontSize="8" fontWeight="700" fill={F(u, 'g')} fontFamily="Oswald, sans-serif">LOOVE</text>
+        <text x="40" y="60" textAnchor="middle" fontSize="8" fontWeight="700" fill={F(u, 'g')} fontFamily="Oswald, sans-serif">BALISOU</text>
         <path d="M72 46l1.5 3 3.3.5-2.4 2.3.6 3.3-3-1.6-3 1.6.6-3.3-2.4-2.3 3.3-.5z" fill={F(u, 'g')} className="art-gem" />
         <rect className="art-sweep" x="-30" y="30" width="10" height="46" fill="#fff" opacity=".3" transform="skewX(-18)" />
       </g>

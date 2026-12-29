@@ -391,7 +391,7 @@ export const ART4 = {
         {[26, 22, 18].map(r => <circle key={r} cx="50" cy="50" r={r} fill="none" stroke="#fff" strokeOpacity=".08" strokeWidth=".6" />)}
         <circle cx="50" cy="50" r="11" fill={F(u, 'gold')} /><circle cx="50" cy="50" r="2" fill="#16161e" />
         <path d="M32 30a28 28 0 0 1 18-8" stroke={F(u, 'shine')} strokeWidth="5" fill="none" strokeLinecap="round" />
-        <text x="50" y="48" textAnchor="middle" fontSize="3.6" fontWeight="700" fill="#5a3000" fontFamily="Oswald, sans-serif">LOOVE</text>
+        <text x="50" y="48" textAnchor="middle" fontSize="3.6" fontWeight="700" fill="#5a3000" fontFamily="Oswald, sans-serif">BALISOU</text>
       </g>
       <path d="M84 14l-4 30-10 10" stroke="#c8ccdc" strokeWidth="2.6" strokeLinecap="round" fill="none" /><circle cx="84" cy="14" r="4" fill="#9aa4c8" /><rect x="66" y="52" width="6" height="4" rx="1" fill="#c8ccdc" transform="rotate(-40 69 54)" />
       {[[16, 22, 0], [22, 50, 0.9]].map(([x, y, d], i) => <text key={i} className="art-note" style={{ animationDelay: `${d}s` }} x={x} y={y} fontSize="9" fill="#fff6c8">{i ? '♫' : '♪'}</text>)}

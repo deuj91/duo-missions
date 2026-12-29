@@ -53,7 +53,7 @@ function Card({ p, n, total, series, big = false, bare = false, onOpen }) {
           <span className="tc-art"><span className="tc-pat" />{hasArt(p.id) ? <span className={`tc-ill${isScene(p.id) ? ' scene' : ''}`}><CardArt id={p.id} big={!!big} /></span> : <span className="tc-e">{p.e}</span>}</span>
           {p.no && <span className={`tc-ed${p.no <= 10 ? ' first' : ''}`} data-testid="tc-ed">{p.no <= 10 && big ? 'Première édition · ' : ''}{`N° ${p.no}`}</span>}
           {big && !bare && <span className="tc-txt"><small>{RARITY[p.r].name}</small>{p.futur ? futurOf(p.id)?.text : p.how}</span>}
-          <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'LOOVE'}</span></span>
+          <span className="tc-foot"><span>{pad(n, total)}/{total}</span><span>{p.limited ? `ÉDITION ${p.edition || ''}`.trim() : p.shiny ? '✦ SHINY' : 'BALISOU'}</span></span>
           {(p.r !== 'commune' || p.prism) && <span className="tc-holo" />}
           {p.prism > 0 && <span className="tc-prism" />}
           {big && (p.r === 'legendaire' || p.prism > 0) && <span className="tc-live" aria-hidden="true"><i /><i /><i /></span>}

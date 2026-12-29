@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 /* The opening of the app (≈ 3.4 s), a night over a city by the sea:
    the sun goes down behind the skyline and lies on the water, the windows light up one by one,
-   two rings of light (you two) fly in from each side, meet over the city and lock together as the OO of LOOVE,
-   then L and VE come out of the light. Once per opening, a tap skips it, skipped when motion is reduced. */
+   two rings of light (you two) fly in from each side, meet over the city and lock together,
+   then the name BALISOU comes out of the light just below. Once per opening, a tap skips it, skipped when motion is reduced. */
 export const introWanted = () => {
   try {
     if (new URLSearchParams(location.search).has('intro')) return true; // preview
@@ -96,15 +96,14 @@ export default function Intro({ onDone }) {
       <Palm className="in-palm r" />
 
       <div className="in-mark">
-        <svg viewBox="70 0 400 140" aria-hidden="true">
+        <svg viewBox="29 10 400 210" aria-hidden="true">
           <defs>
             <linearGradient id="in-ra" gradientUnits="userSpaceOnUse" x1="160" y1="30" x2="240" y2="110"><stop offset="0" stopColor="#ffc2df" /><stop offset=".45" stopColor="#ff4f9a" /><stop offset="1" stopColor="#c040e0" /></linearGradient>
             <linearGradient id="in-rb" gradientUnits="userSpaceOnUse" x1="220" y1="30" x2="300" y2="110"><stop offset="0" stopColor="#c8f7ff" /><stop offset=".45" stopColor="#3dc2ff" /><stop offset="1" stopColor="#7c5cff" /></linearGradient>
             <linearGradient id="in-txt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffffff" /><stop offset=".55" stopColor="#ffe1f0" /><stop offset="1" stopColor="#ff8fc0" /></linearGradient>
             <radialGradient id="in-burst"><stop offset="0" stopColor="#fff" /><stop offset=".35" stopColor="#ffd6ee" stopOpacity=".9" /><stop offset="1" stopColor="#ff4f9a" stopOpacity="0" /></radialGradient>
           </defs>
-          <text className="in-l" x="146" y="116" textAnchor="end" fill="url(#in-txt)">L</text>
-          <text className="in-ve" x="312" y="116" textAnchor="start" fill="url(#in-txt)">VE</text>
+          <text className="in-name" x="229" y="212" textAnchor="middle" fill="url(#in-txt)">BALISOU</text>
           {/* ring A comes from the left, ring B from the right; they lock together (A passes over B at the top) */}
           <g className="in-fly a"><g className="in-arc a">
             <ellipse className="in-trail" cx="140" cy="70" rx="70" ry="9" fill="#ff4f9a" />
