@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { BirthPick, birthOk } from './BirthPick.jsx';
 import { signOf } from './zodiac.js';
@@ -224,7 +225,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
           <b className="hearts">{[0, 1, 2, 3].map(i => <svg key={i} width="15" height="15" viewBox="0 0 24 24" fill={i < hearts ? '#ff3d8b' : 'rgba(255,255,255,.18)'} aria-hidden="true"><path d={HEART} /></svg>)}<span className="hn">{hearts}/4</span></b>
         </div>
       </div>
-      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div></div>}
+      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} />{shows('michemin') && <button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button>}<button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div></div>}
 
       {recap}
       <section className="nowcard" aria-label="Aujourd'hui">
@@ -244,7 +245,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
       {brief}
       {/* the duo's progression in one place, then avatars and every shortcut */}
       <Parcours summary={`Niv. ${rankOf(bal(me.id).earned).level} · ${rankOf(bal(me.id).earned).title}`}
-        panes={{ couple: <LevelCard />, saison: season, fidelite: <LoyaltyCard />, succes: progress, titres: <TitlesRow /> }} />
+        panes={{ couple: <LevelCard />, saison: season, fidelite: shows('fidelite') ? <LoyaltyCard /> : null, succes: progress, titres: <TitlesRow /> }} />
       <AvatarCard me={me} partner={state.partner} />
       <CalendarRow />
       <div className="nous-tiles">

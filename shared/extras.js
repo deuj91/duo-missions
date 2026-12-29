@@ -1,4 +1,5 @@
 /* v14: statuses, full-screen effects, the coin shop, couple levels, the calendars (Advent, Valentine). */
+import { on } from './features.js';
 import { UNLOCKS } from './unlocks.js';
 import { STICKERS } from './stickers.js';
 import { EMOTES, REWARD_SHOP } from './rewards.js';
@@ -38,7 +39,7 @@ export const COIN_RULES = [
   { k: 'piece', t: 'Une pièce de collection trouvée', n: 20 },
   { k: 'wheel', t: 'Un tour de roue', n: 5 },
   { k: 'cal', t: 'Une case du calendrier', n: '10 à 100' },
-];
+].filter(r => r.k !== 'wheel' || on('roue'));
 
 // the couple's level, from what you live together
 export const LEVELS = [

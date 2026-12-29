@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, getToken } from './lib.js';
@@ -36,7 +37,7 @@ export function ThemesSheet({ onClose, hasCouple }) {
     <Sheet open title="🎨 Mes thèmes" onClose={onClose}>
       <div data-testid="themes">
         {!d ? <p className="muted">Chargement…</p> : (<>
-          <p className="muted small">Gagne-les en jouant : missions réussies, séries avec tes amis, paliers de fidélité et roue du jour. Ils restent à toi pour toujours.</p>
+          <p className="muted small">{shows('fidelite') ? 'Gagne-les en jouant : missions réussies, séries avec tes amis, paliers de fidélité et roue du jour. Ils restent à toi pour toujours.' : 'Gagne-les en jouant : missions réussies et séries avec tes amis. Ils restent à toi pour toujours.'}</p>
           {KINDS.map(([k, title]) => (
             <section key={k} className="th-sec">
               <h4>{title}</h4>
@@ -82,7 +83,7 @@ export function ProfileSheet({ me, onClose }) {
     <Sheet open title="🌐 Mon profil public" onClose={onClose}>
       <div className="pub" data-testid="public-profile">
         {!p ? <p className="muted">Chargement…</p> : !p.canPublic ? <p className="muted">Le profil public est réservé aux 16 ans et plus.</p> : (<>
-          <p className="muted small">Une page à mettre dans ta bio : ton prénom, ton palier, ta collection de cartes, ta vitrine et tes voyages, avec un bouton pour t'ajouter. Jamais ta photo, ta position ni ton âge.</p>
+          <p className="muted small">Une page à mettre dans ta bio : ton prénom, ta collection de cartes et ta vitrine, avec un bouton pour t'ajouter. Jamais ta photo, ta position ni ton âge.</p>
           <label className="f" htmlFor="pub-handle">Ton pseudo</label>
           <div className="pub-row">
             <span className="pub-at" aria-hidden="true">@</span>

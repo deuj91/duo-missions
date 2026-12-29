@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
@@ -69,7 +70,8 @@ function Prize({ p, onClose }) {
 }
 
 /** A line in « Nous » to open the wheel (glows when today's turn is still there). */
-export function WheelRow() {
+export function WheelRow(props) { return shows('roue') ? <WheelRowOn {...props} /> : null; }
+function WheelRowOn() {
   const [today, setToday] = useState(undefined);
   const [open, setOpen] = useState(false);
   const load = () => api('GET', '/wheel').then(x => setToday(x.today)).catch(() => setToday(null));

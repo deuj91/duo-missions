@@ -1,6 +1,8 @@
+import { on } from './features.js';
+
 /* Themes to unlock by playing: avatar frames (seen by everyone), app colours and chat wallpapers.
    « need »: missions = missions réussies (ever), streak = best friend streak (days), tier = loyalty tier, wheel = won at the wheel. */
-export const UNLOCKS = [
+const ITEMS = [
   { id: 'accent-emeraude', kind: 'accent', key: 'emeraude', name: 'Couleur Émeraude', color: '#19d38a', how: '5 missions réussies', need: { missions: 5 } },
   { id: 'accent-rubis', kind: 'accent', key: 'rubis', name: 'Couleur Rubis', color: '#ff2d55', how: 'Une série de 3 jours avec un ami', need: { streak: 3 } },
   { id: 'accent-platine', kind: 'accent', key: 'platine', name: 'Couleur Platine', color: '#c3cdf5', how: 'Atteindre le palier Argent', need: { tier: 'argent' } },
@@ -13,6 +15,12 @@ export const UNLOCKS = [
   { id: 'wall-cosmos', kind: 'wall', key: 'cosmos', name: 'Fond Cosmos', how: '30 missions réussies', need: { missions: 30 } },
   { id: 'wall-cristal', kind: 'wall', key: 'cristal', name: 'Fond Cristal', how: 'Atteindre le palier Diamant', need: { tier: 'diamant' } },
 ];
+// with the tiers and the wheel put aside, what they gave is won with missions instead (« rare »: also in the calendar)
+const MISSIONS_FOR = { argent: 15, or: 25, diamant: 60, 'accent-glace': 20, 'frame-ice': 40 };
+export const UNLOCKS = ITEMS.map(u => {
+  const rare = !!u.need.wheel, n = u.need.tier && !on('fidelite') ? MISSIONS_FOR[u.need.tier] : rare && !on('roue') ? MISSIONS_FOR[u.id] : 0;
+  return { ...u, ...(rare ? { rare } : {}), ...(n ? { how: `${n} missions réussies`, need: { missions: n } } : {}) };
+});
 export const unlockOf = id => UNLOCKS.find(u => u.id === id) || null;
 export const lockedAccent = key => UNLOCKS.find(u => u.kind === 'accent' && u.key === key) || null;
 export const lockedWall = key => UNLOCKS.find(u => u.kind === 'wall' && u.key === key) || null;

@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
@@ -27,7 +28,8 @@ function Stamp({ p, onOpen }) {
   );
 }
 
-export function TravelSection({ onClaimed }) {
+export function TravelSection(props) { return shows('voyages') ? <TravelSectionOn {...props} /> : null; }
+function TravelSectionOn({ onClaimed }) {
   const [d, setD] = useState(null);
   const [pos, setPos] = useState(null);
   const [all, setAll] = useState(false);

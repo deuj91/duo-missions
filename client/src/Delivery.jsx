@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useState } from 'react';
 import { store } from './lib.js';
 
@@ -40,7 +41,8 @@ function go(k, place, toast) {
   }
 }
 
-export function OrderButton({ place, toast }) {
+export function OrderButton(props) { return shows('livraison') ? <OrderButtonOn {...props} /> : null; }
+function OrderButtonOn({ place, toast }) {
   const c = countryOf(place.lat, place.lng);
   const [ask, setAsk] = useState(false);
   const [keep, setKeep] = useState(true);

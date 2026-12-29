@@ -12,7 +12,7 @@
     "dev:client": "vite client",
     "build": "vite build client",
     "start": "node --env-file-if-exists=.env server/index.js",
-    "test": "node --test test/api.test.js test/lib.test.js",
+    "test": "FEATURES_ALL=1 node --test test/api.test.js test/lib.test.js && node --test test/features.test.js",
     "test:e2e": "python3 test/e2e.py && python3 test/edge.py"
   },
   "dependencies": {

@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
@@ -160,7 +161,8 @@ export function WhoHas({ p }) {
 }
 
 /** The next saga, teased: one chapter more each week, the others hidden, and the countdown to the release. */
-export function TeaserBanner() {
+export function TeaserBanner(props) { return shows('evenements') ? <TeaserBannerOn {...props} /> : null; }
+function TeaserBannerOn() {
   const now = useNow(1000);
   const [t, setT] = useState(null);
   useEffect(() => { api('GET', '/event').then(d => setT(d.teaser)).catch(() => {}); }, []);
@@ -192,7 +194,8 @@ export function TeaserBanner() {
 }
 
 /** In « Nous »: the event going on or the next one, with a live countdown; a tap goes to the collection. */
-export function EventHome({ onGo }) {
+export function EventHome(props) { return shows('evenements') ? <EventHomeOn {...props} /> : null; }
+function EventHomeOn({ onGo }) {
   const [d, setD] = useState(null);
   const now = useNow(1000);
   useEffect(() => { api('GET', '/event').then(setD).catch(() => {}); }, []);

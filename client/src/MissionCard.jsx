@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { TaxiRow } from './Taxi.jsx';
 import { distanceKm, fmtKm, fmtDate, initial, money, dueLabel, navApps, store, compressImage, eur, parseEuros, addToCalendar, loadImage } from './lib.js';
@@ -176,7 +177,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
             <button className="btn ghost" disabled={busy} onClick={() => addToCalendar('mission', m.id).catch(e => toast?.('Calendrier', e.message))}>Ajouter au calendrier</button>
           )}
         </div>
-        {m.status === 'open' && mineToDo && <button className="more" onClick={() => setStep('nav')}>🚕 Taxi ou autre appli</button>}
+        {m.status === 'open' && mineToDo && <button className="more" onClick={() => setStep('nav')}>{shows('taxi') ? '🚕 Taxi ou autre appli' : '🧭 Ouvrir dans une autre appli'}</button>}
       </>)}
       {(m.status === 'done' || m.status === 'validated') && !step && <Reactions m={m} me={me} nameOf={nameOf} busy={busy} onReact={onReact} />}
       {(m.status === 'open' || m.status === 'done') && !step && (iGave || mineToDo) && (

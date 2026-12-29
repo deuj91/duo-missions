@@ -51,7 +51,7 @@ function FoodSheet({ pet, d, onClose, onFeed, onBought }) {
   async function buy(f, n) {
     setBusy(true);
     try { const r = await api('POST', '/food/buy', { food: f.id, n }); onBought(f.id, r.n, r.coins); navigator.vibrate?.(15); toast(`${f.icon} ${f.name} ×${n}`, 'Rangé dans ton garde-manger'); }
-    catch (e) { toast(e.message, e.status === 402 ? 'Gagne des pièces en jouant, en tamponnant des lieux ou dans la boutique' : '', 'bad'); } finally { setBusy(false); }
+    catch (e) { toast(e.message, e.status === 402 ? 'Gagne des pièces en jouant ou dans la boutique' : '', 'bad'); } finally { setBusy(false); }
   }
   // a plain function, not a component: a component defined here would be a new type on every render, and the
   // list would be rebuilt under the finger (a tap on « Donner » could be lost while the room re-renders)
@@ -96,7 +96,7 @@ function Adopt({ d, onDone, onClose }) {
   async function adopt() {
     setBusy(true);
     try { const r = await api('POST', '/pets/adopt', { species: sp.id, name: name.trim() || undefined }); navigator.vibrate?.([20, 40, 20]); onDone(r.pet); }
-    catch (e) { toast(e.message, e.status === 402 ? 'Gagne des pièces en jouant, en tamponnant des lieux ou dans la boutique' : '', 'bad'); } finally { setBusy(false); }
+    catch (e) { toast(e.message, e.status === 402 ? 'Gagne des pièces en jouant ou dans la boutique' : '', 'bad'); } finally { setBusy(false); }
   }
   const go = k => { setI((i + k + d.species.length) % d.species.length); setName(''); };
   const [r, rc] = RAR[sp.r];

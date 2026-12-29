@@ -1,5 +1,7 @@
 /* What the Balisou assistant knows: how each part of the app works. Used as the AI's knowledge (with a key)
    and as a built-in answer finder (without one). Keep answers short, in plain French. */
+import { on } from './features.js';
+
 export const HELP = [
   { q: 'Comment donner une mission ?', k: 'mission donner créer nouvelle envoyer', a: 'Sur la carte, touche le « + » rose, choisis la personne, écris la mission (ou prends une idée), place-la en touchant la carte si besoin, puis « Envoyer la mission ».' },
   { q: 'Comment valider une mission ?', k: 'valider réussir terminer mission faite photo', a: 'Ouvre la mission puis « C\'est fait ». Si elle a un lieu, Balisou peut la valider tout seul quand tu y arrives. La personne qui l\'a donnée confirme.' },
@@ -16,9 +18,9 @@ export const HELP = [
   { q: 'Comment appeler ?', k: 'appel vidéo audio appeler', a: 'Dans une discussion à deux, touche 📞 (audio) ou 🎥 (vidéo) en haut.' },
   { q: 'Qu\'est-ce qu\'une série ?', k: 'série jours flamme streak ami', a: 'Quand toi et un ami vous écrivez chaque jour, une série commence : le logo Balisou doré affiche le nombre de jours. Un ⏳ prévient qu\'elle s\'arrête à minuit si personne n\'a écrit.' },
   { q: 'Comment marche le compteur de couple ?', k: 'compteur couple jours ensemble anniversaire', a: 'Dans « Nous », entre la date où vous vous êtes mis ensemble : les anneaux Balisou affichent vos jours ensemble, avec une fête à chaque date ronde.' },
-  { q: 'Comment marche la roue du jour ?', k: 'roue jour tourner lot', a: 'Dans « Nous » › « La roue du jour » : un tour par jour pour gagner des points, une mission surprise, un sticker rare ou un thème rare.' },
-  { q: 'Comment débloquer des thèmes ?', k: 'thèmes couleur cadre fond débloquer', a: 'Dans « Nous » › « Mes thèmes » : chaque couleur, cadre ou fond indique comment le gagner (missions, séries, paliers, roue). Tu peux aussi les acheter avec tes pièces Balisou.' },
-  { q: 'Que sont les pièces Balisou ?', k: 'pièces monnaie coins boutique acheter', a: 'Tu en gagnes en jouant (missions, collection, roue, calendrier, jours actifs). Tu les dépenses dans la Boutique Balisou (onglet « Nous ») : boosters de cartes, emotes animées, tenues d\'avatar, traînées, thèmes de carte, cadres de story, sonneries, couleurs et fonds.' },
+  { f: 'roue', q: 'Comment marche la roue du jour ?', k: 'roue jour tourner lot', a: 'Dans « Nous » › « La roue du jour » : un tour par jour pour gagner des points, une mission surprise, un sticker rare ou un thème rare.' },
+  { q: 'Comment débloquer des thèmes ?', k: 'thèmes couleur cadre fond débloquer', a: 'Dans « Nous » › « Mes thèmes » : chaque couleur, cadre ou fond indique comment le gagner (missions, séries). Tu peux aussi les acheter avec tes pièces Balisou.' },
+  { q: 'Que sont les pièces Balisou ?', k: 'pièces monnaie coins boutique acheter', a: 'Tu en gagnes en jouant (missions, collection, calendrier, jours actifs). Tu les dépenses dans la Boutique Balisou (onglet « Nous ») : boosters de cartes, emotes animées, tenues d\'avatar, traînées, thèmes de carte, cadres de story, sonneries, couleurs et fonds.' },
   { q: 'Qu\'est-ce que la collection ?', k: 'collection cartes classeur collectionner secrets séries', a: 'L\'onglet « Collection » : un classeur de 494 cartes en 17 séries. Les 48 cartes de base se débloquent en jouant, avec tes proches, à certaines dates ou en trouvant des secrets ; les 440 cartes des dix sagas (Dragons, Forêt enchantée, Abysses…) sortent des boosters. Chaque saga raconte une histoire en 44 chapitres : touche sa couverture pour la lire. Choisis une série en haut du classeur et glisse pour tourner les pages.' },
   { q: 'Comment avoir des boosters ?', k: 'booster boosters paquet cartes acheter thème', a: 'Un booster gratuit chaque jour dans « Collection », un en plus au 5e jour de la récompense quotidienne. Tu peux aussi en acheter avec tes pièces : Booster Néo, Booster Prestige, ou un booster à thème pour compléter une série (bouton « Boosters » du classeur, ou la boutique).' },
   { q: 'Comment trouver des cartes dans les lieux chics ?', k: 'hôtel restaurant lieu chic luxe trésor carte rare', a: 'Dans un grand hôtel ou un restaurant très bien noté, ouvre « Collection » : un trésor t\'attend (une carte rare ou mieux, épique ou mieux dans les lieux de prestige). Un trésor par lieu et par mois, trois par jour au maximum.' },
@@ -29,7 +31,7 @@ export const HELP = [
   { q: 'Comment écouter de la musique ?', k: 'musique spotify apple deezer youtube playlist', a: 'Colle un lien Spotify, Apple Music, Deezer ou YouTube dans une discussion : il devient un lecteur. Dans « Nous », « Notre playlist » garde votre playlist commune.' },
   { q: 'Comment mettre un statut ?', k: 'statut humeur au resto en sport', a: 'Réglages › « Mon statut » : choisis un statut (Au resto, En sport…) et sa durée. Il s\'efface tout seul.' },
   { q: 'Comment noter nos dates importantes ?', k: 'dates importantes anniversaire rappel carnet', a: 'Dans « Nous » › « Nos dates » : ajoute anniversaires et dates importantes, Balisou vous les rappelle la veille et le jour même, chaque année.' },
-  { q: 'Comment jouer à un mini-jeu ?', k: 'jeu morpion chifoumi pierre feuille ciseaux jouer', a: 'Dans une discussion : « + » › « Jeux », puis Morpion ou Pierre-feuille-ciseaux. Vous jouez chacun votre tour directement dans la discussion.' },
+  { f: 'jeux', q: 'Comment jouer à un mini-jeu ?', k: 'jeu morpion chifoumi pierre feuille ciseaux jouer', a: 'Dans une discussion : « + » › « Jeux », puis Morpion ou Pierre-feuille-ciseaux. Vous jouez chacun votre tour directement dans la discussion.' },
   { q: 'Comment envoyer un effet plein écran ?', k: 'effet plein écran coeurs confettis feu artifice', a: 'Dans une discussion : « + » › « Effets », puis choisis (cœurs, confettis, feu d\'artifice…). L\'effet remplit l\'écran de l\'autre quand il ouvre la discussion.' },
   { q: 'Comment changer de téléphone ?', k: 'transfert téléphone nouveau compte qr connexion', a: 'Sur l\'ancien téléphone : Réglages › « Transférer mon compte » affiche un QR code valable 5 minutes. Scanne-le avec le nouveau téléphone : tu es connecté·e, tout est là.' },
   { q: 'Comment inviter quelqu\'un ?', k: 'inviter ami lien code ajouter', a: 'Touche le bouton rond « Proches » au centre, puis « Inviter » : envoie le lien ou fais scanner le QR code. La personne arrive directement chez toi dans Balisou.' },
@@ -40,7 +42,7 @@ export const HELP = [
   { q: 'Que fait le bouton SOS ?', k: 'sos urgence danger alerte', a: 'Il envoie ta position et une alerte à tes contacts de confiance. Appelle aussi le 112 en cas de danger.' },
   { q: 'Pourquoi je ne reçois pas de notifications ?', k: 'notifications push alerte reçois', a: 'Vérifie Réglages › Notifications dans Balisou, et dans les réglages du téléphone que Balisou a le droit d\'envoyer des notifications.' },
   { q: 'Quelles sont les limites pour les 13–15 ans ?', k: 'âge ado mineur 13 15 contrôle parental', a: 'Pour les 13–15 ans : pas de profil public, pas d\'idées de sortie dans les bars, 100 amis au maximum et la position n\'est jamais partagée en lien public.' },
-];
+].filter(h => !h.f || on(h.f));
 // Built-in answer finder: the entries sharing the most words with the question
 export function findHelp(question, n = 3) {
   const words = String(question || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 2);

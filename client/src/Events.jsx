@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './lib.js';
@@ -86,7 +87,8 @@ function EventSheet({ d, onClose, onChanged }) {
 }
 
 /** The banner at the top of the collection: the event going on (with its countdown), or the next one. */
-export function EventBanner() {
+export function EventBanner(props) { return shows('evenements') ? <EventBannerOn {...props} /> : null; }
+function EventBannerOn() {
   const [d, setD] = useState(null);
   const [open, setOpen] = useState(false);
   const now = useNow();

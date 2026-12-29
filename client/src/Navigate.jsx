@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, navApps, store } from './lib.js';
 import { TaxiRow } from './Taxi.jsx';
@@ -181,7 +182,7 @@ export default function Navigate({ target, pos, accuracy = 0, onRoute, onClose, 
           ))}
         </div>
       )}
-      <button className="navi-others" onClick={() => setOthers(v => !v)} aria-expanded={others}>Taxi, autres applis</button>
+      <button className="navi-others" onClick={() => setOthers(v => !v)} aria-expanded={others}>{shows('taxi') ? 'Taxi, autres applis' : 'Autres applis'}</button>
       {others && (
         <div className="navi-apps" data-testid="navi-apps">
           <div className="navapps">{navApps().map(a => <a key={a.id} className="btn ghost sm" href={a.url(target)} target="_blank" rel="noreferrer" onClick={() => setOthers(false)}>{a.label}</a>)}</div>

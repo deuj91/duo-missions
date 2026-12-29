@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSwipeClose } from './gestures.js';
 import { loadImage, initial, COLORS, lookOf } from './lib.js';
@@ -95,7 +96,7 @@ export function Avatar({ user, size = 36, rel }) {
   let h = 0; for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
   const own = COLORS[user?.slot] || `hsl(${h} 80% 62%)`;
   const face = (
-    <span data-tier={user?.tier && user.tier !== 'bronze' ? user.tier : undefined} className={`avatar${url ? '' : ' noimg'}${lookOf(user?.id).frame ? ` fr ${lookOf(user?.id).frame}` : ''}`} style={{ width: size, height: size, borderColor: rel ? 'transparent' : own, fontSize: size * 0.45, '--av': own, '--av2': `hsl(${(h + 50) % 360} 75% 42%)` }}>
+    <span data-tier={shows('fidelite') && user?.tier && user.tier !== 'bronze' ? user.tier : undefined} className={`avatar${url ? '' : ' noimg'}${lookOf(user?.id).frame ? ` fr ${lookOf(user?.id).frame}` : ''}`} style={{ width: size, height: size, borderColor: rel ? 'transparent' : own, fontSize: size * 0.45, '--av': own, '--av2': `hsl(${(h + 50) % 360} 75% 42%)` }}>
       {url ? <img src={url} alt="" /> : initial(user?.name)}
     </span>
   );

@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { PlaylistCard } from './Music.jsx';
 import Hub from './Hub.jsx';
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -971,7 +972,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           onRename={name => act(() => api('PATCH', '/me', { name }), () => toast('Prénom enregistré', ''))}
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
           extra={<SosSettings state={state} toast={toast} onMe={reload} />}
-          apps={<DeliverySettings />}
+          apps={shows('livraison') ? <DeliverySettings /> : null}
           onLogout={() => setAsk({ text: 'Te déconnecter de Balisou sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} onDeleted={logout} />
       </Sheet>
 

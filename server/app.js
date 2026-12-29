@@ -33,6 +33,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, levelOf, calendarOf, COIN_PACKS, coinPack, euros } from '../shared/extras.js';
 import { HELP, findHelp } from '../shared/help.js';
 import { joinPage, joinScript } from './pages/join.js';
+import { on as shows } from '../shared/features.js';
 import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
@@ -2049,7 +2050,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     // a sticker of Balisou's own set, or a GIF from GIPHY
     const st = b.sticker ? stickerOf(String(b.sticker)) : null;
     if (b.sticker && !st) fail(400, 'Sticker inconnu');
-    if (st?.tier && tierIndex(await tierNow(user.id)) < tierIndex(st.tier)) fail(403, `Sticker réservé au palier ${TIERS[tierIndex(st.tier)].name}`);
+    if (shows('fidelite') && st?.tier && tierIndex(await tierNow(user.id)) < tierIndex(st.tier)) fail(403, `Sticker réservé au palier ${TIERS[tierIndex(st.tier)].name}`);
     if (st?.rare && !(await ownedOf(user.id)).has(`sticker-${st.id}`)) fail(403, 'Sticker rare : à gagner à la roue du jour');
     let gif = null;
     if (b.gif) {
@@ -2199,6 +2200,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
   /* ---------- loyalty: points over the last 90 days → a tier (Bronze → Couronne), its looks and its room ---------- */
   const loyaltyCache = new Map(); // userId -> { at, data }
   async function loyaltyOf(uid, fresh = false) {
+    if (!shows('fidelite')) return { score: 0, tier: 'bronze', next: null, parts: {}, lifetime: 0 };
     const hit = loyaltyCache.get(uid);
     if (!fresh && hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
     const since = `now() - interval '90 days'`;
@@ -3345,7 +3347,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       const left = STICKERS.filter(x => x.rare && !owned.has(`sticker-${x.id}`));
       if (left.length) { const st = left[crypto.randomInt(left.length)]; prize.sticker = { id: st.id, e: st.e, t: st.t }; } else prize.kind = 'p25';
     } else if (kind === 'theme') {
-      const left = UNLOCKS.filter(u => u.need.wheel && !owned.has(u.id));
+      const left = UNLOCKS.filter(u => u.rare && !owned.has(u.id));
       if (left.length) { const u = left[crypto.randomInt(left.length)]; prize.unlock = { id: u.id, name: u.name, kind: u.kind, key: u.key }; } else prize.kind = 'p50';
     } else if (kind === 'mission') prize.mission = WHEEL_MISSIONS[crypto.randomInt(WHEEL_MISSIONS.length)];
     prize.points = PTS[prize.kind] || 0;
@@ -3397,7 +3399,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [x] = await db.query(`SELECT (SELECT count(*) FROM missions WHERE to_user=$1 AND status='validated') AS did,
       (SELECT count(*) FROM missions WHERE from_user=$1 AND to_user<>$1 AND status='validated') AS gave,
       (SELECT COALESCE(max(best),0) FROM streak_best WHERE a=$1 OR b=$1) AS streak`, [u.id]);
-    const tier = TIERS[tierIndex((await loyaltyOf(u.id)).tier)];
+    const tier = shows('fidelite') ? TIERS[tierIndex((await loyaltyOf(u.id)).tier)] : null;
     const owned = await ownedOf(u.id);
     const look = JSON.parse(u.look || '{}');
     const badges = UNLOCKS.filter(x2 => owned.has(x2.id)).map(x2 => x2.name);
@@ -3408,7 +3410,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     const [{ trips }] = await db.query('SELECT count(*)::int AS trips FROM travel_cards WHERE user_id=$1', [u.id]);
     const sagaTitles = (await db.query('SELECT saga FROM saga_rewards WHERE user_id=$1', [u.id])).map(r => TITLES.find(t => t.saga === r.saga)?.name).filter(Boolean);
     const sagas = SERIES.filter(sr => sr.futur).map(sr => ({ icon: sr.icon, name: sr.name, got: sr.items.filter(p => found.has(p.id)).length, total: sr.items.length }));
-    const collector = { found: found.size, total: sagas.reduce((n, x) => n + x.total, 0), legend: ALL_PIECES.filter(p => p.futur && p.r === 'legendaire' && found.has(p.id)).length, prism, ev, trips, tripsTotal: PLACES.length, sagas, titles: sagaTitles };
+    const collector = { found: found.size, total: sagas.reduce((n, x) => n + x.total, 0), legend: ALL_PIECES.filter(p => p.futur && p.r === 'legendaire' && found.has(p.id)).length, prism, ev, trips, showEv: shows('evenements'), showTrips: shows('voyages'), tripsTotal: PLACES.length, sagas, titles: sagaTitles };
     res.type('html').send(profilePage({ name: u.name, handle: u.handle, tier, frame: look.frame || null, since: iso(u.created_at), title: titleOf(u.title)?.name || null,
       stats: { did: Number(x.did), gave: Number(x.gave), streak: Number(x.streak) }, badges, collector, add: `/i/${await inviteCode(u)}`, origin: `${req.protocol}://${req.get('host')}`,
       showcase: await Promise.all((u.showcase ? JSON.parse(u.showcase) : []).map(async id => {
@@ -5496,7 +5498,7 @@ ${helpText}`;
       if (st.length) { const s = st[crypto.randomInt(st.length)]; prize.sticker = { id: s.id, e: s.e, t: s.t }; }
     }
     if (last) {
-      const th = UNLOCKS.filter(u => u.need.wheel && !owned.has(u.id));
+      const th = UNLOCKS.filter(u => u.rare && !owned.has(u.id));
       if (th.length) { const u = th[crypto.randomInt(th.length)]; prize.unlock = { id: u.id, name: u.name }; }
     }
     const [ins] = await db.query('INSERT INTO calendar_opens(user_id, key, prize) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING key', [req.user.id, key, JSON.stringify(prize)]);

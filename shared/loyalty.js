@@ -2,6 +2,8 @@
 // Each tier unlocks looks (a ring around your photo, stickers, themes) and more room (places, stories, videos).
 // Shared by the server (limits, checks) and the app (the card, the locks).
 
+import { on } from './features.js';
+
 export const TIERS = [
   { id: 'bronze', name: 'Bronze', icon: '🥉', min: 0, color: '#d08a4c' },
   { id: 'argent', name: 'Argent', icon: '🥈', min: 250, color: '#c9d3e6' },
@@ -20,7 +22,9 @@ export const PERKS = {
   diamant: { places: 50, storySecs: 60, storyHours: 48 },
   legende: { places: 100, storySecs: 60, storyHours: 48 },
 };
-export const perksOf = id => PERKS[id] || PERKS.bronze;
+// without tiers, everyone has the room
+const OPEN = { places: 100, storySecs: 60, storyHours: 24 };
+export const perksOf = id => (on('fidelite') ? PERKS[id] || PERKS.bronze : OPEN);
 
 // the list shown in the app: what unlocks at which tier
 export const UNLOCKS = [

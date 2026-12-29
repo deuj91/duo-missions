@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useMemo } from 'react';
 import { store } from './lib.js';
 import { MOODS } from '../../shared/moods.js';
@@ -95,7 +96,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
     <div className="view duo friend-duo" tabIndex={-1}>
       <StoriesBar me={me} />
       <AvatarCard me={me} partner={duo} />
-      <Parcours panes={{ saison: season, fidelite: <LoyaltyCard />, titres: <TitlesRow /> }} />
+      <Parcours panes={{ saison: season, fidelite: shows('fidelite') ? <LoyaltyCard /> : null, titres: <TitlesRow /> }} />
       <CalendarRow />
       <div className="nous-tiles">
         <WheelRow />
@@ -123,7 +124,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
           </button>
         ))}
       </div>
-      <div className="think-row"><div className="think-btns"><ThinkButton user={duo} /><button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button><button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div>
+      <div className="think-row"><div className="think-btns"><ThinkButton user={duo} />{shows('michemin') && <button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button>}<button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div>
       {recap}
       <section className="nowcard fd-info" aria-label={`À propos de ${duo.name}`}>
         <h3>{duo.name}</h3>

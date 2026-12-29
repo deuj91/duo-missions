@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { countryOf } from './Delivery.jsx';
 import { reverseGeocode } from './lib.js';
@@ -37,7 +38,8 @@ function go(k, p, toast, found) {
 }
 
 /** a row of taxi apps for this place (lat, lng, name, address?) */
-export function TaxiRow({ place, toast, label = 'Y aller en taxi' }) {
+export function TaxiRow(props) { return shows('taxi') ? <TaxiRowOn {...props} /> : null; }
+function TaxiRowOn({ place, toast, label = 'Y aller en taxi' }) {
   const ok = !!place && Number.isFinite(+place.lat) && Number.isFinite(+place.lng);
   const p = ok ? { ...place, lat: +place.lat, lng: +place.lng } : null;
   const generic = ok && !p.address && GENERIC.has(String(p.name || '').trim().toLowerCase());

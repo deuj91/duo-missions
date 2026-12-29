@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MusicPlayer } from './Music.jsx';
 import { musicOf } from '../../shared/music.js';
@@ -109,9 +110,9 @@ function StickerPanel({ onSticker, onGif, onClose, tier = 'bronze' }) {
         <div className="stk-grid">{STICKERS.map(st => {
           const owned = window.__looveWho?.owned || [];
           const rareLocked = st.rare && !owned.includes(`sticker-${st.id}`);
-          const locked = rareLocked || (st.tier && tierIndex(tier) < tierIndex(st.tier));
-          const why = rareLocked ? 'Roue' : st.tier ? TIERS[tierIndex(st.tier)].name : '';
-          return <button key={st.id} type="button" className={`${locked ? 'locked' : ''}${st.rare ? ' rare' : ''}`} disabled={locked} onClick={() => onSticker(st.id)} aria-label={locked ? (rareLocked ? `Sticker rare ${st.t}, à gagner à la roue du jour` : `Sticker ${st.t}, débloqué au palier ${why}`) : `Sticker ${st.t}`}><Sticker id={st.id} />{locked && <span className="stk-lock">🔒 {why}</span>}</button>;
+          const locked = rareLocked || (shows('fidelite') && st.tier && tierIndex(tier) < tierIndex(st.tier));
+          const why = rareLocked ? (shows('roue') ? 'Roue' : 'Boutique') : st.tier ? TIERS[tierIndex(st.tier)].name : '';
+          return <button key={st.id} type="button" className={`${locked ? 'locked' : ''}${st.rare ? ' rare' : ''}`} disabled={locked} onClick={() => onSticker(st.id)} aria-label={locked ? (rareLocked ? shows('roue') ? `Sticker rare ${st.t}, à gagner à la roue du jour` : `Sticker rare ${st.t}, dans la boutique` : `Sticker ${st.t}, débloqué au palier ${why}`) : `Sticker ${st.t}`}><Sticker id={st.id} />{locked && <span className="stk-lock">🔒 {why}</span>}</button>;
         })}</div>
       ) : (
         <>
@@ -612,12 +613,12 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       )}
       {tray && (
         <div className="chat-tray" role="group" aria-label="Options du message">
-          {group && <button type="button" onClick={() => { setTray(false); setPollEdit({ q: '', options: ['', ''] }); }}><span>📊</span>Sondage</button>}
+          {group && shows('sondages') && <button type="button" onClick={() => { setTray(false); setPollEdit({ q: '', options: ['', ''] }); }}><span>📊</span>Sondage</button>}
           <button type="button" onClick={() => { setTray(false); photoIn.current?.click(); }}><span>📷</span>Photo</button>
           <button type="button" onClick={() => { setTray(false); setStk(true); }}><span>🎨</span>Stickers</button>
           <button type="button" onClick={() => { setTray(false); setLivePick(true); }} data-testid="tray-live"><span>📍</span>Position</button>
           <button type="button" onClick={() => { setTray(false); const d = new Date(Date.now() + 5400e3); d.setMinutes(0, 0, 0); setSchedEdit({ at: toLocal(d) }); /* the next round hour at least 30 min away (at 18:59, not 19:00) */ }}><span>🕓</span>Programmer</button>
-          {!group && <button type="button" onClick={() => { setTray(false); setFun('game'); }} data-testid="tray-game"><span>🎮</span>Jeux</button>}
+          {!group && shows('jeux') && <button type="button" onClick={() => { setTray(false); setFun('game'); }} data-testid="tray-game"><span>🎮</span>Jeux</button>}
           <button type="button" onClick={() => { setTray(false); setFun('effect'); }} data-testid="tray-fx"><span>✨</span>Effets</button>
         </div>
       )}
