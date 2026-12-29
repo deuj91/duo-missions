@@ -5,7 +5,7 @@ import { createPet } from './pet3d.js';
 import { CardArt, hasArt } from './cardArt.jsx';
 import { usePhotos } from './cardPhoto.js';
 
-/* « Compagnon »: my fantastic creature in 3D. I feed it (fantastic food, bought with Duoove coins), play with it,
+/* « Compagnon »: my fantastic creature in 3D. I feed it (fantastic food, bought with Balisou coins), play with it,
    cuddle it, let it nap; it grows when it is well looked after. I can adopt others, and leave one with someone close
    who accepts to look after it. */
 const toast = (t, b = '', k = '') => window.dispatchEvent(new CustomEvent('dm-toast', { detail: { t, b, k } }));

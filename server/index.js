@@ -9,7 +9,7 @@ import { setupPush } from './push.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.PORT) || 3000;
 
-// the old address once Duoove has moved: everything points to the new one, and the old installed app cleans itself up
+// the old address once Balisou has moved: everything points to the new one, and the old installed app cleans itself up
 const moved = (process.env.REDIRECT_TO || '').replace(/\/+$/, '');
 if (moved) {
   const http = await import('node:http');
@@ -23,10 +23,10 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); return res.end(swGone); }
     if (url.pathname === '/api/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":true,"moved":true}'); }
-    if (url.pathname.startsWith('/api/')) { res.writeHead(410, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: `Duoove a déménagé : ouvre ${moved}`, moved })); }
+    if (url.pathname.startsWith('/api/')) { res.writeHead(410, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: `Balisou a déménagé : ouvre ${moved}`, moved })); }
     res.writeHead(301, { location: moved + url.pathname + url.search, 'cache-control': 'no-store' });
     res.end();
-  }).listen(port, () => console.log(`Duoove a déménagé vers ${moved} (port ${port})`));
+  }).listen(port, () => console.log(`Balisou a déménagé vers ${moved} (port ${port})`));
 } else {
   await start();
 }
@@ -53,7 +53,7 @@ const push = await setupPush(db, { apns });
 // DWELL_MS / OVERPASS_URL only exist for the browser tests (fake place lookup, short stay)
 const app = createApp({ db, secret, push, staticDir: path.join(root, 'dist'),
   dwellMs: Number(process.env.DWELL_MS) || undefined, overpassUrl: process.env.OVERPASS_URL || undefined, placesBase: process.env.PLACES_BASE || undefined });
-const server = app.listen(port, () => console.log(`Duoove sur http://localhost:${port} (base : ${db.kind})`));
+const server = app.listen(port, () => console.log(`Balisou sur http://localhost:${port} (base : ${db.kind})`));
 
 const stop = async () => {
   app.locals.stop?.();

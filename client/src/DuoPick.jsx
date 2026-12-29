@@ -51,7 +51,7 @@ export function DuoPicker({ people, duo, onChoose, onInvite }) {
         ))}
       </ul>
       {people.length < 2 && <p className="muted small">Ajoute des amis pour former d'autres duos.</p>}
-      <button type="button" className="btn ghost" onClick={onInvite}>Inviter un ami sur Duoove</button>
+      <button type="button" className="btn ghost" onClick={onInvite}>Inviter un ami sur Balisou</button>
     </div>
   );
 }
@@ -139,7 +139,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
   );
 }
 
-/* « Nous » before anyone: Duoove is played with someone */
+/* « Nous » before anyone: Balisou is played with someone */
 export function NoDuo({ me }) {
   const go = (name, detail) => window.dispatchEvent(new CustomEvent(name, detail ? { detail } : undefined));
   return (
@@ -152,7 +152,7 @@ export function NoDuo({ me }) {
         </div>
       </section>
       <section className="nowcard nd-card">
-        <h3>Duoove se joue à deux</h3>
+        <h3>Balisou se joue à deux</h3>
         <p className="muted">Ton couple, un ami, une amie, ta sœur… Invite quelqu'un : vous vous enverrez des missions sur la carte, avec des points à gagner.</p>
         <button className="btn" onClick={() => go('dm-people', { pane: 'invite' })}>Inviter un proche</button>
         <button className="btn ghost" onClick={() => go('dm-pair')}>Former mon couple</button>

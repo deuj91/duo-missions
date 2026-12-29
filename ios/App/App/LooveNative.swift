@@ -7,7 +7,7 @@ import LocalAuthentication
 import ActivityKit
 #endif
 
-/// Duoove's own native bridge: « Continuer avec Apple », and the trips followed live on the lock screen.
+/// Balisou's own native bridge: « Continuer avec Apple », and the trips followed live on the lock screen.
 /// The JS side is client/src/native.js (registerPlugin('LooveNative')).
 @objc(LooveNativePlugin)
 public class LooveNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
@@ -77,8 +77,8 @@ public class LooveNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationCont
 
     @objc func biometry(_ call: CAPPluginCall) {
         let ctx = LAContext()
-        ctx.localizedFallbackTitle = "Code Duoove"
-        ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: call.getString("reason") ?? "Déverrouiller Duoove") { ok, _ in
+        ctx.localizedFallbackTitle = "Code Balisou"
+        ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: call.getString("reason") ?? "Déverrouiller Balisou") { ok, _ in
             call.resolve(["ok": ok])
         }
     }

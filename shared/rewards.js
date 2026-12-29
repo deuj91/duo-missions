@@ -1,5 +1,5 @@
 /* v16: rewards bought with coins (or free): animated emotes, story frames, map themes, trails on the map,
-   Duoove ringtones, the couple's avatars and their outfits. Everything bought stays forever. */
+   Balisou ringtones, the couple's avatars and their outfits. Everything bought stays forever. */
 
 // animated emotes, sent full screen in a conversation (the first two are free)
 export const EMOTES = [
@@ -44,7 +44,7 @@ export const trailOf = id => TRAILS.find(t => t.id === id) || null;
 
 // ringtones for calls and the duo's notifications (synthesised in the app: original sounds)
 export const RINGTONES = [
-  { id: 'loove', t: 'Duoove' },
+  { id: 'loove', t: 'Balisou' },
   { id: 'cristal', t: 'Cristal', price: 120 },
   { id: 'bulles', t: 'Bulles', price: 120 },
   { id: 'synth', t: 'Synthwave', price: 150 },

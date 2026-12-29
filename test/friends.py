@@ -1,4 +1,4 @@
-"""Duoove sans couple : deux amis s'envoient une mission (carte, missions, « Nous »), un nouveau venu seul
+"""Balisou sans couple : deux amis s'envoient une mission (carte, missions, « Nous »), un nouveau venu seul
 voit l'app complète et un + qui invite. Run after `npm run build`:  python3 test/friends.py"""
 import asyncio, json, os, re, subprocess, tempfile, time, urllib.request
 from pathlib import Path
@@ -179,7 +179,7 @@ async def main():
             solo = await open_as(otok, "solo")
             await expect(solo.locator(".duo-title .dt-name")).to_have_text("Solo")
             await solo.get_by_test_id("people-btn").click(); await solo.get_by_test_id("open-nous").click()
-            await expect(solo.locator(".noduo")).to_contain_text("Duoove se joue à deux")
+            await expect(solo.locator(".noduo")).to_contain_text("Balisou se joue à deux")
             await solo.screenshot(path="/tmp/friends_solo.png")
             await solo.locator(".tabs [role=tab]", has_text="Carte").click()
             await solo.get_by_role("button", name="Inviter un proche").click()

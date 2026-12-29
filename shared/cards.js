@@ -66,7 +66,7 @@ export const LOGIN_TRACK = [
 
 // titles shown under your name; earned by playing
 export const TITLES = [
-  { id: 'recrue', name: 'Nouvelle recrue', how: 'Bienvenue sur Duoove' },
+  { id: 'recrue', name: 'Première étincelle', how: 'Bienvenue sur Balisou' },
   { id: 'aventurier', name: 'Aventurier', how: '25 missions réussies' },
   { id: 'collectionneur', name: 'Collectionneur', how: '24 cartes dans ton classeur' },
   { id: 'maitre', name: 'Maître du classeur', how: 'Les 48 cartes de base' },
@@ -81,7 +81,7 @@ export const TITLES = [
   { id: 'ami', name: 'Ami en or', how: 'Une série de 30 jours avec un ami' },
   { id: 'romantique', name: 'Grand romantique', how: '10 rendez-vous acceptés' },
   { id: 'agent', name: 'Agent spécial', how: 'Palier 4 du passe de saison' },
-  { id: 'legende', name: 'Légende de la ville', how: 'Palier 9 du passe de saison' },
+  { id: 'legende', name: 'Étoile de la ville', how: 'Palier 9 du passe de saison' },
   { id: 'prisme', name: 'Éclat prismatique', how: 'Une carte prismatique' },
   // one per saga, for whoever completes it (the 44 chapters)
   { id: 'saga-vaisseaux', name: 'Dompteur de dragons', how: 'La Saga des Dragons complète', saga: 'vaisseaux' },

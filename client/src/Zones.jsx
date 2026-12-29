@@ -60,7 +60,7 @@ function ZoneForm({ c, zone, busyAct, onDone }) {
         <button className="btn ghost" onClick={onDone}>Annuler</button>
         <button className="btn" disabled={!spot || !name.trim()} onClick={save}>{zone ? 'Enregistrer' : 'Ajouter ce lieu'}</button>
       </div>
-      <p className="muted small">📡 Détecté par le GPS quand Duoove reçoit ta position (appli ouverte, ou appli iPhone même fermée).</p>
+      <p className="muted small">📡 Détecté par le GPS quand Balisou reçoit ta position (appli ouverte, ou appli iPhone même fermée).</p>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { usePhotos, photoUrl, hasPhoto } from './cardPhoto.js';
 // the cards whose hero was cut out of the painting (client/public/cuts/<id>.webp)
 const CUTS = new Set(['f-vaisseaux-44', 'f-glitch-15', 'f-bio-30', 'f-holo-15', 'e-givre-03', 'e-coeurs-03']);
 
-/* Duoove's own card illustrations (original vector art). Every drawing is made of layers that move:
+/* Balisou's own card illustrations (original vector art). Every drawing is made of layers that move:
    a halo that breathes, the subject that floats above its shadow, a light that sweeps, sparkles.
    Gradient ids are made unique per card (useId), since many cards share the page. */
 

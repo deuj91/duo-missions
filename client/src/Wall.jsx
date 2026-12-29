@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, compressImage, loadImage } from './lib.js';
 import { lockedWall } from '../../shared/unlocks.js';
 
-/* Chat wallpapers: original ready-made themes (drawn for Duoove) or a photo from the phone, per conversation or for all */
+/* Chat wallpapers: original ready-made themes (drawn for Balisou) or a photo from the phone, per conversation or for all */
 export const WALLS = [
   ['vice', 'Coucher Vice'], ['nuit', 'Nuit étoilée'], ['coeurs', 'Cœurs'], ['ocean', 'Océan'], ['aurore', 'Aurore'], ['neon', 'Néon'],
   ['galaxie', 'Galaxie'], ['montagnes', 'Montagnes'], ['motifs', 'Petits dessins'], ['plage', 'Plage'], ['pastel', 'Pastel'], ['confettis', 'Confettis'],

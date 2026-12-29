@@ -1,4 +1,4 @@
-"""Duoove v11 dans de vrais navigateurs : intro et accueil, année de naissance (13 ans), page d'aide qu'on peut quitter,
+"""Balisou v11 dans de vrais navigateurs : intro et accueil, année de naissance (13 ans), page d'aide qu'on peut quitter,
 réponses citées, stickers, messages programmés, stories (photo, like, réponse), appel vidéo entre deux téléphones,
 fidélité, et l'app en espagnol, grec et arabe. Run after `npm run build`:  python3 test/v11.py"""
 import asyncio, os, subprocess, time, json, urllib.request, urllib.parse, re, tempfile, base64, sys
@@ -56,9 +56,9 @@ async def main():
             await expect(g.locator(".tabs")).to_be_visible(timeout=20000)
             assert api("POST", "/api/auth/register", {"email": "kid@v11.fr", "name": "Kid", "password": "motdepasse1", "birthDate": "01-01", "birthYear": time.localtime().tm_year - 10})[0] == 403
 
-            print("• Page Confidentialité et aide : un bouton ramène dans Duoove")
+            print("• Page Confidentialité et aide : un bouton ramène dans Balisou")
             await g.goto(URL + "/confidentialite")
-            await g.get_by_role("link", name="‹ Retour à Duoove").first.click()
+            await g.get_by_role("link", name="‹ Retour à Balisou").first.click()
             await expect(g.locator(".tabs")).to_be_visible(timeout=20000)
             await c0.close()
 

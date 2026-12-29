@@ -28,9 +28,9 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
     } catch (e) { toast(e.message, '', 'bad'); } finally { setPBusy(false); }
   }
   async function share() {
-    const text = `Rejoins-moi sur Duoove : ${invite}`;
+    const text = `Rejoins-moi sur Balisou : ${invite}`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Duoove', text, url: invite });
+      if (navigator.share) await navigator.share({ title: 'Balisou', text, url: invite });
       else { await navigator.clipboard.writeText(text); toast('Lien copié', ''); }
     } catch { /* cancelled */ }
   }
@@ -97,7 +97,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         {isIOS && !isStandalone() && (
           <div className="hint">
             <b>Installe l'app sur ton iPhone</b>
-            <p>Dans Safari : Partager, puis « Sur l'écran d'accueil ». Duoove s'ouvre alors en plein écran et peut t'envoyer des notifications.</p>
+            <p>Dans Safari : Partager, puis « Sur l'écran d'accueil ». Balisou s'ouvre alors en plein écran et peut t'envoyer des notifications.</p>
           </div>
         )}
       </section>
@@ -122,7 +122,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <p className="muted">{me.email}</p>
         <TransferSetting />
         <div className="setting">
-          <span><b>🤖 Aide et assistant</b><small>Une question sur Duoove ? L'assistant te répond tout de suite.</small></span>
+          <span><b>🤖 Aide et assistant</b><small>Une question sur Balisou ? L'assistant te répond tout de suite.</small></span>
           <button className="btn sm" onClick={() => window.dispatchEvent(new Event('dm-assistant-open'))} data-testid="assistant-open">Demander</button>
         </div>
         <div className="row tight">
@@ -173,18 +173,18 @@ function LangSetting() {
   );
 }
 
-/* Radio Duoove: the jingle and the voice-over that tell what happens */
+/* Radio Balisou: the jingle and the voice-over that tell what happens */
 function RadioSetting() {
   const [on, setOn] = useState(radioOn());
   return (
     <div className="setting">
-      <span><b>📻 Radio Duoove</b><small>Un jingle et une voix-off façon radio de jeu vidéo annoncent les missions, les « Pense à toi » et les victoires, quand l'app est ouverte.</small></span>
+      <span><b>📻 Radio Balisou</b><small>Un jingle et une voix-off façon radio de jeu vidéo annoncent les missions, les « Pense à toi » et les victoires, quand l'app est ouverte.</small></span>
       <button className={`btn sm${on ? ' ghost' : ''}`} aria-pressed={on} onClick={() => { setRadio(!on); setOn(!on); if (!on) setTimeout(() => radio('won', { points: '3 pts' }), 50); }}>{on ? 'Couper' : 'Allumer'}</button>
     </div>
   );
 }
 
-/* « Santé de l'app » (admins only): who uses Duoove, and every crash seen, grouped */
+/* « Santé de l'app » (admins only): who uses Balisou, and every crash seen, grouped */
 function Health({ toast }) {
   const [h, setH] = useState(null);
   const [open, setOpen] = useState(null);

@@ -1,4 +1,4 @@
-// Duoove's loyalty programme: the more you play over time (the last 90 days), the higher your tier.
+// Balisou's loyalty programme: the more you play over time (the last 90 days), the higher your tier.
 // Each tier unlocks looks (a ring around your photo, stickers, themes) and more room (places, stories, videos).
 // Shared by the server (limits, checks) and the app (the card, the locks).
 
@@ -7,7 +7,7 @@ export const TIERS = [
   { id: 'argent', name: 'Argent', icon: '🥈', min: 250, color: '#c9d3e6' },
   { id: 'or', name: 'Or', icon: '🥇', min: 800, color: '#ffc94a' },
   { id: 'diamant', name: 'Diamant', icon: '💎', min: 1800, color: '#7fe3ff' },
-  { id: 'legende', name: 'Légende', icon: '👑', min: 3500, color: '#ff4f9a' },
+  { id: 'legende', name: 'Couronne', icon: '👑', min: 3500, color: '#ff4f9a' },
 ];
 export const tierIndex = id => Math.max(0, TIERS.findIndex(t => t.id === id));
 export function tierOf(score) { let t = TIERS[0]; for (const x of TIERS) if (score >= x.min) t = x; return t; }

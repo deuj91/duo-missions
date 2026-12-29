@@ -311,7 +311,7 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast, o
       </section>
     )}
     <section className="pp-sec invite-cta">
-      <button className="btn wide" onClick={() => setPane({ kind: 'invite' })}>Inviter des proches sur Duoove 💌</button>
+      <button className="btn wide" onClick={() => setPane({ kind: 'invite' })}>Inviter des proches sur Balisou 💌</button>
     </section>
     <span hidden>{String(!!act)}</span>
   </>);
@@ -447,7 +447,7 @@ function Invite({ me, busyAct }) {
   const [err, setErr] = useState('');
   useEffect(() => { api('GET', '/invite').then(d => setCode(d.code)).catch(e => setErr(e.message)); }, []);
   const url = code ? `${location.origin}/i/${code}` : '';
-  const text = `${me.name} t'invite sur Duoove 💌 Un booster de cartes offert pour toi et moi : ${url}`;
+  const text = `${me.name} t'invite sur Balisou 💌 Un booster de cartes offert pour toi et moi : ${url}`;
   return (
     <div className="pp-form invite">
       <p className="state">Envoie ce lien : en l'ouvrant, la personne crée son compte et rejoint ton cercle d'amis.</p>
@@ -460,7 +460,7 @@ function Invite({ me, busyAct }) {
       )}
       <div className="row">
         <button className="btn" disabled={!code} onClick={async () => {
-          try { if (navigator.share) await navigator.share({ title: 'Duoove', text, url }); else { await navigator.clipboard.writeText(text); setCopied(true); } } catch { /* cancelled */ }
+          try { if (navigator.share) await navigator.share({ title: 'Balisou', text, url }); else { await navigator.clipboard.writeText(text); setCopied(true); } } catch { /* cancelled */ }
         }}>Partager le lien</button>
         <button className="btn ghost" disabled={!code} onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setErr('Copie impossible : sélectionne le lien'); } }}>{copied ? 'Copié ✓' : 'Copier'}</button>
         <button className="btn ghost" disabled={!code} aria-pressed={qr} onClick={() => setQr(v => !v)}>{qr ? 'Masquer le QR' : 'QR code'}</button>
@@ -552,7 +552,7 @@ export function InviteAccept({ state, reload, toast }) {
     <div className="confirm" role="alertdialog" aria-modal="true" aria-labelledby="inv-t">
       <div className="confirm-box invite-box">
         <h2 id="inv-t">{inv.name} t'invite 💌</h2>
-        <p>Ajouter {inv.name} à tes proches sur Duoove ? Vous pourrez discuter, partager vos humeurs et vous proposer des activités.</p>
+        <p>Ajouter {inv.name} à tes proches sur Balisou ? Vous pourrez discuter, partager vos humeurs et vous proposer des activités.</p>
         <div className="row">
           <button className="btn ghost" onClick={clear}>Non merci</button>
           <button className="btn" onClick={async () => {
@@ -699,7 +699,7 @@ const G = {
   sms: 'M5 4h14v12H8l-3 3zM8 9h8M8 12h5',
   mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
 };
-// one simple line icon each, in Duoove's colours (the networks' own logos are their trademarks)
+// one simple line icon each, in Balisou's colours (the networks' own logos are their trademarks)
 const NETS = (url, text) => [
   { id: 'wa', label: 'WhatsApp', g: G.bubble, c: '#1fa463', href: `https://wa.me/?text=${encodeURIComponent(text)}` },
   { id: 'ms', label: 'Messenger', g: G.dots, c: '#4e6cff', href: `fb-messenger://share/?link=${encodeURIComponent(url)}` },
@@ -708,15 +708,15 @@ const NETS = (url, text) => [
   { id: 'tt', label: 'TikTok', g: G.note, c: '#2a2f45', href: 'snssdk1233://', copy: true },
   { id: 'tg', label: 'Telegram', g: G.send, c: '#2a8fd1', href: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text.replace(url, '').trim())}` },
   { id: 'sms', label: 'SMS', g: G.sms, c: '#7a5cff', href: `sms:&body=${encodeURIComponent(text)}` },
-  { id: 'mail', label: 'E-mail', g: G.mail, c: '#e2694a', href: `mailto:?subject=${encodeURIComponent('Rejoins-moi sur Duoove 💌')}&body=${encodeURIComponent(text)}` },
+  { id: 'mail', label: 'E-mail', g: G.mail, c: '#e2694a', href: `mailto:?subject=${encodeURIComponent('Rejoins-moi sur Balisou 💌')}&body=${encodeURIComponent(text)}` },
 ];
 
-/* the phone's contacts: who already uses Duoove (only where the phone lets a web app ask: Android with Chrome) */
+/* the phone's contacts: who already uses Balisou (only where the phone lets a web app ask: Android with Chrome) */
 function Contacts({ busyAct }) {
   const can = typeof navigator !== 'undefined' && 'contacts' in navigator && 'ContactsManager' in window;
   const [found, setFound] = useState(null);
   const [sent, setSent] = useState([]);
-  if (!can) return <p className="muted small">📇 Retrouver tes contacts du téléphone : disponible sur Android, et sur iPhone avec l'appli Duoove native.</p>;
+  if (!can) return <p className="muted small">📇 Retrouver tes contacts du téléphone : disponible sur Android, et sur iPhone avec l'appli Balisou native.</p>;
   return (
     <div className="contacts">
       <button className="btn ghost wide" onClick={async () => {
@@ -726,14 +726,14 @@ function Contacts({ busyAct }) {
           const r = await api('POST', '/contacts/match', { emails });
           setFound(r.found);
         } catch { /* closed */ }
-      }}>📇 Retrouver mes contacts sur Duoove</button>
+      }}>📇 Retrouver mes contacts sur Balisou</button>
       {found && (found.length ? (
         <ul className="members">{found.map(u => (
           <li key={u.id}><Avatar user={u} size={30} /><span className="pp-tx"><b>{u.name}</b><small>{u.email}</small></span>
             {u.friend ? <small>Déjà ami·e</small> : <button className="btn sm" disabled={sent.includes(u.id)} onClick={async () => { if (await busyAct(() => api('POST', '/friend-requests', { userId: u.id, email: u.email }), ['Demande envoyée 👋', u.name])) setSent(l => [...l, u.id]); }}>{sent.includes(u.id) ? 'Demandé ✓' : 'Ajouter'}</button>}
           </li>
         ))}</ul>
-      ) : <p className="muted small">Aucun de ces contacts n'est encore sur Duoove : invite-les ci-dessus 👆</p>)}
+      ) : <p className="muted small">Aucun de ces contacts n'est encore sur Balisou : invite-les ci-dessus 👆</p>)}
     </div>
   );
 }

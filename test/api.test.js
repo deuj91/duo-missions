@@ -1067,7 +1067,7 @@ test('cercles (admin, bannir, renommer), surnoms avec notification, suggestions,
     assert.equal((await c2('POST', `/api/friend-requests/${T.me.id}/accept`, null, lucas)).status, 404, 'seul le destinataire accepte');
     assert.equal((await c2('POST', `/api/friend-requests/${L.me.id}/accept`, null, tom)).status, 200);
     assert.ok((await st2(lucas)).circle.friends.some(f => f.id === T.me.id));
-    // contacts: e-mails that already use Duoove, then a request thanks to the e-mail
+    // contacts: e-mails that already use Balisou, then a request thanks to the e-mail
     const nora = await reg('nora@test.fr', 'Nora');
     r = await c2('POST', '/api/contacts/match', { emails: ['NORA@test.fr', 'pas-la@test.fr', 'tom@test.fr', 'nimporte'] }, kim);
     assert.deepEqual(r.body.found.map(x => [x.name, x.friend]).sort(), [['Nora', false], ['Tom', true]]);
@@ -1158,7 +1158,7 @@ test('je rentre (heure d\'arrivée en direct, arrivée confirmée par GPS seulem
     assert.equal((await st2(lucas)).circle.trips.find(t => t.id === trip.id).status, 'arrived');
     assert.equal(sent.find(x => x.id === L.me.id).title, 'Léa est bien arrivée 🏠');
     assert.match(sent.find(x => x.id === L.me.id).body, /^À la maison · confirmé par GPS à \d\d:\d\d$/);
-    // a phone that goes quiet: flagged, she is asked to reopen Duoove; never confirmed → expired
+    // a phone that goes quiet: flagged, she is asked to reopen Balisou; never confirmed → expired
     r = await c2('POST', '/api/trips', { dest: { name: 'Gare', lat: 35.2, lng: 33.4 }, people: [L.me.id], from: { lat: 35.17, lng: 33.36 } }, lea);
     await db.query(`UPDATE trips SET last_at=now() - interval '6 minutes' WHERE id=$1`, [r.body.id]);
     sent.length = 0;
@@ -2505,7 +2505,7 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
     // music search: without a YouTube key the app opens YouTube; with one, the results come back (fake YouTube here)
     delete process.env.YOUTUBE_KEY;
     assert.equal((await c2('GET', '/api/music/search?q=chill', null, a)).body.available, false);
-    const ytSrv = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ items: [{ id: { videoId: 'dQw4w9WgXcQ' }, snippet: { title: 'Chill &amp; Love', channelTitle: 'Duoove' } }, { id: {}, snippet: {} }] })); });
+    const ytSrv = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ items: [{ id: { videoId: 'dQw4w9WgXcQ' }, snippet: { title: 'Chill &amp; Love', channelTitle: 'Balisou' } }, { id: {}, snippet: {} }] })); });
     await new Promise(ok => ytSrv.listen(0, ok));
     process.env.YOUTUBE_KEY = 'k'; process.env.YOUTUBE_URL = `http://127.0.0.1:${ytSrv.address().port}/s`;
     const sr = (await c2('GET', '/api/music/search?q=chill', null, a)).body;
@@ -2588,7 +2588,7 @@ test('v14 : statut, pause, assistant, pièces et boutique, calendrier, niveau de
     process.env.ANTHROPIC_API_KEY = 'test-key';
     r = (await c2('POST', '/api/assistant', { q: 'comment donner une mission ?', history: [{ role: 'assistant', text: 'Bonjour' }, { role: 'user', text: 'Salut' }, { role: 'assistant', text: 'Oui ?' }] }, a)).body;
     assert.equal(r.ai, true); assert.match(r.answer, /\+/);
-    assert.equal(asked.model, 'claude-haiku-5-5'); assert.match(asked.system, /Guide de Duoove/); assert.equal(asked.messages[0].role, 'user'); assert.equal(asked.messages.at(-1).content, 'comment donner une mission ?');
+    assert.equal(asked.model, 'claude-haiku-5-5'); assert.match(asked.system, /Guide de Balisou/); assert.equal(asked.messages[0].role, 'user'); assert.equal(asked.messages.at(-1).content, 'comment donner une mission ?');
     assert.equal((await c2('GET', '/api/assistant', null, a)).body.left, 29);
     delete process.env.ANTHROPIC_API_KEY;
 
@@ -2832,7 +2832,7 @@ test('achat de pièces : offres, Stripe Checkout (faux Stripe), webhook signé, 
     assert.equal((await c2('POST', '/api/coins/checkout', { pack: 'p700' }, a)).status, 400);
     const co = (await c2('POST', '/api/coins/checkout', { pack: 'p700', consent: true }, a)).body;
     assert.match(co.url, /^https:\/\/checkout\.stripe\.test\/cs_test_1$/);
-    assert.equal(sessions.get('cs_test_1').amount, '199'); assert.equal(sessions.get('cs_test_1').name, '1 400 pièces Duoove'.replace(' ', '\u202f'));
+    assert.equal(sessions.get('cs_test_1').amount, '199'); assert.equal(sessions.get('cs_test_1').name, '1 400 pièces Balisou'.replace(' ', '\u202f'));
     const before = (await c2('GET', '/api/coins', null, a)).body.coins;
     assert.equal((await c2('GET', '/api/coins/order/cs_test_1', null, a)).body.status, 'pending');
     // the webhook: a bad signature is refused; a good one credits once

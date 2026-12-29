@@ -1,10 +1,10 @@
-# Builds the Duoove iPhone app on Codemagic's Macs and sends it to TestFlight.
+# Builds the Balisou iPhone app on Codemagic's Macs and sends it to TestFlight.
 # One-time setup in Codemagic (see native/APP_STORE.md):
 #   - Team integrations › Developer Portal: add an App Store Connect API key, name it "Loove ASC"
 #   - Code signing: automatic, with that key (bundle ids com.loove.app and com.loove.app.widgets)
 workflows:
   ios-testflight:
-    name: Duoove iOS → TestFlight
+    name: Balisou iOS → TestFlight
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:

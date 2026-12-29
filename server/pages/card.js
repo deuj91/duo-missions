@@ -1,4 +1,4 @@
-// A card shared from Duoove: its painting, its name, its saga and an invitation to start one's own collection.
+// A card shared from Balisou: its painting, its name, its saga and an invitation to start one's own collection.
 // The link preview (WhatsApp, Instagram, iMessage) shows the painting itself. Plain HTML, no script, no personal data
 // other than the first name of the person who shares (the same one the invitation link already shows).
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -29,12 +29,12 @@ const FRAMES = { commune: 'linear-gradient(150deg,#e8ebff,#8a90b8)', rare: 'line
 /** card: { id, name, e, r, chapter?, text?, saga? }, by: first name or null, art: absolute image URL or null */
 export function cardPage({ card, by, art, origin, join }) {
   const [rn, rc] = RAR[card.r] || RAR.commune;
-  const title = `${card.name} · carte ${rn.toLowerCase()} Duoove`;
-  const desc = by ? `${by} a trouvé « ${card.name} »${card.saga ? ` (${card.saga})` : ''}. Commence ta collection sur Duoove : un booster t'attend.` : `« ${card.name} »${card.saga ? `, ${card.saga}` : ''}. Collectionne les cartes Duoove avec tes proches.`;
+  const title = `${card.name} · carte ${rn.toLowerCase()} Balisou`;
+  const desc = by ? `${by} a trouvé « ${card.name} »${card.saga ? ` (${card.saga})` : ''}. Commence ta collection sur Balisou : un booster t'attend.` : `« ${card.name} »${card.saga ? `, ${card.saga}` : ''}. Collectionne les cartes Balisou avec tes proches.`;
   const url = `${origin}/c/${encodeURIComponent(card.id)}`;
   return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><meta name="theme-color" content="#0b0d24">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Duoove"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Balisou"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">
 ${art ? `<meta property="og:image" content="${esc(art)}"><meta property="og:image:width" content="704"><meta property="og:image:height" content="1024"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(art)}">` : ''}
 <meta name="robots" content="noindex"><style>${STYLE}</style></head><body><main>
 ${by ? `<p class="who">${esc(by)} a trouvé cette carte</p>` : ''}

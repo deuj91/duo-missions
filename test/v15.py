@@ -1,4 +1,4 @@
-"""Duoove v15 : booster du jour (ouverture, 3 cartes), récompense des 7 jours, carte éphémère du moment, échanges (interface), titres.
+"""Balisou v15 : booster du jour (ouverture, 3 cartes), récompense des 7 jours, carte éphémère du moment, échanges (interface), titres.
 Run after `npm run build`:  python3 test/v15.py   (captures dans /tmp/v15)"""
 import asyncio, os, subprocess, time, json, urllib.request, tempfile, sys, re, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -121,16 +121,16 @@ async def main():
             assert {"to": ib, "give": "graine", "want": "couronne"} in sent, sent
             await p.locator(".sheet.on").get_by_role("button", name="Fermer").first.click()
 
-            print("• Titres : « Nouvelle recrue » choisi, visible par Oujdi")
+            print("• Titres : « Première étincelle » choisi, visible par Oujdi")
             await p.get_by_test_id("people-btn").click(); await p.get_by_test_id("open-nous").click()
             await p.get_by_test_id("parcours-titres").click()
             await p.get_by_test_id("titles-row").click()
             ti = p.get_by_test_id("titles")
-            await ti.get_by_role("button", name=re.compile("Nouvelle recrue")).click()
-            await expect(ti.get_by_role("button", name=re.compile("Nouvelle recrue"))).to_have_attribute("aria-pressed", "true")
+            await ti.get_by_role("button", name=re.compile("Première étincelle")).click()
+            await expect(ti.get_by_role("button", name=re.compile("Première étincelle"))).to_have_attribute("aria-pressed", "true")
             await p.screenshot(path=f"{SHOTS}/titles.png")
             ia = api("GET", "/api/state", None, a)[1]["me"]["id"]
-            assert [f for f in api("GET", "/api/state", None, b)[1]["circle"]["friends"] if f["id"] == ia][0]["title"] == "Nouvelle recrue"
+            assert [f for f in api("GET", "/api/state", None, b)[1]["circle"]["friends"] if f["id"] == ia][0]["title"] == "Première étincelle"
             assert not errs, errs
             ok = True
             await br.close()

@@ -1,4 +1,4 @@
-// A story image (1080×1920) for a mission done, in Duoove's synthwave look, shared with the phone's share sheet.
+// A story image (1080×1920) for a mission done, in Balisou's synthwave look, shared with the phone's share sheet.
 const W = 1080, H = 1920;
 
 function wrap(ctx, text, max) {
@@ -94,7 +94,7 @@ export async function shareMission(data) {
   const blob = await missionCard(data);
   const file = new File([blob], `loove-mission.png`, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Mission réussie sur Duoove' }); return 'shared'; } catch (e) { if (e?.name === 'AbortError') return 'cancelled'; }
+    try { await navigator.share({ files: [file], title: 'Mission réussie sur Balisou' }); return 'shared'; } catch (e) { if (e?.name === 'AbortError') return 'cancelled'; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -157,11 +157,11 @@ export async function cardStory({ img, name, r, chapter, saga, no, owners, emoji
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
 
-/** Shares a card: the story image plus its link (the preview shows the painting; the link invites to Duoove). */
+/** Shares a card: the story image plus its link (the preview shows the painting; the link invites to Balisou). */
 export async function shareCollectible(data, link) {
   const blob = await cardStory(data);
   const file = new File([blob], 'loove-carte.png', { type: 'image/png' });
-  const text = `${data.no && data.no <= 10 ? 'Première édition ! ' : ''}J'ai trouvé « ${data.name} » sur Duoove ✨`;
+  const text = `${data.no && data.no <= 10 ? 'Première édition ! ' : ''}J'ai trouvé « ${data.name} » sur Balisou ✨`;
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], text: `${text} ${link}` }); return 'shared'; } catch (e) { if (e?.name === 'AbortError') return 'cancelled'; }
   }

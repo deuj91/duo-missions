@@ -1,4 +1,4 @@
-"""Duoove v13 dans de vrais navigateurs : la roue du jour (un tour, un vrai lot), les thèmes à débloquer (verrouillés
+"""Balisou v13 dans de vrais navigateurs : la roue du jour (un tour, un vrai lot), les thèmes à débloquer (verrouillés
 avec la façon de les gagner), les stickers rares verrouillés, le profil public (pseudo, page publique, QR),
 l'assistant de sortie (3 questions → 3 étapes sur une mini-carte → envoyé comme une quête).
 Google Places est remplacé par un faux serveur local. Run after `npm run build`:  python3 test/v13.py"""
@@ -91,7 +91,7 @@ async def main():
             await expect(pp.locator(".qr")).to_be_visible()
             page2 = await c.new_page(); await page2.goto(URL + "/u/deuj.cy")
             await expect(page2.locator("h1")).to_have_text("Deuj")
-            await expect(page2.get_by_role("link", name=re.compile("Ajouter Deuj sur Duoove"))).to_have_attribute("href", re.compile(r"^/i/"))
+            await expect(page2.get_by_role("link", name=re.compile("Ajouter Deuj sur Balisou"))).to_have_attribute("href", re.compile(r"^/i/"))
             await page2.close()
             await p.locator(".sheet.on").get_by_role("button", name=re.compile("Fermer")).first.click()
 

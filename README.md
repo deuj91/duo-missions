@@ -1,6 +1,6 @@
-# Duoove — V5
+# Balisou — V5
 
-Une application de couple façon jeu en monde ouvert. Chacun donne à l'autre des missions du quotidien, posées sur la **vraie carte de votre ville**. Une mission réussie rapporte de l'argent du jeu ($), à dépenser dans la boutique de récompenses offertes par l'autre.
+Une application de couple sur la **vraie carte de votre ville**. Chacun confie à l'autre des missions du quotidien, posées là où elles se passent. Chaque mission réussie rapporte des points, à dépenser dans la boutique de récompenses offertes par l'autre.
 
 ## Ce que fait l'app
 
@@ -16,7 +16,7 @@ Une application de couple façon jeu en monde ouvert. Chacun donne à l'autre de
 | **Preuve en photo** | « C'est fait ! » avec photo facultative, que l'autre voit en grand avant de valider |
 | **Validation** | Bandeau **Mission réussie !** avec fanfare (son original) et vibration, ou « Pas encore » |
 | **Brief** | Toutes les missions : à valider, les tiennes (triées par échéance), celles données, journal |
-| **Progression** | 5 rangs (Recrue → Légende), compteurs, séries de jours, **12 succès** à débloquer |
+| **Progression** | 5 rangs (Étincelle → Inséparables), compteurs, séries de jours, **12 succès** à débloquer |
 | **Objectif du duo** | Un rêve commun (« Week-end à Rome », $5,000) qui avance avec chaque mission réussie |
 | **Boutique** | Chacun propose ses récompenses, l'autre les débloque avec son argent, puis on marque « Offert » |
 | **Notifications** | En direct dans l'app, et **sur l'écran verrouillé** (iPhone : app installée sur l'écran d'accueil, iOS 16.4 ou plus). Rappel automatique 1 h avant une échéance |

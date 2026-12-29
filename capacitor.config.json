@@ -1,6 +1,6 @@
 {
   "appId": "com.loove.app",
-  "appName": "Duoove",
+  "appName": "Balisou",
   "webDir": "dist",
   "server": {
     "url": "https://loove.onrender.com",

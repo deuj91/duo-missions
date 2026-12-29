@@ -1,6 +1,6 @@
 import { EPHEMERAL } from './cards.js';
 import { FUTUR } from './futur.js';
-/* The Duoove collection: original pieces to find, in 6 series. Each one is unlocked in its own way (playing, friends,
+/* The Balisou collection: original pieces to find, in 6 series. Each one is unlocked in its own way (playing, friends,
    love, the calendar, secrets). Secret ones show « ??? » until found. Rarity: commune, rare, epique, legendaire.
    rule: [stat, at least] — the stats are counted by the server (collectionStats). */
 export const RARITY = {
@@ -31,8 +31,8 @@ export const SERIES = [
     { id: 'drapeau', name: 'Le Drapeau', e: '🚩', r: 'rare', how: 'Arriver au bout de 3 trajets suivis', rule: ['trips', 3] },
   ] },
   { id: 'amitie', name: 'Amitié', icon: '🤝', items: [
-    { id: 'bracelet', name: 'Le Bracelet', e: '📿', r: 'commune', how: '3 amis dans Duoove', rule: ['friends', 3] },
-    { id: 'tribu', name: 'Le Totem', e: '🗿', r: 'rare', how: '10 amis dans Duoove', rule: ['friends', 10] },
+    { id: 'bracelet', name: 'Le Bracelet', e: '📿', r: 'commune', how: '3 amis dans Balisou', rule: ['friends', 3] },
+    { id: 'tribu', name: 'Le Totem', e: '🗿', r: 'rare', how: '10 amis dans Balisou', rule: ['friends', 10] },
     { id: 'etincelle', name: 'L\'Étincelle', e: '✨', r: 'commune', how: 'Une série de 3 jours avec un ami', rule: ['streak', 3] },
     { id: 'braise', name: 'La Braise', e: '🔥', r: 'rare', how: 'Une série de 7 jours', rule: ['streak', 7] },
     { id: 'comete', name: 'La Comète', e: '☄️', r: 'epique', how: 'Une série de 30 jours', rule: ['streak', 30] },
@@ -51,21 +51,21 @@ export const SERIES = [
     { id: 'polaroid', name: 'Le Polaroïd', e: '📸', r: 'rare', how: 'Répondre 7 fois à « Montre-moi »', rule: ['moments', 7] },
   ] },
   { id: 'saisons', name: 'Fêtes et saisons', icon: '🎄', items: [
-    { id: 'sapin', name: 'Le Sapin', e: '🎄', r: 'rare', how: 'Ouvrir Duoove un jour de Noël', rule: ['mark:noel', 1] },
-    { id: 'champagne', name: 'Le Champagne', e: '🍾', r: 'rare', how: 'Ouvrir Duoove le jour de l\'An', rule: ['mark:nouvelan', 1] },
-    { id: 'cupidon', name: 'Cupidon', e: '💘', r: 'rare', how: 'Ouvrir Duoove à la Saint-Valentin', rule: ['mark:valentin', 1] },
-    { id: 'citrouille', name: 'La Citrouille', e: '🎃', r: 'rare', how: 'Ouvrir Duoove à Halloween', rule: ['mark:halloween', 1] },
-    { id: 'soleil', name: 'Le Soleil d\'été', e: '🌞', r: 'commune', how: 'Ouvrir Duoove en été (juillet ou août)', rule: ['mark:ete', 1] },
-    { id: 'flocon', name: 'Le Flocon', e: '❄️', r: 'commune', how: 'Ouvrir Duoove en hiver (janvier ou février)', rule: ['mark:hiver', 1] },
-    { id: 'gateau', name: 'Le Gâteau', e: '🎂', r: 'epique', how: 'Ouvrir Duoove le jour de ton anniversaire', rule: ['mark:anniv', 1] },
-    { id: 'lune', name: 'La Pleine lune', e: '🌕', r: 'epique', how: 'Ouvrir Duoove un soir de pleine lune', rule: ['mark:pleinelune', 1] },
+    { id: 'sapin', name: 'Le Sapin', e: '🎄', r: 'rare', how: 'Ouvrir Balisou un jour de Noël', rule: ['mark:noel', 1] },
+    { id: 'champagne', name: 'Le Champagne', e: '🍾', r: 'rare', how: 'Ouvrir Balisou le jour de l\'An', rule: ['mark:nouvelan', 1] },
+    { id: 'cupidon', name: 'Cupidon', e: '💘', r: 'rare', how: 'Ouvrir Balisou à la Saint-Valentin', rule: ['mark:valentin', 1] },
+    { id: 'citrouille', name: 'La Citrouille', e: '🎃', r: 'rare', how: 'Ouvrir Balisou à Halloween', rule: ['mark:halloween', 1] },
+    { id: 'soleil', name: 'Le Soleil d\'été', e: '🌞', r: 'commune', how: 'Ouvrir Balisou en été (juillet ou août)', rule: ['mark:ete', 1] },
+    { id: 'flocon', name: 'Le Flocon', e: '❄️', r: 'commune', how: 'Ouvrir Balisou en hiver (janvier ou février)', rule: ['mark:hiver', 1] },
+    { id: 'gateau', name: 'Le Gâteau', e: '🎂', r: 'epique', how: 'Ouvrir Balisou le jour de ton anniversaire', rule: ['mark:anniv', 1] },
+    { id: 'lune', name: 'La Pleine lune', e: '🌕', r: 'epique', how: 'Ouvrir Balisou un soir de pleine lune', rule: ['mark:pleinelune', 1] },
   ] },
   { id: 'secrets', name: 'Secrets', icon: '🔮', items: [
     { id: 'hibou', name: 'Le Hibou', e: '🦉', r: 'rare', how: 'Être actif entre minuit et 4 h', secret: true, rule: ['mark:nuit', 1] },
     { id: 'coq', name: 'Le Coq', e: '🐓', r: 'rare', how: 'Être actif entre 5 h et 7 h du matin', secret: true, rule: ['mark:aube', 1] },
-    { id: 'voeu', name: 'Le Vœu de 11:11', e: '🌠', r: 'epique', how: 'Ouvrir Duoove à 11:11 pile', secret: true, rule: ['mark:1111', 1] },
-    { id: 'fidele', name: 'Le Fidèle', e: '🐕', r: 'rare', how: 'Ouvrir Duoove 7 jours d\'affilée', secret: true, rule: ['visits', 7] },
-    { id: 'pilier', name: 'Le Pilier', e: '🏛️', r: 'legendaire', how: 'Ouvrir Duoove 60 jours d\'affilée', secret: true, rule: ['visits', 60] },
+    { id: 'voeu', name: 'Le Vœu de 11:11', e: '🌠', r: 'epique', how: 'Ouvrir Balisou à 11:11 pile', secret: true, rule: ['mark:1111', 1] },
+    { id: 'fidele', name: 'Le Fidèle', e: '🐕', r: 'rare', how: 'Ouvrir Balisou 7 jours d\'affilée', secret: true, rule: ['visits', 7] },
+    { id: 'pilier', name: 'Le Pilier', e: '🏛️', r: 'legendaire', how: 'Ouvrir Balisou 60 jours d\'affilée', secret: true, rule: ['visits', 60] },
     { id: 'chanceux', name: 'Le Trèfle', e: '🍀', r: 'epique', how: 'Gagner un lot rare à la roue', secret: true, rule: ['rarewin', 1] },
     { id: 'artiste', name: 'La Palette', e: '🎨', r: 'epique', how: 'Débloquer 5 thèmes', secret: true, rule: ['themes', 5] },
     { id: 'star', name: 'La Star', e: '🌟', r: 'rare', how: 'Rendre ton profil public', secret: true, rule: ['public', 1] },

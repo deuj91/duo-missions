@@ -74,8 +74,8 @@ export function ProfileSheet({ me, onClose }) {
   }
   const url = p?.url ? `${location.origin}${p.url}` : '';
   async function share() {
-    const text = `Ajoute-moi sur Duoove 💌 ${url}`;
-    try { if (navigator.share) await navigator.share({ title: 'Mon profil Duoove', text, url }); else { await navigator.clipboard.writeText(url); toast('Lien copié', 'Colle-le dans ta bio Instagram ou TikTok'); } } catch { /* cancelled */ }
+    const text = `Ajoute-moi sur Balisou 💌 ${url}`;
+    try { if (navigator.share) await navigator.share({ title: 'Mon profil Balisou', text, url }); else { await navigator.clipboard.writeText(url); toast('Lien copié', 'Colle-le dans ta bio Instagram ou TikTok'); } } catch { /* cancelled */ }
   }
   void getToken;
   return createPortal(

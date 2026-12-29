@@ -1,4 +1,4 @@
-/* Music links that play inside Duoove: Spotify, Apple Music, Deezer and YouTube. A link becomes an official player
+/* Music links that play inside Balisou: Spotify, Apple Music, Deezer and YouTube. A link becomes an official player
    (the service's own embed), loaded only when someone taps it. */
 export const MUSIC_HOSTS = ['https://open.spotify.com', 'https://embed.music.apple.com', 'https://widget.deezer.com', 'https://www.youtube-nocookie.com'];
 

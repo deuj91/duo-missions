@@ -219,7 +219,7 @@ function CloseFriends({ onClose, toast }) {
   return createPortal(
     <Sheet open title="⭐ Mes proches" onClose={onClose}>
       <p className="muted small">Seules ces personnes voient tes stories « Proches ». Elles ne savent pas qu'elles sont dans la liste.</p>
-      {!ids ? <p className="muted">Chargement…</p> : !people.length ? <p className="muted">Ajoute d'abord des amis dans Duoove.</p> : (
+      {!ids ? <p className="muted">Chargement…</p> : !people.length ? <p className="muted">Ajoute d'abord des amis dans Balisou.</p> : (
         <ul className="close-list" data-testid="close-list">
           {people.map(p => (
             <li key={p.id}>

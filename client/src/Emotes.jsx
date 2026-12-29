@@ -1,7 +1,7 @@
-/* Animated emotes: original little scenes played full screen (two Duoove mascots, hands, flowers…).
+/* Animated emotes: original little scenes played full screen (two Balisou mascots, hands, flowers…).
    Each one lasts about 3.5 s; they only use SVG and CSS animations. */
 
-// a Duoove mascot: a round little character (pink or cyan), its face changes with the emote
+// a Balisou mascot: a round little character (pink or cyan), its face changes with the emote
 function Mascot({ c = '#ff5fa8', c2 = '#c2185b', face = 'smile', id }) {
   return (
     <g>

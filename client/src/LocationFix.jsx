@@ -23,7 +23,7 @@ export default function LocationFix({ onRetry }) {
     : isIOS && isStandalone() ? [
       <>Ouvre <b>Réglages</b> → <b>Confidentialité et sécurité</b> → <b>Service de localisation</b> (activé).</>,
       <>Descends jusqu'à <b>Sites web Safari</b> → <b>Lorsque l'app est active</b>, et active <b>Position exacte</b>.</>,
-      <>Reviens dans Duoove : la carte se met à jour toute seule.</>,
+      <>Reviens dans Balisou : la carte se met à jour toute seule.</>,
     ] : isIOS ? [
       <>Dans Safari, touche l'icône <b>à gauche de l'adresse</b> (ou <b>aA</b>) → <b>Réglages du site web</b>.</>,
       <><b>Position</b> → <b>Autoriser</b>. C'est tout ✓</>,
@@ -38,7 +38,7 @@ export default function LocationFix({ onRetry }) {
   return (
     <div className="locwarn" role="alert">
       <div className="lw-row">
-        <span><b>📍 Localisation désactivée</b><small>Duoove en a besoin pour la carte et les missions</small></span>
+        <span><b>📍 Localisation désactivée</b><small>Balisou en a besoin pour la carte et les missions</small></span>
         <button className="btn sm" onClick={async () => {
           if (native && await openAppSettings()) return; // the iPhone app opens its own page in Settings
           setTried(true); onRetry(); setOpen(true);

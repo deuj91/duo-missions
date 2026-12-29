@@ -25,12 +25,12 @@ export default function YearGate({ me, reload, onLogout }) {
       <form className="yg-card" onSubmit={save}>
         <span className="yg-ic" aria-hidden="true">🎂</span>
         <h2 id="yg-t">Ta date de naissance</h2>
-        <p>Duoove est réservé aux personnes de {min} ans et plus. Ton année reste privée : personne ne la voit, tes proches voient seulement le jour et le mois.</p>
+        <p>Balisou est réservé aux personnes de {min} ans et plus. Ton année reste privée : personne ne la voit, tes proches voient seulement le jour et le mois.</p>
         <div className="birthrow">
           <BirthPick id="yg-birth" required value={day} onChange={setDay} />
           <YearPick id="yg-year" value={year} onChange={setYear} minAge={min} />
         </div>
-        {young && <p className="err small" role="alert">Duoove est réservé aux personnes de {min} ans et plus.</p>}
+        {young && <p className="err small" role="alert">Balisou est réservé aux personnes de {min} ans et plus.</p>}
         {err && <p className="err small" role="alert">{err}</p>}
         <button className="btn" type="submit" disabled={busy || !year || !birthOk(day) || young}>Continuer</button>
         <button className="more" type="button" onClick={onLogout}>Me déconnecter</button>

@@ -155,7 +155,7 @@ export const REWARD_IDEAS = [['Massage de 15 minutes', 4], ['Tu choisis le film 
 export const money = n => { const v = Math.round(Number(n) || 0); return `${v.toLocaleString('fr-FR')} pt${Math.abs(v) > 1 ? 's' : ''}`; };
 
 /* ---------- ranks, complicity, achievements ---------- */
-export const RANKS = [[0, 'Recrue'], [3, 'Complice'], [10, 'Partenaire de choc'], [25, 'Duo de choc'], [50, 'Légende']]; // in missions done
+export const RANKS = [[0, 'Étincelle'], [3, 'Complice'], [10, 'Partenaire de choc'], [25, 'Duo de choc'], [50, 'Inséparables']]; // in missions done
 export function rankOf(earned) {
   let i = 0;
   while (i + 1 < RANKS.length && earned >= RANKS[i + 1][0]) i++;
@@ -202,7 +202,7 @@ export const ACHIEVEMENTS = [
   { id: 'ten', title: 'Inarrêtable', desc: '10 missions réussies', icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4', test: c => c.done >= 10 },
   { id: 'generous', title: 'Généreux', desc: 'Offrir 3 récompenses', icon: CATEGORIES.surprise.d, test: c => c.offered >= 3 },
   { id: 'spender', title: 'Flambeur', desc: 'Débloquer 3 récompenses', icon: 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6', test: c => c.bought >= 3 },
-  { id: 'legend', title: 'Légende vivante', desc: '50 missions réussies', icon: 'M2 18h20M4 18l2-10 6 5 6-5 2 10', test: c => c.done >= 50 },
+  { id: 'legend', title: 'Indétrônable', desc: '50 missions réussies', icon: 'M2 18h20M4 18l2-10 6 5 6-5 2 10', test: c => c.done >= 50 },
   { id: 'week', title: 'Champion de la semaine', desc: 'Gagner une semaine', icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z', test: c => c.weeksWon >= 1 },
   { id: 'month', title: 'Champion du mois', desc: 'Gagner une saison (un mois)', icon: 'M2 18h20M4 18l2-10 6 5 6-5 2 10M12 3v2', test: c => c.monthsWon >= 1 },
   { id: 'dates', title: 'Rendez-vous galant', desc: '3 rendez-vous acceptés', icon: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z', test: c => c.dates >= 3 },
@@ -544,4 +544,4 @@ if (typeof window !== 'undefined') {
 let looks = {};
 export const setLooks = l => { looks = l || {}; };
 export const lookOf = id => looks[id] || {};
-export const TITLES = { 'title-agent': 'Agent spécial', 'title-legend': 'Légende de la ville' };
+export const TITLES = { 'title-agent': 'Agent spécial', 'title-legend': 'Étoile de la ville' };

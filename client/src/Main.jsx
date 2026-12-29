@@ -17,7 +17,7 @@ import { smartIdeas } from '../../shared/ideas.js';
 import { dayKey } from '../../shared/challenges.js';
 const WeekRecap = later(() => import('./Recap.jsx'));
 // The map engine is the heaviest part: it loads in parallel so the rest of the app shows at once.
-// Vector map (smooth, GTA colours) when the phone can; otherwise, or if it fails, the simple image map.
+// Vector map (smooth, in the app's own colours) when the phone can; otherwise, or if it fails, the simple image map.
 const retry = load => () => load().catch(() => new Promise(r => setTimeout(r, 800)).then(load));
 const MapView = lazy(retry(() => import('./MapView.jsx')));
 const LiteMapView = lazy(retry(() => import('./LiteMapView.jsx')));
@@ -455,7 +455,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   // the location must stay on: asked again at every opening until it is
   const [askShare, setAskShare] = useState(true);
   const closeAskShare = () => setAskShare(false);
-  // iPhone app only: keep sending the position when Duoove is closed (nothing happens in a browser)
+  // iPhone app only: keep sending the position when Balisou is closed (nothing happens in a browser)
   useEffect(() => { backgroundLocation(!!me.shareLocation || onTrip).catch(() => {}); }, [me.shareLocation, onTrip]);
   useTripKeepAlive(onTrip, !!me.shareLocation);
 
@@ -861,7 +861,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           {askShare && !me.shareLocation && !geo.denied && !picking && !sel && !place && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
               <b>📍 Active ta position</b>
-              <p>Duoove a besoin de ta localisation : {couplePartner ? `${couplePartner.name} te voit` : 'tes proches te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
+              <p>Balisou a besoin de ta localisation : {couplePartner ? `${couplePartner.name} te voit` : 'tes proches te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
               <div className="row tight">
                 <button className="btn ghost sm" onClick={closeAskShare}>Plus tard</button>
                 <button className="btn sm" onClick={() => { closeAskShare(); setSharing(true); }}>Activer</button>
@@ -972,7 +972,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
           onPay={p => act(() => api('PATCH', '/me', p), () => toast('Moyens de paiement enregistrés', ''))}
           extra={<SosSettings state={state} toast={toast} onMe={reload} />}
           apps={<DeliverySettings />}
-          onLogout={() => setAsk({ text: 'Te déconnecter de Duoove sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} onDeleted={logout} />
+          onLogout={() => setAsk({ text: 'Te déconnecter de Balisou sur ce téléphone ?', yes: 'Me déconnecter', onYes: logout })} onDeleted={logout} />
       </Sheet>
 
       <Confirm ask={ask} onClose={() => setAsk(null)} />

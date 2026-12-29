@@ -167,7 +167,7 @@ export function useDictation(onText, { onInterim } = {}) {
     };
     r.onerror = e => {
       if (e.error === 'aborted') return;
-      fail(e.error === 'not-allowed' ? 'Micro refusé : autorise le micro pour Duoove dans les réglages du téléphone.'
+      fail(e.error === 'not-allowed' ? 'Micro refusé : autorise le micro pour Balisou dans les réglages du téléphone.'
         : e.error === 'service-not-allowed' ? 'Dictée bloquée par le téléphone : active « Dictée » (Réglages › Général › Clavier) ou utilise le micro du clavier.'
           : e.error === 'no-speech' ? 'Je n\'ai rien entendu, réessaie en parlant près du téléphone.'
             : e.error === 'network' ? 'Pas de connexion pour la dictée, réessaie.' : 'Dictée indisponible ici : utilise le micro du clavier.');

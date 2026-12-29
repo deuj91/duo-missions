@@ -82,7 +82,7 @@ async def main():
             await ed.get_by_role("tab", name="Accessoire").click()
             await ed.get_by_role("radio", name="Visière néon, 220 pièces dans la boutique").click()  # not owned
             await expect(p.get_by_test_id("shop")).to_be_visible(timeout=5000)
-            await p.get_by_role("dialog", name="Boutique Duoove").get_by_role("button", name="Fermer").click()
+            await p.get_by_role("dialog", name="Boutique Balisou").get_by_role("button", name="Fermer").click()
             await expect(p.get_by_test_id("shop")).to_have_count(0); await expect(ed).to_be_visible()
             await ed.get_by_role("radio", name="Auréole, 200 pièces dans la boutique").count()
             await ed.get_by_role("radio", name="Lunettes").click()

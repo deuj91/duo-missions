@@ -3,7 +3,7 @@ import { api } from './lib.js';
 import { TIERS, tierIndex, UNLOCKS, EARN } from '../../shared/loyalty.js';
 import { Sheet } from './ui.jsx';
 
-/* The loyalty programme: your tier (Bronze → Légende) from the last 90 days, what you've unlocked, what's next. */
+/* The loyalty programme: your tier (Bronze → Couronne) from the last 90 days, what you've unlocked, what's next. */
 export function useLoyalty() {
   const [d, setD] = useState(null);
   useEffect(() => {

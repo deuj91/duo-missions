@@ -8,8 +8,8 @@ import { eventCard, eventOf, TEASER } from './cardEvents.js';
 import { placeOf } from './travel.js';
 import { speciesOf } from './pets.js';
 
-const CUTE = 'adorable chibi fantasy creature, huge glossy expressive eyes with sparkling reflections, soft fluffy texture, iridescent scales, pastel colors, magical sparkles and glitter, soft cinematic lighting, highly detailed 3d render, pixar style, depth of field, collectible card art';
-const EPIC = 'epic fantasy digital painting, intricate details, highly detailed iridescent scales, glowing eyes, dramatic cinematic lighting, rich saturated colors, volumetric light, magical atmosphere, artstation trending, collectible card art';
+const CUTE = 'adorable chibi fantasy creature, huge glossy expressive eyes with sparkling reflections, soft fluffy texture, iridescent scales, pastel colors, magical sparkles and glitter, soft cinematic lighting, highly detailed 3d render, soft rounded shapes, depth of field, collectible card art';
+const EPIC = 'epic fantasy digital painting, intricate details, highly detailed iridescent scales, glowing eyes, dramatic cinematic lighting, rich saturated colors, volumetric light, magical atmosphere, collectible card art';
 const NO = 'no text, no letters, no watermark, no border, no frame';
 
 const STYLE = { vaisseaux: EPIC, glitch: CUTE, bio: EPIC, cosmos: EPIC, neon: EPIC, mecas: CUTE, runes: EPIC, cristaux: EPIC, holo: CUTE, synth: EPIC };

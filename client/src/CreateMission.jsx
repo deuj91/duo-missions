@@ -135,7 +135,7 @@ export default function CreateMission({ draft, setDraft, partner, people = [], g
 
       <label className={`check quest-t${draft.quest ? ' on' : ''}`}>
         <input type="checkbox" checked={!!draft.quest} onChange={e => setDraft(d => ({ ...d, quest: e.target.checked, recur: e.target.checked ? '' : d.recur, autoDone: e.target.checked ? false : d.autoDone, steps: e.target.checked && !(d.steps || []).length ? [{ title: '', pos: null, address: '' }] : d.steps }))} />
-        <span><b>🗺️ Quête en plusieurs étapes</b><small>Comme une mission de GTA : chaque étape se dévoile quand {partner.name} arrive à la précédente. 1 point par étape.</small></span>
+        <span><b>🗺️ Quête en plusieurs étapes</b><small>Comme une chasse au trésor : chaque étape se dévoile quand {partner.name} arrive à la précédente. 1 point par étape.</small></span>
       </label>
       {draft.quest && (
         <ol className="quest-edit" data-testid="quest-edit">

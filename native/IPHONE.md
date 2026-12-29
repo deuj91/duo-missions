@@ -1,6 +1,6 @@
-# Duoove sur iPhone (appli native)
+# Balisou sur iPhone (appli native)
 
-L'appli native est une coquille Capacitor autour de Duoove : elle affiche le site en ligne
+L'appli native est une coquille Capacitor autour de Balisou : elle affiche le site en ligne
 (`https://loove.onrender.com`), donc chaque mise à jour du site arrive aussi dans l'appli,
 sans repasser par l'App Store. Elle ajoute ce qu'un site ne peut pas faire : **la position envoyée
 même quand l'appli est fermée** (comme Localiser ou Waze).
@@ -26,8 +26,8 @@ npx cap open ios   # ouvre Xcode
 2. **+ Capability** → **Background Modes** → cocher **Location updates**.
 3. **+ Capability** → **Push Notifications** (pour plus tard).
 4. Dans **Info.plist**, ajouter les phrases montrées à l'utilisateur :
-   - `NSLocationWhenInUseUsageDescription` : « Duoove affiche ta position sur la carte de ton couple et valide les missions à ton arrivée. »
-   - `NSLocationAlwaysAndWhenInUseUsageDescription` : « Pour que ton couple te voie même quand Duoove est fermée, comme avec Localiser. Tu peux l'arrêter à tout moment dans les réglages de Duoove. »
+   - `NSLocationWhenInUseUsageDescription` : « Balisou affiche ta position sur la carte de ton couple et valide les missions à ton arrivée. »
+   - `NSLocationAlwaysAndWhenInUseUsageDescription` : « Pour que ton couple te voie même quand Balisou est fermée, comme avec Localiser. Tu peux l'arrêter à tout moment dans les réglages de Balisou. »
    - `NSMicrophoneUsageDescription` : « Pour enregistrer des messages vocaux. »
    - `NSCameraUsageDescription` / `NSPhotoLibraryUsageDescription` : « Pour envoyer des photos et ajouter des souvenirs. »
 5. Lancer sur l'iPhone branché (▶), puis **Product → Archive** pour TestFlight.

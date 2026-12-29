@@ -16,9 +16,9 @@ export default function Pair({ state, reload, logout, onSolo }) {
   };
 
   async function copy() {
-    const text = `Rejoins-moi sur Duoove avec le code ${state.couple.code} : ${location.origin}/?code=${state.couple.code}`;
+    const text = `Rejoins-moi sur Balisou avec le code ${state.couple.code} : ${location.origin}/?code=${state.couple.code}`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Duoove', text });
+      if (navigator.share) await navigator.share({ title: 'Balisou', text });
       else { await navigator.clipboard.writeText(text); setCopied(true); }
     } catch { /* user cancelled */ }
   }

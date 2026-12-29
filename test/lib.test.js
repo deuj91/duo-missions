@@ -17,7 +17,7 @@ test('points', () => {
 });
 
 test('rangs', () => {
-  assert.deepEqual([rankOf(0).title, rankOf(2).title, rankOf(3).title, rankOf(60).title], ['Recrue', 'Recrue', 'Complice', 'Légende']);
+  assert.deepEqual([rankOf(0).title, rankOf(2).title, rankOf(3).title, rankOf(60).title], ['Étincelle', 'Étincelle', 'Complice', 'Inséparables']);
   assert.equal(rankOf(6).pct, 43);
   assert.equal(rankOf(60).next, null);
   assert.equal(rankOf(60).pct, 100);

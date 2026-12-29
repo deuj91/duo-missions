@@ -1,4 +1,4 @@
-"""Duoove v10 dans un vrai navigateur : messages éphémères, guidage GPS dans l'app (sans Waze), fêtes du monde sur la carte,
+"""Balisou v10 dans un vrai navigateur : messages éphémères, guidage GPS dans l'app (sans Waze), fêtes du monde sur la carte,
 pluie / neige selon la météo, et l'app en anglais. Run after `npm run build`:  python3 test/v10.py"""
 import asyncio, os, subprocess, time, json, urllib.request, re, tempfile, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer

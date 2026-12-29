@@ -192,7 +192,7 @@ export default function App() {
   }, [token, fresh, reload]);
   const stuckHelp = (
     <><b>Le serveur ne répond pas.</b> Vérifie ta connexion, puis réessaie.
-      {location.host !== 'loove.onrender.com' && location.host.endsWith('onrender.com') ? ' Cette icône pointe vers l\'ancienne adresse : supprime-la et réinstalle Duoove depuis loove.onrender.com.' : ''}</>
+      {location.host !== 'loove.onrender.com' && location.host.endsWith('onrender.com') ? ' Cette icône pointe vers l\'ancienne adresse : supprime-la et réinstalle Balisou depuis loove.onrender.com.' : ''}</>
   );
 
   /* live sync: Server-Sent Events, reconnecting, plus refresh when the app comes back to front */
@@ -425,7 +425,7 @@ export default function App() {
     const oldF = new Set(o.friends.map(f => f.id));
     const oldR = new Set((o.requests || []).map(r => r.id));
     for (const r of c.requests || []) if (!oldR.has(r.id)) toast(`${r.name} veut t'ajouter 👋`, 'Accepte ou refuse dans Mes proches', '', openPeople);
-    for (const f of c.friends) if (!oldF.has(f.id)) toast(`${f.name} a rejoint ton cercle 🎉`, 'Vous êtes amis sur Duoove : écris-lui !', '', openPeople);
+    for (const f of c.friends) if (!oldF.has(f.id)) toast(`${f.name} a rejoint ton cercle 🎉`, 'Vous êtes amis sur Balisou : écris-lui !', '', openPeople);
     const nowG = new Set(c.circles.map(g => g.id));
     for (const g of o.circles) if (!nowG.has(g.id) && !window.__looveLeaving?.has(g.id)) toast(`Tu n'es plus dans le cercle ${g.emoji || '👥'} ${g.name}`, 'Un·e admin t\'a retiré·e', 'bad');
     const oldG = new Set(o.circles.map(g => g.id));
@@ -453,7 +453,7 @@ export default function App() {
       const pt = oldT.get(t.id);
       if (pt && pt.status === 'active' && t.status === 'arrived') toast('Bien arrivé·e ✅', 'Confirmé par GPS : tes proches sont prévenus');
       else if (pt && pt.status === 'active' && t.status === 'expired') toast('Ton trajet a expiré', 'Ton arrivée n\'a pas pu être confirmée', 'bad');
-      else if (pt && !pt.lost && t.lost) toast('Position non reçue 📡', 'Garde Duoove ouverte jusqu\'à l\'arrivée');
+      else if (pt && !pt.lost && t.lost) toast('Position non reçue 📡', 'Garde Balisou ouverte jusqu\'à l\'arrivée');
     }
     const oldZ = new Map(((o.zones || {}).others || []).map(z => [z.id, z]));
     for (const z of (c.zones || {}).others || []) {

@@ -100,7 +100,7 @@ function PieceSheet({ c, onClose, showcase = [], onShowcase }) {
           : <Card {...c} big />}
         <h3>{p.secret ? 'Carte secrète' : p.name}</h3>
         <span className="pc-rar" style={{ color: RARITY[p.r].color }}>{RARITY[p.r].name}</span>
-        <p>{p.secret ? 'Elle se dévoile quand tu la trouves. Explore Duoove à des moments inattendus…' : p.have ? `Trouvée le ${fmt(p.at)}` : p.how}</p>
+        <p>{p.secret ? 'Elle se dévoile quand tu la trouves. Explore Balisou à des moments inattendus…' : p.have ? `Trouvée le ${fmt(p.at)}` : p.how}</p>
         {p.have && p.no && <p className="pc-ed-line" data-testid="pc-ed-line">{`Exemplaire n° ${p.no} sur ${p.owners} dans le monde`}</p>}
         {p.have && (p.extra > 0 || p.shiny > 0 || p.prism > 0) && <p className="muted small">{[p.extra > 0 ? `${p.extra} doublon${p.extra > 1 ? 's' : ''} à échanger` : '', p.shiny > 0 ? `${p.shiny} brillante${p.shiny > 1 ? 's' : ''}` : '', p.prism > 0 ? `${p.prism} prismatique${p.prism > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>}
         {!p.have && p.futur && !p.secret && <WhoHas p={p} />}

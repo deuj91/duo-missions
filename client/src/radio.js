@@ -1,4 +1,4 @@
-// Radio Duoove 📻: a short jingle and a voice-over, like a host on the radio of a GTA game,
+// Radio Balisou 📻: a short jingle and a voice-over, like a local radio host,
 // that tells what just happened ("Nouvelle mission de Lyna… ça sent les croissants !").
 import { sharedAudio, store } from './lib.js';
 
@@ -9,23 +9,23 @@ export const setRadio = on => store.set(KEY, on ? 'on' : 'off');
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const LINES = {
   mission: [
-    'Flash spécial sur Radio Duoove : {name} vient de t\'envoyer une mission. {title}. À toi de jouer !',
-    'Ici Radio Duoove ! Nouvelle mission de {name} : {title}. Le compteur tourne…',
+    'Flash spécial sur Radio Balisou : {name} vient de t\'envoyer une mission. {title}. À toi de jouer !',
+    'Ici Radio Balisou ! Nouvelle mission de {name} : {title}. Le compteur tourne…',
     'Alerte mission ! {name} compte sur toi : {title}. On dirait que ça sent bon, tout ça.',
   ],
-  mystery: ['Radio Duoove, info brûlante : {name} t\'a préparé une mission mystère. Personne ne sait ce qu\'il y a dedans… sauf {name}.'],
+  mystery: ['Radio Balisou, info brûlante : {name} t\'a préparé une mission mystère. Personne ne sait ce qu\'il y a dedans… sauf {name}.'],
   bet: ['Attention, attention ! {name} te lance un pari : {title}. Double ou rien, mon ami. Double ou rien.'],
-  done: ['Radio Duoove en direct : {name} dit avoir terminé la mission {title}. À toi de valider !', 'Breaking news : mission {title}, terminée par {name}. Le jury, c\'est toi.'],
-  won: ['Et c\'est validé ! Mission réussie, {points} dans la poche. Radio Duoove salue la performance !', 'Mission accomplie ! {points} de plus au compteur. Quelle classe.'],
-  think: ['Message du cœur sur Radio Duoove : {name} pense à toi. Voilà, c\'est dit.', 'Petite dédicace en direct : {name} pense fort à toi en ce moment.'],
-  nudge: ['Radio Duoove, petit rappel : {name} attend toujours sa mission. Il serait peut-être temps de s\'y mettre…'],
-  betLost: ['Aïe aïe aïe… le pari est perdu. Radio Duoove compatit. On se refait la prochaine fois !'],
-  home: ['Radio Duoove, info trafic : {name} est en route pour la maison. Prépare l\'accueil !'],
-  arrived: ['Et {name} est bien arrivé·e ! Radio Duoove peut dormir tranquille.'],
-  level: ['Incroyable ! Tu passes niveau {level}. Radio Duoove est fière de toi.'],
-  note: ['Radio Duoove a capté un signal : un mot caché t\'attend tout près d\'ici. Ouvre l\'œil !'],
+  done: ['Radio Balisou en direct : {name} dit avoir terminé la mission {title}. À toi de valider !', 'Breaking news : mission {title}, terminée par {name}. Le jury, c\'est toi.'],
+  won: ['Et c\'est validé ! Mission réussie, {points} dans la poche. Radio Balisou salue la performance !', 'Et voilà, c\'est dans la boîte ! {points} de plus au compteur. Quelle classe.'],
+  think: ['Message du cœur sur Radio Balisou : {name} pense à toi. Voilà, c\'est dit.', 'Petite dédicace en direct : {name} pense fort à toi en ce moment.'],
+  nudge: ['Radio Balisou, petit rappel : {name} attend toujours sa mission. Il serait peut-être temps de s\'y mettre…'],
+  betLost: ['Aïe aïe aïe… le pari est perdu. Radio Balisou compatit. On se refait la prochaine fois !'],
+  home: ['Radio Balisou, info trafic : {name} est en route pour la maison. Prépare l\'accueil !'],
+  arrived: ['Et {name} est bien arrivé·e ! Radio Balisou peut dormir tranquille.'],
+  level: ['Incroyable ! Tu passes niveau {level}. Radio Balisou est fière de toi.'],
+  note: ['Radio Balisou a capté un signal : un mot caché t\'attend tout près d\'ici. Ouvre l\'œil !'],
   step: ['Étape validée ! La suite de la quête vient d\'apparaître sur ta carte.'],
-  moment: ['Flash Radio Duoove : c\'est l\'heure du Montre-moi ! Deux minutes, pas une de plus. Go go go !'],
+  moment: ['Flash Radio Balisou : c\'est l\'heure du Montre-moi ! Deux minutes, pas une de plus. Go go go !'],
 };
 
 function jingle() {

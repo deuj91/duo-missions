@@ -1,4 +1,4 @@
-"""Duoove v14 dans de vrais navigateurs : cadeau de bienvenue, assistant (guide intégré), statut vu par l'autre, mode pause,
+"""Balisou v14 dans de vrais navigateurs : cadeau de bienvenue, assistant (guide intégré), statut vu par l'autre, mode pause,
 calendrier, niveau du couple, nos dates, boutique (pièces), morpion et pierre-feuille-ciseaux à deux en direct, effet plein écran,
 coffre-fort (code), lien « viens me rejoindre » (page publique), transfert par QR (connexion sur un 2e téléphone).
 Run after `npm run build`:  python3 test/v14.py"""
@@ -81,7 +81,7 @@ async def main():
                 await p.get_by_test_id("calendar-row").click()
                 cal = p.get_by_test_id("calendar")
                 await cal.locator(".cal-b.today").click()
-                await expect(cal.locator(".cal-won")).to_contain_text("pièces Duoove", timeout=8000)
+                await expect(cal.locator(".cal-won")).to_contain_text("pièces Balisou", timeout=8000)
                 await visual(p, "calendar")
                 await p.locator(".sheet.on").get_by_role("button", name="Fermer").first.click()
                 await expect(p.get_by_test_id("calendar-row")).to_contain_text("reviens demain")

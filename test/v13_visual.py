@@ -1,4 +1,4 @@
-"""(visuel) Duoove v13 dans de vrais navigateurs : la roue du jour (un tour, un vrai lot), les thèmes à débloquer (verrouillés
+"""(visuel) Balisou v13 dans de vrais navigateurs : la roue du jour (un tour, un vrai lot), les thèmes à débloquer (verrouillés
 avec la façon de les gagner), les stickers rares verrouillés, le profil public (pseudo, page publique, QR),
 l'assistant de sortie (3 questions → 3 étapes sur une mini-carte → envoyé comme une quête).
 Google Places est remplacé par un faux serveur local. Run after `npm run build`:  python3 test/v13.py"""

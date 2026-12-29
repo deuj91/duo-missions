@@ -50,7 +50,7 @@ function hl(text, q) {
 }
 const fmtSecs = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
-// a Duoove sticker: big animated emoji + its line
+// a Balisou sticker: big animated emoji + its line
 function Sticker({ id }) {
   const st = stickerOf(id);
   if (!st) return null;
@@ -352,7 +352,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   async function shareLive(minutes) {
     setLivePick(false); setErr('');
     const pos = await herePos();
-    if (!pos) { setErr('Position introuvable : autorise la localisation pour Duoove'); return; }
+    if (!pos) { setErr('Position introuvable : autorise la localisation pour Balisou'); return; }
     try {
       const m = await api('POST', '/messages', { conv: conv.id, live: { minutes, ...pos } });
       rememberLive(m.id, m.live.until);
@@ -778,7 +778,7 @@ function useRecorder(onDone) {
     if (r.current) return;
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch (e) { throw new Error(e?.name === 'NotAllowedError' ? 'Micro refusé : Réglages → Safari (ou Duoove) → Micro → Autoriser' : 'Micro indisponible pour le moment'); }
+    catch (e) { throw new Error(e?.name === 'NotAllowedError' ? 'Micro refusé : Réglages → Safari (ou Balisou) → Micro → Autoriser' : 'Micro indisponible pour le moment'); }
     const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
     let mr;
     try { mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined); } catch { mr = new MediaRecorder(stream); }

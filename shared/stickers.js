@@ -1,4 +1,4 @@
-// Duoove's own stickers: a big animated emoji with a short line, drawn by the app (no image to download).
+// Balisou's own stickers: a big animated emoji with a short line, drawn by the app (no image to download).
 // id → { e: emoji, t: line, a: animation }
 export const STICKERS = [
   { id: 'miss', e: '🥺', t: 'Tu me manques', a: 'float' },
