@@ -458,6 +458,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
     toast(on ? 'Position partagée' : 'Position masquée', on ? 'Seulement avec les personnes que tu choisis' : 'Plus personne ne te voit sur la carte');
     if (on && !(me.locationWith || []).length) setLocWho(true); // nobody picked yet: choose now
   });
+  // opened from a reminder's notification, the app being closed
+  useEffect(() => { if (window.__looveAgenda) { window.__looveAgenda = false; window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'agenda' } })); } }, []);
   // the friends who share their position with me: a face each on the map
   const friendsPos = useFriendsPos(state.circle?.friends);
   // the location must stay on: asked again at every opening until it is

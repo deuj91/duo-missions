@@ -164,7 +164,7 @@ self.addEventListener('push', e => {
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const { id, kind, place, conv } = e.notification.data || {};
-  const url = kind === 'think' ? '/' : kind === 'recap' ? '/?recap=1' : kind === 'ask_home' ? '/?home=1' : kind === 'message' ? `/?chat=1${conv ? `&conv=${encodeURIComponent(conv)}` : ''}` : kind === 'place_alert' && place ? `/?pl=${encodeURIComponent(JSON.stringify(place))}`
+  const url = kind === 'think' ? '/' : kind === 'recap' ? '/?recap=1' : kind === 'ask_home' ? '/?home=1' : kind === 'agenda' || kind === 'agenda_due' ? '/?agenda=1' : kind === 'message' ? `/?chat=1${conv ? `&conv=${encodeURIComponent(conv)}` : ''}` : kind === 'place_alert' && place ? `/?pl=${encodeURIComponent(JSON.stringify(place))}`
     : id && (String(kind || '').startsWith('mission') || kind === 'reminder') ? `/?m=${encodeURIComponent(id)}` : '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const c of list) {

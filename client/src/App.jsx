@@ -127,6 +127,7 @@ export default function App() {
       const e = { data: ev.data || ev.detail }; // the web notification (service worker) or the iPhone app's (APNs)
       if (e.data?.type !== 'open') return;
       if (e.data.kind === 'recap') window.dispatchEvent(new CustomEvent('dm-recap-open'));
+      else if (e.data.kind === 'agenda' || e.data.kind === 'agenda_due') window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'agenda' } }));
       else if (e.data.kind === 'think') { /* opening the app is enough */ }
       else if (e.data.kind === 'moment' || e.data.kind === 'moment_shot') window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }));
       else if (e.data.kind === 'ask_home') window.dispatchEvent(new CustomEvent('dm-ask-home', { detail: {} }));
@@ -295,6 +296,8 @@ export default function App() {
           window.dispatchEvent(new Event('dm-moment'));
           if (ev.kind === 'moment') { toast('📸 Montre-moi ! C\'est maintenant', '2 minutes pour montrer ce que tu fais', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); radio('moment'); }
         }
+        if (ev.kind === 'agenda') { window.dispatchEvent(new Event('dm-agenda')); return; }
+        if (ev.kind === 'agenda_due') { window.dispatchEvent(new Event('dm-agenda')); toast(ev.title, ev.body, '', () => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'agenda' } }))); return; }
         if (ev.kind === 'coins') { window.dispatchEvent(new Event('dm-coins')); return; }
         // the live feed: a short banner for what my people just did (great pulls, stamps, companions)
         if (ev.kind === 'activity') { window.dispatchEvent(new CustomEvent('dm-activity', { detail: ev })); if (ev.text) toast(`${ev.icon || '⚡'} ${ev.text}`, '', '', () => window.dispatchEvent(new CustomEvent('dm-go-tab', { detail: 'duo' }))); return; }

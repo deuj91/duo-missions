@@ -503,6 +503,15 @@ ALTER TABLE stories ADD COLUMN IF NOT EXISTS place_lng DOUBLE PRECISION;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'all';
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS bg SMALLINT;
 CREATE TABLE IF NOT EXISTS close_friends (user_id TEXT NOT NULL, friend_id TEXT NOT NULL, PRIMARY KEY (user_id, friend_id));
+-- « Mes dates »: appointments with reminders, for me or shared with my people
+CREATE TABLE IF NOT EXISTS agenda (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', emoji TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, time TEXT, tz TEXT,
+  repeat TEXT NOT NULL DEFAULT '', alerts TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), changed_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS agenda_user ON agenda(user_id);
+CREATE TABLE IF NOT EXISTS agenda_people (event_id TEXT NOT NULL REFERENCES agenda(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (event_id, user_id));
+CREATE INDEX IF NOT EXISTS agenda_people_user ON agenda_people(user_id);
+CREATE TABLE IF NOT EXISTS agenda_sent (event_id TEXT NOT NULL REFERENCES agenda(id) ON DELETE CASCADE, user_id TEXT NOT NULL, occ TEXT NOT NULL, k TEXT NOT NULL, PRIMARY KEY (event_id, user_id, occ, k));
 -- who sees my live position: no row = my partner yes, a friend no
 CREATE TABLE IF NOT EXISTS location_viewers (user_id TEXT NOT NULL, viewer_id TEXT NOT NULL, allow BOOLEAN NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, viewer_id));
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS transcript TEXT;

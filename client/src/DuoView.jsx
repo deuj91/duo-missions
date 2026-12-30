@@ -1,3 +1,4 @@
+import { AgendaRow } from './Agenda.jsx';
 import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { BirthPick, birthOk } from './BirthPick.jsx';
@@ -250,6 +251,7 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
       <CalendarRow />
       <div className="nous-tiles">
         <WheelRow />
+        <AgendaRow tile />
         <OurDatesRow duo={partner} />
         <SouvenirsRow />
         <VaultRow scope={state.couple?.id ? `couple:${state.couple.id}` : null} me={me} names={{ [me.id]: me.name, [partner.id]: partner.name }} title={partner.name} />

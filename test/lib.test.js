@@ -1,3 +1,4 @@
+import { dueAlerts, instant, nextDay } from '../shared/agenda.js';
 // Unit tests for the game rules computed in the app (money, ranks, complicity, streaks, achievements, deadlines).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -158,4 +159,25 @@ test('menu des restos, bars et cafés : ce que Google sait, vérifié', async ()
   assert.deepEqual(menuPicks(m), ['Un café ☕', 'Un dessert 🍰']);
   assert.deepEqual(cleanMenu({ serves: ['servesCoffee', 'hack', 'servesCoffee'], url: 'javascript:alert(1)', price: '<b>' }), { serves: ['servesCoffee'], url: null, price: null });
   assert.equal(cleanMenu({ serves: 'x' }), null);
+});
+
+test('« Mes dates » : prochaine fois, heure du pays, et chaque rappel au bon moment', () => {
+  assert.equal(nextDay({ day: '2027-01-14', repeat: '' }, '2027-01-15'), null);
+  assert.equal(nextDay({ day: '2027-01-14', repeat: 'week' }, '2027-01-15'), '2027-01-21');
+  assert.equal(nextDay({ day: '2027-01-31', repeat: 'month' }, '2027-02-01'), '2027-02-28');
+  assert.equal(nextDay({ day: '2027-01-31', repeat: 'month' }, '2027-03-01'), '2027-03-31', 'le 31 revient');
+  assert.equal(nextDay({ day: '2024-02-29', repeat: 'year' }, '2026-12-30'), '2027-02-28');
+  assert.equal(new Date(instant('2027-01-14', '14:30', 'Asia/Nicosia')).toISOString(), '2027-01-14T12:30:00.000Z');
+  assert.equal(new Date(instant('2027-07-14', '14:30', 'Asia/Nicosia')).toISOString(), '2027-07-14T11:30:00.000Z', 'heure d\'été');
+  const dueAlert = (...a) => dueAlerts(...a)[0] || null;
+  const ev = { day: '2027-01-14', time: '14:30', tz: 'Asia/Nicosia', repeat: '', alerts: ['d1', 'h1'] }, at = s => Date.parse(s);
+  assert.equal(dueAlert(ev, 'Asia/Nicosia', at('2027-01-13T06:59:00Z')), null);
+  assert.deepEqual(dueAlert(ev, 'Asia/Nicosia', at('2027-01-13T07:00:00Z')), { occ: '2027-01-14', keys: ['d1'], body: 'Demain à 14:30' });
+  assert.equal(dueAlert(ev, 'Europe/Paris', at('2027-01-13T07:00:00Z')), null, 'pas encore 9 h à Paris');
+  assert.equal(dueAlert(ev, 'Europe/Paris', at('2027-01-13T08:00:00Z')).body, 'Demain à 13:30');
+  assert.deepEqual(dueAlert(ev, 'Asia/Nicosia', at('2027-01-14T11:30:00Z'), at('2027-01-14T10:00:00Z')), { occ: '2027-01-14', keys: ['h1'], body: 'Dans 1 h, à 14:30' }, 'ce qui était dû avant l\'ajout n\'est pas envoyé');
+  assert.equal(dueAlert(ev, 'Asia/Nicosia', at('2027-01-14T12:30:00Z')), null, 'plus rien une fois commencé');
+  const full = { day: '2027-01-14', time: null, tz: 'Asia/Nicosia', repeat: 'year', alerts: ['w1', 'd0'] };
+  assert.equal(dueAlert(full, 'Asia/Nicosia', at('2028-01-07T07:00:00Z')).body, 'Dans 7 jours, le 14/01');
+  assert.deepEqual(dueAlerts({ ...full, repeat: 'week', alerts: ['w1'] }, 'Asia/Nicosia', at('2027-01-14T08:00:00Z')).map(d => d.occ), ['2027-01-14', '2027-01-21'], 'celle d\'après aussi');
 });

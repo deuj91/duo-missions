@@ -1,3 +1,4 @@
+import { AgendaRow } from './Agenda.jsx';
 import { on as shows } from '../../shared/features.js';
 import { useMemo } from 'react';
 import { store } from './lib.js';
@@ -100,6 +101,7 @@ export function FriendDuo({ state, duo, onCouple, now = Date.now(), recap = null
       <CalendarRow />
       <div className="nous-tiles">
         <WheelRow />
+        <AgendaRow tile />
         <OurDatesRow duo={duo} />
         <SouvenirsRow />
         <VaultRow scope={conv?.id || null} me={me} names={{ [me.id]: me.name, [duo.id]: duo.name }} title={duo.name} />

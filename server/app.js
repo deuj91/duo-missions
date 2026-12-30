@@ -34,6 +34,7 @@ import { STATUSES, STATUS_HOURS, effectOf, SHOP, shopItem, COIN_RULES, LEVELS, l
 import { HELP, findHelp } from '../shared/help.js';
 import { joinPage, joinScript } from './pages/join.js';
 import { on as shows } from '../shared/features.js';
+import { ALERTS, REPEATS, addDays, dueAlerts, instant, nextDay, validDay, validTime, wallIn } from '../shared/agenda.js';
 import { TIERS, tierOf, tierIndex, perksOf } from '../shared/loyalty.js';
 import { menuOf, cleanMenu, SERVES } from '../shared/menu.js';
 
@@ -5620,6 +5621,122 @@ ${helpText}`;
   }
   app.locals.runOurDates = runOurDates;
 
+  /* ---------- « Mes dates »: appointments with reminders, kept for me or shared (everyone in it is reminded) ---------- */
+  const agendaOut = async (rows, viewer) => {
+    if (!rows.length) return [];
+    const ppl = await db.query('SELECT p.event_id, u.id, u.name FROM agenda_people p JOIN users u ON u.id=p.user_id WHERE p.event_id = ANY($1) ORDER BY u.name', [rows.map(r => r.id)]);
+    const owners = new Map((await db.query('SELECT id, name FROM users WHERE id = ANY($1)', [[...new Set(rows.map(r => r.user_id))]])).map(u => [u.id, u.name]));
+    const nicks = new Map((await db.query('SELECT target, name FROM nicknames WHERE owner=$1', [viewer.id])).map(r => [r.target, r.name]));
+    const now = Date.now();
+    return rows.map(r => {
+      const ev = { day: r.day, repeat: r.repeat }, today = wallIn(now, r.tz).day;
+      let day = nextDay(ev, today);
+      if (day && r.time && instant(day, r.time, r.tz) < now - 36e5) day = nextDay(ev, addDays(day, 1)); // started over an hour ago: the next one
+      const at = r.time ? new Date(instant(day || r.day, r.time, r.tz)).toISOString() : null;
+      return { id: r.id, title: r.title, note: r.note, emoji: r.emoji, day: r.day, time: r.time, tz: r.tz, repeat: r.repeat, alerts: r.alerts ? r.alerts.split(',') : [],
+        next: day || r.day, at, past: !day, mine: r.user_id === viewer.id, by: { id: r.user_id, name: nicks.get(r.user_id) || owners.get(r.user_id) || '' },
+        people: ppl.filter(p => p.event_id === r.id).map(p => ({ id: p.id, name: nicks.get(p.id) || p.name })) };
+    }).sort((a, b) => (a.at || `${a.next}T00:00`).localeCompare(b.at || `${b.next}T00:00`));
+  };
+  const agendaFor = async user => {
+    const mine = await db.query('SELECT * FROM agenda WHERE user_id=$1', [user.id]);
+    const shared = await db.query('SELECT a.* FROM agenda a JOIN agenda_people p ON p.event_id=a.id WHERE p.user_id=$1', [user.id]);
+    const ok = new Map();
+    for (const id of new Set(shared.map(r => r.user_id))) ok.set(id, !!(await canReach(user, id))); // no longer friends: no longer shared
+    return agendaOut([...mine, ...shared.filter(r => ok.get(r.user_id))], user);
+  };
+  const agendaBody = async (user, b) => {
+    const title = text(b.title, 'Le nom de la date', 2, 60), note = optText(b.note, 'Note', 300) || '';
+    if (!validDay(b.day)) fail(400, 'Date invalide');
+    const time = b.time == null || b.time === '' ? null : validTime(b.time) ? b.time : fail(400, 'Heure invalide');
+    const repeat = b.repeat || '';
+    if (!Object.hasOwn(REPEATS, repeat)) fail(400, 'Répétition inconnue');
+    const y = Number(b.day.slice(0, 4)), today = wallIn(Date.now(), user.tz).day;
+    if (y < 1900 || y > Number(today.slice(0, 4)) + 20) fail(400, 'Date invalide');
+    const alerts = ALERTS.filter(a => Array.isArray(b.alerts) && b.alerts.includes(a.k) && (time || a.days != null)).map(a => a.k).join(',');
+    const people = [];
+    for (const id of [...new Set((Array.isArray(b.people) ? b.people : []).map(String))].slice(0, 30)) { const o = await canReach(user, id); if (!o) fail(404, 'Personne introuvable'); people.push(o.id); }
+    return { title, note, emoji: String(b.emoji || '').slice(0, 8), day: b.day, time, repeat, alerts, people, today };
+  };
+  const agendaWhen = e => { const day = nextDay(e, wallIn(Date.now(), e.tz).day) || e.day; const [y, m, d] = day.split('-'); return `${d}/${m}/${y}${e.time ? `, ${e.time}` : ''}`; };
+  app.get('/api/agenda', auth, async (req, res) => res.json({ dates: await agendaFor(req.user) }));
+  app.post('/api/agenda', auth, async (req, res) => {
+    const e = await agendaBody(req.user, req.body || {});
+    if (!e.repeat && e.day < e.today) fail(400, 'Cette date est déjà passée');
+    const [{ n }] = await db.query('SELECT count(*)::int AS n FROM agenda WHERE user_id=$1', [req.user.id]);
+    if (n >= 300) fail(409, '300 dates au maximum : supprime les anciennes');
+    const id = crypto.randomUUID(), tz = req.user.tz || null;
+    await db.tx(async q => {
+      await q('INSERT INTO agenda(id,user_id,title,note,emoji,day,time,tz,repeat,alerts) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [id, req.user.id, e.title, e.note, e.emoji, e.day, e.time, tz, e.repeat, e.alerts]);
+      for (const p of e.people) await q('INSERT INTO agenda_people(event_id,user_id) VALUES($1,$2)', [id, p]);
+    });
+    if (e.people.length) notifyUsers(e.people, { kind: 'agenda', id, by: req.user.id }, { title: `📅 ${req.user.name} partage une date avec toi`, body: `${e.title} · ${agendaWhen({ ...e, tz })}` });
+    res.status(201).json({ dates: await agendaFor(req.user), id });
+  });
+  app.put('/api/agenda/:id', auth, async (req, res) => {
+    const [old] = await db.query('SELECT * FROM agenda WHERE id=$1 AND user_id=$2', [String(req.params.id), req.user.id]);
+    if (!old) fail(404, 'Date introuvable');
+    const e = await agendaBody(req.user, req.body || {});
+    const moved = old.day !== e.day || (old.time || null) !== e.time || old.repeat !== e.repeat;
+    if (moved && !e.repeat && e.day < e.today) fail(400, 'Cette date est déjà passée');
+    const tz = moved ? req.user.tz || old.tz : old.tz; // reading it from another country doesn't move it
+    const had = new Set((await db.query('SELECT user_id FROM agenda_people WHERE event_id=$1', [old.id])).map(r => r.user_id));
+    await db.tx(async q => {
+      await q('UPDATE agenda SET title=$2,note=$3,emoji=$4,day=$5,time=$6,tz=$7,repeat=$8,alerts=$9,changed_at=CASE WHEN $10 THEN now() ELSE changed_at END WHERE id=$1',
+        [old.id, e.title, e.note, e.emoji, e.day, e.time, tz, e.repeat, e.alerts, moved || old.alerts !== e.alerts]);
+      if (moved) await q('DELETE FROM agenda_sent WHERE event_id=$1', [old.id]);
+      await q('DELETE FROM agenda_people WHERE event_id=$1 AND NOT (user_id = ANY($2))', [old.id, e.people]);
+      for (const p of e.people) await q('INSERT INTO agenda_people(event_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [old.id, p]);
+    });
+    const added = e.people.filter(p => !had.has(p)), kept = e.people.filter(p => had.has(p)), gone = [...had].filter(p => !e.people.includes(p));
+    const body = `${e.title} · ${agendaWhen({ ...e, tz })}`;
+    if (added.length) notifyUsers(added, { kind: 'agenda', id: old.id, by: req.user.id }, { title: `📅 ${req.user.name} partage une date avec toi`, body });
+    if (kept.length) notifyUsers(kept, { kind: 'agenda', id: old.id, by: req.user.id }, moved ? { title: `📅 ${req.user.name} a déplacé une date`, body } : null);
+    if (gone.length) notifyUsers(gone, { kind: 'agenda', id: old.id, by: req.user.id }, null);
+    res.json({ dates: await agendaFor(req.user), id: old.id });
+  });
+  // mine: deleted for everyone; shared with me: only taken off my list
+  app.delete('/api/agenda/:id', auth, async (req, res) => {
+    const id = String(req.params.id);
+    const [own] = await db.query('SELECT * FROM agenda WHERE id=$1 AND user_id=$2', [id, req.user.id]);
+    if (own) {
+      const ppl = (await db.query('SELECT user_id FROM agenda_people WHERE event_id=$1', [id])).map(r => r.user_id);
+      const [left] = await agendaOut([own], req.user);
+      await db.query('DELETE FROM agenda WHERE id=$1', [id]);
+      if (ppl.length) notifyUsers(ppl, { kind: 'agenda', id, by: req.user.id }, left.past ? null : { title: `📅 ${req.user.name} a annulé une date`, body: `${own.title} · ${agendaWhen(own)}` });
+    } else {
+      const [p] = await db.query('DELETE FROM agenda_people WHERE event_id=$1 AND user_id=$2 RETURNING event_id', [id, req.user.id]);
+      if (!p) fail(404, 'Date introuvable');
+      const [ev] = await db.query('SELECT user_id FROM agenda WHERE id=$1', [id]);
+      if (ev) notifyUsers([ev.user_id], { kind: 'agenda', id, by: req.user.id }, null);
+    }
+    res.json({ dates: await agendaFor(req.user) });
+  });
+  async function runAgenda(now = Date.now()) {
+    let sent = 0;
+    const low = addDays(wallIn(now, 'UTC').day, -2), high = addDays(wallIn(now, 'UTC').day, 9);
+    const rows = await db.query(`SELECT * FROM agenda WHERE alerts <> '' AND day <= $2 AND (repeat <> '' OR day >= $1)`, [low, high]);
+    for (const r of rows) {
+      const who = await db.query(`SELECT u.id, u.tz, u.couple_id, $2::timestamptz AS since FROM users u WHERE u.id=$1
+        UNION ALL SELECT u.id, u.tz, u.couple_id, GREATEST(p.at, $2::timestamptz) FROM agenda_people p JOIN users u ON u.id=p.user_id WHERE p.event_id=$3`, [r.user_id, r.changed_at, r.id]);
+      const ev = { day: r.day, time: r.time, tz: r.tz, repeat: r.repeat, alerts: r.alerts.split(',') };
+      for (const u of who) {
+        const list = dueAlerts(ev, u.tz, now, new Date(u.since).getTime());
+        if (!list.length || (u.id !== r.user_id && !(await canReach(u, r.user_id)))) continue;
+        for (const due of list) {
+          let fresh = 0; // several at once after a pause of the server: one notification
+          for (const k of due.keys) fresh += (await db.query('INSERT INTO agenda_sent(event_id,user_id,occ,k) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING k', [r.id, u.id, due.occ, k])).length;
+          if (!fresh) continue;
+          const title = `${r.emoji || '⏰'} ${r.title}`;
+          notifyUsers([u.id], { kind: 'agenda_due', id: r.id, by: 'loove', title, body: due.body }, { title, body: due.body });
+          sent++;
+        }
+      }
+    }
+    return sent;
+  }
+  app.locals.runAgenda = runAgenda;
+
   /* ---------- « petites attentions »: nothing sent to my partner for 5 days → a gentle nudge (11:00–20:00, once every 5 days) ---------- */
   async function runAttention(now = new Date()) {
     let sent = 0;
@@ -5856,7 +5973,7 @@ ${helpText}`;
     runAttention().catch(e => logger.warn?.(`attentions: ${e.message}`));
   }, 5 * 60_000);
   recapTimer.unref();
-  const remindTimer = setInterval(() => { runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)); tellGolden().catch(e => logger.warn?.(`heure dorée: ${e.message}`)); }, 60_000);
+  const remindTimer = setInterval(() => { runAgenda().catch(e => logger.warn?.(`agenda: ${e.message}`)); runReminders().catch(e => logger.warn?.(`reminders: ${e.message}`)); tellGolden().catch(e => logger.warn?.(`heure dorée: ${e.message}`)); }, 60_000);
   remindTimer.unref();
   const tripTimer = setInterval(() => {
     sweepTrips().catch(e => logger.warn?.(`trajets: ${e.message}`));

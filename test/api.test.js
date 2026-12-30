@@ -2654,6 +2654,28 @@ test('v14 : statut, pause, assistant, pièces et boutique, calendrier, niveau de
     assert.equal((await c2('DELETE', `/api/our-dates/${od.id}`, null, k)).status, 404);
     assert.equal((await c2('DELETE', `/api/our-dates/${od.id}`, null, b)).status, 200);
 
+    // ---- « Mes dates »: mine alone, then shared; everyone in it is reminded once
+    const base2 = { title: 'Dentiste', day: '2030-01-14', time: '14:30', alerts: ['d1', 'h1'], people: [] };
+    assert.equal((await c2('POST', '/api/agenda', { ...base2, day: '2030-02-30' }, a)).status, 400);
+    assert.equal((await c2('POST', '/api/agenda', { ...base2, day: '2020-01-14' }, a)).status, 400);
+    assert.equal((await c2('POST', '/api/agenda', { ...base2, people: [(await c2('GET', '/api/state', null, k)).body.me.id] }, a)).status, 404, 'pas avec un inconnu');
+    const ag = (await c2('POST', '/api/agenda', base2, a)).body;
+    assert.equal(ag.dates.length, 1);
+    assert.equal((await c2('GET', '/api/agenda', null, b)).body.dates.length, 0, 'privée par défaut');
+    const veille = Date.parse('2030-01-13T10:00:00Z');
+    assert.equal(await app2.locals.runAgenda(veille - 864e5), 0);
+    assert.equal(await app2.locals.runAgenda(veille), 1);
+    assert.equal(await app2.locals.runAgenda(veille), 0, 'une seule fois');
+    assert.equal((await c2('PUT', `/api/agenda/${ag.id}`, { ...base2, people: [ib] }, b)).status, 404, 'seul son auteur la modifie');
+    assert.equal((await c2('PUT', `/api/agenda/${ag.id}`, { ...base2, day: '2030-01-15', people: [ib] }, a)).status, 200);
+    const seenB = (await c2('GET', '/api/agenda', null, b)).body.dates[0];
+    assert.equal(seenB.title, 'Dentiste'); assert.equal(seenB.mine, false); assert.equal(seenB.by.id, ia);
+    assert.equal(await app2.locals.runAgenda(veille + 864e5), 2, 'déplacée et partagée : les deux sont prévenus');
+    assert.equal((await c2('DELETE', `/api/agenda/${ag.id}`, null, k)).status, 404);
+    assert.equal((await c2('DELETE', `/api/agenda/${ag.id}`, null, b)).body.dates.length, 0);
+    assert.equal((await c2('GET', '/api/agenda', null, a)).body.dates[0].people.length, 0, 'retirée de sa liste seulement');
+    assert.equal((await c2('DELETE', `/api/agenda/${ag.id}`, null, a)).body.dates.length, 0);
+
     // ---- small attentions: nothing sent for 5 days → one nudge, not twice
     await db.query(`UPDATE couples SET created_at = now() - interval '10 days' WHERE id=(SELECT couple_id FROM users WHERE id=$1)`, [ia]);
     await db.query(`UPDATE users SET tz='UTC' WHERE id = ANY($1)`, [[ia, ib]]);
