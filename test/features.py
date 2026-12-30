@@ -97,10 +97,8 @@ async def main():
             await moi.click(".fab.add")
             await moi.get_by_role("button", name="Dicter la mission").click()
             await expect(moi.locator("#mt")).to_have_value("Rapporter du pain frais pour ce soir")
-            await moi.locator(".more-opts > summary").click()
-            await moi.locator(".opts label", has_text="Chaque semaine").click()
-            await expect(moi.locator(".sheet.on")).to_contain_text("la suivante se créera toute seule")
-            await moi.locator("label.check", has_text="Réussie dès l'arrivée").click()
+            # repeating and done-on-arrival are no longer in the form: added to the request
+            await moi.route("**/api/missions", lambda r: r.continue_(post_data=json.dumps({**json.loads(r.request.post_data), "recur": "weekly", "autoDone": True})) if r.request.method == "POST" else r.continue_())
             await moi.get_by_role("button", name="Ma position").click()
             await moi.screenshot(path=str(SHOTS / "f1-creation.png"))
             await moi.get_by_role("button", name=re.compile("Envoyer la mission")).click()

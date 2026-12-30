@@ -170,11 +170,22 @@ async def main():
             await p.mouse.click(pt["x"], pt["y"])
             await expect(card).to_contain_text("Bar Le Néon")
 
+            # order from it: the sites of the country, then straight to the one chosen
+            await p.context.route(re.compile(r"wolt\.com|foody\.com\.cy|food\.bolt\.eu|deliveroo|ubereats"), lambda r: r.fulfill(status=200, content_type="text/html", body="<p>ok</p>"))
+            order = card.locator(".order"); await order.get_by_role("button", name="Commander ici").click()
+            await order.scroll_into_view_if_needed(); await p.wait_for_timeout(500); await p.screenshot(path="/tmp/order.png")
+            sites = await order.locator(".order-app b").all_inner_texts(); print("  sites :", sites); assert len(sites) == 3, sites
+            for nth, start in ((0, None), (1, "https://food.bolt.eu/"), (2, None)):
+                if nth: await order.get_by_role("button", name=re.compile("changer")).click()
+                async with p.context.expect_page() as pg: await order.locator(".order-app").nth(nth).click()
+                w = await pg.value; print("  →", w.url); await w.close()
+            async with p.context.expect_page() as pg: await order.get_by_role("button", name="Commander ici").click()  # remembered
+            w = await pg.value; await w.close()
+
             # make it a mission
             await card.get_by_role("button", name=re.compile("Mission ici")).click()
             await expect(p.locator("#mt")).to_have_value("Boire un verre au Bar Le Néon")
             await expect(p.locator(".place.set")).to_contain_text("Bar Le Néon")
-            await expect(p.locator(".opts input[name=cat]:checked + span")).to_contain_text("Sortie")
             await p.get_by_role("button", name=re.compile("Envoyer la mission")).click()
             await expect(p.locator(".toast", has_text="Mission envoyée")).to_be_visible()
             await expect(p.locator(".pin-wrap .pin:not(.draft)")).to_have_count(6)
@@ -227,7 +238,7 @@ async def main():
             # « Itinéraire » guides inside the app; Waze & co and taxis stay one tap away in the guidance
             await p.evaluate("window.dispatchEvent(new CustomEvent('dm-navigate', { detail: { lat: 35.1735, lng: 33.3633, name: 'Bar Le Néon' } }))")
             await expect(p.get_by_test_id("navi")).to_be_visible()
-            await p.get_by_role("button", name="Taxi, autres applis").click()
+            await p.get_by_role("button", name="Autres applis").click()
             hrefs = [await a.get_attribute("href") for a in await p.get_by_test_id("navi-apps").locator(".navapps a").all()]
             assert len(hrefs) == 3 and any("35.1735" in h for h in hrefs), hrefs
             await p.get_by_test_id("navi-stop").click()

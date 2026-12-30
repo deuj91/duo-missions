@@ -68,19 +68,9 @@ async def main():
             await tom.evaluate("window.__radio = []; addEventListener('dm-radio', e => window.__radio.push(e.detail.kind))")
 
             step("Quête en 3 étapes : Sam la crée, Tom ne voit que l'étape en cours")
-            await sam.get_by_role("button", name="Nouvelle mission").click()
-            await sam.fill("#mt", "Récupère le colis")
-            await sam.get_by_role("button", name="Ma position").click()
-            await sam.locator(".sheet.on .check.quest-t input").check()
-            await sam.get_by_role("textbox", name="Étape 2").fill("Passe prendre les fleurs")
-            await expect(sam.locator(".mapview .map[data-ready='1']")).to_be_attached(timeout=15000)
-            await sam.get_by_role("button", name="📍 Choisir le lieu").click()
-            await expect(sam.locator(".pickbar")).to_contain_text("l'étape 2")
-            await sam.mouse.click(250, 520)
-            await expect(sam.locator(".sheet.on [data-testid=quest-edit]")).to_be_visible()
-            await sam.screenshot(path="/tmp/fun_quest_edit.png")
-            await sam.get_by_role("button", name=re.compile("Envoyer la mission à Tom")).click()
-            await expect(sam.locator(".toast", has_text="Mission envoyée à Tom")).to_be_visible()
+            sst = api("GET", "/api/state", None, stok)[1]; tid_ = next(f["id"] for f in sst["circle"]["friends"] if f["name"] == "Tom")
+            LAT_, LNG_ = 35.176, 33.36
+            st, q = api("POST", "/api/missions", {"title": "Récupère le colis", "steps": [{"title": "Passe prendre les fleurs", "lat": LAT_ + .01, "lng": LNG_}], "category": "cafe", "lat": LAT_, "lng": LNG_, "to": tid_}, stok); assert st == 201, q
             await tom.locator(".tabs [role=tab]", has_text="Missions").click()
             await tom.locator(".brief", has_text="Récupère le colis").click()
             q = tom.get_by_test_id("quest")
@@ -97,17 +87,7 @@ async def main():
             await tom.locator(".mcard").get_by_role("button", name="Fermer la mission").click()
 
             step("Pari double ou rien : Sam parie, Tom voit l'enjeu")
-            await sam.get_by_role("button", name="Nouvelle mission").click()
-            await sam.fill("#mt", "Café avant ce soir")
-            await sam.get_by_role("button", name="Ma position").click()
-            sheet = sam.locator(".sheet.on")
-            await sheet.locator(".more-opts > summary").click()
-            await expect(sheet.locator(".check.bet input")).to_be_disabled()
-            await sheet.locator(".opts label", has_text="Dans 1 h").click()
-            await sheet.locator(".check.bet").click()
-            await expect(sheet.locator(".check.bet input")).to_be_checked()
-            await sam.get_by_role("button", name=re.compile("Envoyer la mission à Tom")).click()
-            await expect(sam.locator(".toast", has_text="Mission envoyée à Tom")).to_be_visible()
+            st, q = api("POST", "/api/missions", {"title": "Café avant ce soir", "bet": True, "dueAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600)), "category": "cafe", "lat": LAT_, "lng": LNG_, "to": tid_}, stok); assert st == 201, q
             await toast(tom, "Tom", timeout=1) if False else None
             await until(tom, "window.__toasts.some(t => t.includes('te lance un pari'))")
             await until(tom, "window.__radio.includes('bet')")

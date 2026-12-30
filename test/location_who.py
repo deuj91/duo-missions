@@ -91,7 +91,7 @@ async def main():
             await expect(lea.locator(".mate-wrap")).to_have_count(0, timeout=5000)
             assert api("GET", "/api/state", None, ltok)[1]["partner"]["location"] is None
             step("Les fonctions mises de côté n'apparaissent plus")
-            bad = re.compile(r"roue du jour|fidélité|taxi|livraison|à mi-chemin|carnet de voyage|sondage|prochain événement|palier (argent|or|diamant)", re.I)
+            bad = re.compile(r"roue du jour|fidélité|taxi|à mi-chemin|carnet de voyage|sondage|prochain événement|palier (argent|or|diamant)", re.I)
             await moi.goto(URL); await expect(moi.locator(".tabs")).to_be_visible()
             for tab in ["Nous", "Collection", "Compagnon", "Missions"]:
                 if tab == "Nous":

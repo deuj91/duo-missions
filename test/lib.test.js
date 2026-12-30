@@ -1,3 +1,4 @@
+import { missionCategory, splitMission } from '../shared/missionText.js';
 import { dueAlerts, instant, nextDay } from '../shared/agenda.js';
 // Unit tests for the game rules computed in the app (money, ranks, complicity, streaks, achievements, deadlines).
 import { test } from 'node:test';
@@ -180,4 +181,13 @@ test('« Mes dates » : prochaine fois, heure du pays, et chaque rappel au bon m
   const full = { day: '2027-01-14', time: null, tz: 'Asia/Nicosia', repeat: 'year', alerts: ['w1', 'd0'] };
   assert.equal(dueAlert(full, 'Asia/Nicosia', at('2028-01-07T07:00:00Z')).body, 'Dans 7 jours, le 14/01');
   assert.deepEqual(dueAlerts({ ...full, repeat: 'week', alerts: ['w1'] }, 'Asia/Nicosia', at('2027-01-14T08:00:00Z')).map(d => d.occ), ['2027-01-14', '2027-01-21'], 'celle d\'après aussi');
+});
+
+test('mission en une phrase : titre, message et icône', () => {
+  assert.deepEqual(splitMission('  Le colis   de Léa '), { title: 'Le colis de Léa', description: '' });
+  assert.deepEqual(splitMission('Du pain\nEt du lait'), { title: 'Du pain', description: 'Et du lait' });
+  const long = 'Le colis au nom de Léa au comptoir du fond, avec sa carte d\'identité et le code reçu ce matin';
+  const x = splitMission(long); assert.ok(x.title.length <= 60 && x.title.endsWith('…')); assert.equal(x.description, long);
+  assert.ok(splitMission('a'.repeat(300)).title.length <= 60);
+  assert.deepEqual(['Mon café', 'Récupérer le pressing', 'Les clés', 'Le colis', 'Un cadeau'].map(missionCategory), ['cafe', 'pressing', 'maison', 'courses', 'surprise']);
 });

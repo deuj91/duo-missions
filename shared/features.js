@@ -5,7 +5,6 @@ export const HIDDEN = new Set([
   'roue',         // the wheel of the day
   'fidelite',     // loyalty tiers (Bronze → Couronne)
   'taxi',         // taxi apps
-  'livraison',    // meal delivery apps
   'jeux',         // mini-games in the chat (the ones already sent can still be finished)
   'territoires',  // the city coloured by the missions won
   'sondages',     // polls (the ones already sent stay readable)

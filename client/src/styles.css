@@ -1253,7 +1253,7 @@ html[data-shell] .peoplebtn.on .pb-faces svg { display: none; }
 .ini.sm { font-size: 12px; border-radius: 6px; }
 .mcard .btn { min-height: 44px; }
 .placecard .row .btn { flex: 1; }
-.order-btn { background: color-mix(in srgb, var(--ok) 22%, var(--panel)); color: var(--okt); }
+.order-btn { color: #fff; }
 html[data-theme=light] .order-btn { background: #e3f6ea; color: #17733d; }
 .pp-quick .btn { flex-direction: column; gap: 3px; min-height: 60px; padding: 8px 6px; font-size: 13px; line-height: 1.15; }
 .pp-quick .btn.sos { font-size: 15px; letter-spacing: .04em; }
@@ -4353,3 +4353,7 @@ html[data-shell] .peoplebtn:not(.on) .pb-faces svg { width: 23px; height: 23px; 
 .ag-when { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 10px 0; }
 .ag-when label, .ag-rep { display: grid; gap: 4px; font-size: 13px; font-weight: 600; } .ag-rep { margin: 10px 0; } .ag-form .od-emo { margin-top: 10px; } .ag-form { padding-bottom: 56px; }
 .ag-when input { width: 100%; min-width: 0; min-height: 46px; -webkit-appearance: none; appearance: none; } .ag-form textarea { width: 100%; margin-bottom: 10px; }
+
+/* a mission: what, and where */
+.create.simple .f { margin: 14px 0 6px; } .create.simple textarea { min-height: 72px; font-size: 17px; } .create.simple .place span { flex: 1; min-width: 0; } .create.simple .place .link { flex: none; min-height: 32px; }
+.create.simple .row.tight { margin-top: 10px; } .create.simple .row.send { margin-top: 10px; }

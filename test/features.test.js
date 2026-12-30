@@ -9,8 +9,8 @@ import { HELP } from '../shared/help.js';
 import { profilePage } from '../server/pages/profile.js';
 
 test('fonctions mises de côté : cachées, la musique reste', () => {
-  for (const k of ['roue', 'fidelite', 'taxi', 'livraison', 'jeux', 'territoires', 'sondages', 'michemin', 'evenements', 'voyages']) { assert.ok(HIDDEN.has(k)); assert.equal(on(k), false, k); }
-  assert.equal(on('musique'), true);
+  for (const k of ['roue', 'fidelite', 'taxi', 'jeux', 'territoires', 'sondages', 'michemin', 'evenements', 'voyages']) { assert.ok(HIDDEN.has(k)); assert.equal(on(k), false, k); }
+  assert.equal(on('musique'), true); assert.equal(on('livraison'), true);
 });
 test('rien ne dépend plus de la roue ni des paliers', () => {
   for (const u of UNLOCKS) { assert.ok(u.need.missions || u.need.streak, u.id); assert.doesNotMatch(u.how, /roue|palier/i); }

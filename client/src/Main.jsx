@@ -16,7 +16,7 @@ import { radio } from './radio.js';
 const NoteCompose = later(() => import('./Notes.jsx'), 'NoteCompose');
 const NoteView = later(() => import('./Notes.jsx'), 'NoteView');
 const Midpoint = later(() => import('./Midpoint.jsx'));
-import { smartIdeas } from '../../shared/ideas.js';
+import { missionCategory, splitMission } from '../../shared/missionText.js';
 import { dayKey } from '../../shared/challenges.js';
 const WeekRecap = later(() => import('./Recap.jsx'));
 // The map engine is the heaviest part: it loads in parallel so the rest of the app shows at once.
@@ -102,7 +102,7 @@ const NAV_ICONS = {
   pet: '<ellipse cx="12" cy="16" rx="4.6" ry="3.8"/><circle cx="5.8" cy="10.6" r="2"/><circle cx="9.4" cy="6.6" r="2.1"/><circle cx="14.6" cy="6.6" r="2.1"/><circle cx="18.2" cy="10.6" r="2"/>',
 };
 const NOBODY = { id: '', name: 'ton duo', slot: 'B' };
-const emptyDraft = () => ({ title: '', description: '', category: 'cafe', points: 1, pos: null, address: '', dueKey: 'none', due: null, budget: '', recur: '', autoDone: false, mystery: false, bet: false, quest: false, steps: [] });
+const emptyDraft = () => ({ title: '', description: '', category: null, pos: null, address: '' }); // category: guessed from the words when sent
 
 export default function Main({ state: raw, reload, logout, fb }) {
   // cancelled missions are gone from the game (they stay in the data so the other phone can say so)
@@ -259,7 +259,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [noteNew, setNoteNew] = useState(null); // { picked? }
   const [noteOpen, setNoteOpen] = useState(null); // note id
   const [notePick, setNotePick] = useState(false);
-  const [stepPick, setStepPick] = useState(null); // a quest's step being placed on the map
   useEffect(() => { const o = () => setNoteNew({}); window.addEventListener('dm-note-new', o); const v = e => setNoteOpen(e.detail); window.addEventListener('dm-note-open', v);
     return () => { window.removeEventListener('dm-note-new', o); window.removeEventListener('dm-note-open', v); }; }, []);
   const mapMarks = useMemo(() => [
@@ -314,7 +313,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [midOpen, setMidOpen] = useState(false);
   useEffect(() => { const o = () => setMidOpen(true); window.addEventListener('dm-midpoint', o); return () => window.removeEventListener('dm-midpoint', o); }, []);
-  // smart mission ideas: weather here, time, day, the other's mood
+  // the weather here
   const [weather, setWeather] = useState(null);
   const wxAt = useRef(0);
   useEffect(() => {
@@ -322,12 +321,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
     wxAt.current = Date.now();
     api('GET', `/weather?lat=${geo.pos.lat.toFixed(2)}&lng=${geo.pos.lng.toFixed(2)}`).then(d => setWeather(d.weather)).catch(() => { wxAt.current = 0; });
   }, [geo.pos]);
-  const ideasFor = p => {
-    if (!p?.id) return null;
-    const md = state.moods?.[p.id] || p.mood;
-    const recent = (state.missions || []).filter(m => m.fromUser === me.id && Date.now() - new Date(m.createdAt).getTime() < 3 * 86400_000).map(m => m.title);
-    return smartIdeas({ now: new Date(), weather, mood: md && md.day === dayKey() ? md.mood : null, couple: p.id === couplePartner?.id, name: p.name, recent });
-  };
   // « Tu rentres ? »: leaving work in the evening, one tap shares the trip home
   const [homeAsk, setHomeAsk] = useState(null); // { who: [{id, name}] }
   useEffect(() => {
@@ -667,7 +660,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             missions={visible} slotOf={slotOf} myPos={geo.pos} heading={compass ?? geo.heading} mySpeed={geo.speed} myAcc={geo.acc}
             partner={partner} partnerPhoto={partnerPhoto} me={me} myPhoto={myPhoto} mapStyle={engine === 'gl' && themeOn ? mapTheme : mapStyle}
             follow={(follow && !sel && !picking) || (!!navTo && follow)} navRoute={navTo ? navRoute : null}
-            picking={picking || svPick || !!pointPick || notePick || wishPick || stepPick != null} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : place?.story ? { lat: place.lat, lng: place.lng } : null}
+            picking={picking || svPick || !!pointPick || notePick || wishPick} satellite={satellite} draftPos={pointPick ? pointPick.pos || null : (sheet === 'create' || picking) && draft?.pos ? draft.pos : place?.story ? { lat: place.lat, lng: place.lng } : null}
             selected={sel} newIds={newIds} focus={focus} fit={fit} initial={initialView}
             onSelect={select}
             onUserMove={() => setFollow(false)}
@@ -675,12 +668,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
             onPick={pos => {
               if (pointPick) { setPointPick(pp => ({ ...pp, pos: { lat: +pos.lat.toFixed(6), lng: +pos.lng.toFixed(6) }, name: null })); return; }
               if (svPick) { setSvPick(false); setSv({ pos }); return; }
-              if (stepPick != null) {
-                const i = stepPick; setStepPick(null);
-                setDraft(d => ({ ...d, steps: (d.steps || []).map((x, k) => (k === i ? { ...x, pos, address: 'Point choisi sur la carte' } : x)) }));
-                reverseGeocode(pos).then(a => a && setDraft(d => ({ ...d, steps: (d.steps || []).map((x, k) => (k === i && x.pos === pos ? { ...x, address: a } : x)) })));
-                setSheet('create'); return;
-              }
               if (wishPick) { setWishPick(false); const pk = { lat: pos.lat, lng: pos.lng, address: '' }; setWishOpen({ picked: pk }); reverseGeocode(pos).then(a => a && setWishOpen(w => (w?.picked === pk ? { ...w, picked: { ...pk, address: a } } : w))); return; }
               if (notePick) { setNotePick(false); setNoteNew({ picked: { lat: pos.lat, lng: pos.lng } }); return; }
               setPicking(false); placeDraft(pos); setSheet('create');
@@ -732,12 +719,6 @@ export default function Main({ state: raw, reload, logout, fb }) {
               <button onClick={() => setTerr(null)} aria-label="Masquer les territoires">×</button>
             </div>
           )}
-          {stepPick != null && (
-            <div className="pickbar" role="status">
-              Touche la carte pour placer l'étape {stepPick + 2}
-              <button onClick={() => { setStepPick(null); setSheet('create'); }}>Annuler</button>
-            </div>
-          )}
           {wishPick && (
             <div className="pickbar" role="status">
               Touche la carte pour placer votre idée
@@ -765,7 +746,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               onNudge={() => act(() => api('POST', `/missions/${sel.id}/nudge`), () => toast('Relance envoyée 👀', `${nameOf(sel.toUser)} a reçu une notification`))}
               onReplay={m => {
                 setSelected(null);
-                setDraft({ ...emptyDraft(), title: m.title, description: m.description || '', category: m.category, points: m.points || 1, pos: { lat: m.lat, lng: m.lng }, address: m.address || 'Même lieu que la dernière fois' });
+                setDraft({ ...emptyDraft(), title: m.title, description: m.description || '', category: m.category, pos: { lat: m.lat, lng: m.lng }, address: m.address || 'Même lieu que la dernière fois' });
                 setSheet('create');
               }}
               onClose={() => setSelected(null)}
@@ -959,14 +940,14 @@ export default function Main({ state: raw, reload, logout, fb }) {
       <Sheet open={sheet === 'create'} onClose={closeSheet} title="Nouvelle mission">
         {draft && (
           <CreateMission
-            draft={draft} setDraft={setDraft} partner={who(draft.to) || duo || partner} people={duoPeople} geo={geo} busy={busy} ideas={ideasFor(who(draft.to) || duo || partner)} onPickStep={i => { keepCreateScroll(); setStepPick(i); setSheet(null); setTab('map'); }}
+            draft={draft} setDraft={setDraft} partner={who(draft.to) || duo || partner} people={duoPeople} geo={geo} busy={busy}
             onPickMap={pickOnMap} onPlace={placeDraft}
             onSubmit={() => act(
-              () => api('POST', '/missions', {
-                title: draft.title, description: draft.description, category: draft.category, points: draft.points,
-                lat: draft.pos.lat, lng: draft.pos.lng, address: draft.address === ADDR_WAIT ? '' : draft.address, dueAt: draft.due || null,
-                recur: draft.recur || null, autoDone: !!draft.autoDone, mystery: !!draft.mystery, bet: !!draft.bet && !!draft.due && !draft.recur, steps: draft.quest ? (draft.steps || []).map(s => ({ title: s.title.trim(), lat: s.pos.lat, lng: s.pos.lng, address: s.address || '' })) : undefined, to: draft.to || duo?.id || null,
-              }),
+              () => {
+                const what = [draft.title, draft.description].filter(Boolean).join('\n');
+                return api('POST', '/missions', { ...splitMission(what), category: draft.category || missionCategory(what),
+                  lat: draft.pos.lat, lng: draft.pos.lng, address: draft.address === ADDR_WAIT ? '' : draft.address, to: draft.to || duo?.id || null });
+              },
               m => { toast(`Mission envoyée à ${nameOf(m.toUser)}`, m.title); setDraft(null); setSheet(null); setTab('map'); setFocus({ lat: m.lat, lng: m.lng, zoom: 16, k: Date.now() }); },
             )}
           />
