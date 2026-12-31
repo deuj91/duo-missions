@@ -123,7 +123,7 @@ self.addEventListener('fetch', e => {
       // Only our own page is kept or shown over the cached one. A free host shows its own "application loading"
       // page while the server wakes up: never store it, and never prefer it to the app already on the phone.
       const net = fetch(req).then(res => {
-        const ours = res.ok && res.headers.get('x-loove') === '1' && /text\/html/.test(res.headers.get('content-type') || '');
+        const ours = res.ok && (res.headers.get('x-balisou') || res.headers.get('x-loove')) === '1' && /text\/html/.test(res.headers.get('content-type') || '');
         if (ours) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); return res; }
         if (cached) throw new Error('not our page');
         return res;

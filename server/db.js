@@ -514,6 +514,11 @@ CREATE INDEX IF NOT EXISTS agenda_people_user ON agenda_people(user_id);
 CREATE TABLE IF NOT EXISTS agenda_sent (event_id TEXT NOT NULL REFERENCES agenda(id) ON DELETE CASCADE, user_id TEXT NOT NULL, occ TEXT NOT NULL, k TEXT NOT NULL, PRIMARY KEY (event_id, user_id, occ, k));
 -- who sees my live position: no row = my partner yes, a friend no
 CREATE TABLE IF NOT EXISTS location_viewers (user_id TEXT NOT NULL, viewer_id TEXT NOT NULL, allow BOOLEAN NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, viewer_id));
+-- music: every song met (30 days at most, YouTube's rule), artists, questions already asked, the day's allowance
+CREATE TABLE IF NOT EXISTS music_tracks (id TEXT PRIMARY KEY, title TEXT NOT NULL, channel TEXT NOT NULL DEFAULT '', norm TEXT NOT NULL, views BIGINT NOT NULL DEFAULT 0, seconds INTEGER NOT NULL DEFAULT 0, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS music_artists (name TEXT PRIMARY KEY, qid TEXT NOT NULL, names TEXT[] NOT NULL DEFAULT '{}', channels TEXT[] NOT NULL DEFAULT '{}', at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS music_queries (k TEXT PRIMARY KEY, ids TEXT[] NOT NULL, wide BOOLEAN NOT NULL DEFAULT false, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS music_quota (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, kind));
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS transcript TEXT;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_until TIMESTAMPTZ;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS live_lat DOUBLE PRECISION;

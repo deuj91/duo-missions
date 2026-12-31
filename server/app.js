@@ -25,6 +25,7 @@ import { goldenAt, GOLDEN_ODDS } from '../shared/golden.js';
 import { PLACES, placeOf, metres as placeDist, TRAVEL_COINS } from '../shared/travel.js';
 import { SPECIES, speciesOf, FOODS, foodOf, STAGES, HATCH_WARMS, XP_DAY, PLAY_COST, COOLDOWN, SITTER_COINS, SITTER_COINS_DAY, petNow, moodOf, careFactor, stageFor, temperOf } from '../shared/pets.js';
 import { musicOf, MUSIC_HOSTS } from '../shared/music.js';
+import { createMusic, FREE_GENRES, SEARCH_MAX } from './music.js';
 import { frameOf, trailOf, cleanLook } from '../shared/rewards.js';
 import { artPrompt } from '../shared/artPrompts.js';
 import jpeg from 'jpeg-js';
@@ -288,8 +289,8 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       "script-src 'self' 'wasm-unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org https://server.arcgisonline.com https://*.giphy.com https://i.ytimg.com", // the simple fallback map, satellite
-      "media-src 'self' blob:",
+      "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.googleusercontent.com https://upload.wikimedia.org https://server.arcgisonline.com https://*.giphy.com https://i.ytimg.com https:", // the simple fallback map, satellite; https: = covers of the free music (Audius serves them from many machines)
+      "media-src 'self' blob: https:", // the free music (same reason)
       "connect-src 'self' blob: https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://overpass-api.de https://commons.wikimedia.org https://server.arcgisonline.com",
       `frame-src https://www.google.com ${MUSIC_HOSTS.join(' ')}`, // Street View (Google's own viewer), music players (Spotify, Apple Music, Deezer, YouTube)
       "manifest-src 'self'",
@@ -4455,30 +4456,26 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
     return (await db.query('SELECT * FROM wishes WHERE pair_id = ANY($1) ORDER BY done_at IS NOT NULL, created_at DESC LIMIT 200', [pairs])).map(mapWish);
   }
   const othersOf = (user, pair) => (pair.startsWith('f:') ? pair.slice(2).split(':').filter(id => id !== user.id) : null);
-  // music search: with a YouTube key (free, Google Cloud) the results show inside Balisou; without one the app opens YouTube
-  const musicCache = new Map();
-  const musicLimit = limiter({ windowMs: 60_000, max: 20 });
+  // music search: with a YouTube key (free, Google Cloud) the results show inside Balisou; without one the app opens YouTube (see music.js)
+  const music = createMusic({ db, fetchImpl, logger, onNearLimit: async n => {
+    logger.warn?.(`musique : ${n} vraies recherches aujourd'hui`);
+    if (!push || !admins().length) return;
+    for (const a of await db.query('SELECT id FROM users WHERE lower(email) = ANY($1)', [admins()])) push.sendTo(a.id, { title: '🎵 Balisou : musique', body: `${n} recherches YouTube sur ${SEARCH_MAX} utilisées aujourd'hui`, kind: 'admin_music', id: 'music' }).catch(() => {});
+  } });
+  app.locals.music = music;
+  const musicLimit = limiter({ windowMs: 60_000, max: 30 });
   app.get('/api/music/search', auth, musicLimit, async (req, res) => {
-    const key = process.env.YOUTUBE_KEY;
     const q = String(req.query.q || '').trim().slice(0, 80);
-    if (!key) return res.json({ available: false, results: [] });
+    if (!process.env.YOUTUBE_KEY) return res.json({ available: false, results: [] });
     if (q.length < 2) fail(400, 'Écris un titre ou un artiste');
-    const ck = q.toLowerCase();
-    const hit = musicCache.get(ck);
-    if (hit && Date.now() - hit.at < 864e5) return res.json({ available: true, results: hit.results });
-    try {
-      const u = `${process.env.YOUTUBE_URL || 'https://www.googleapis.com/youtube/v3/search'}?part=snippet&type=video&videoEmbeddable=true&maxResults=8&safeSearch=${minorOf(req.user) ? 'strict' : 'moderate'}&q=${encodeURIComponent(q)}&key=${key}`;
-      const r = await fetchImpl(u, { signal: AbortSignal.timeout(8000) });
-      const d = await r.json();
-      if (!r.ok) { logger.warn?.(`youtube: ${r.status} ${d?.error?.message || ''}`); return res.json({ available: false, results: [] }); }
-      const unesc = t => String(t || '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-      const results = (d.items || []).filter(x => /^[\w-]{11}$/.test(x.id?.videoId || '')).map(x => ({
-        id: x.id.videoId, title: unesc(x.snippet.title), channel: unesc(x.snippet.channelTitle),
-        thumb: `https://i.ytimg.com/vi/${x.id.videoId}/mqdefault.jpg`, url: `https://www.youtube.com/watch?v=${x.id.videoId}` }));
-      if (musicCache.size > 500) musicCache.clear();
-      musicCache.set(ck, { at: Date.now(), results });
-      res.json({ available: true, results });
-    } catch (e) { logger.warn?.(`youtube: ${e.message}`); res.json({ available: false, results: [] }); }
+    try { res.json(await music.search(q, { minor: minorOf(req.user), userId: req.user.id, more: req.query.more === '1' })); }
+    catch (e) { logger.warn?.(`musique: ${e.message}`); res.json({ available: false, results: [] }); }
+  });
+  // free songs that go on playing with the phone locked (Audius)
+  app.get('/api/music/free', auth, musicLimit, async (req, res) => {
+    const q = String(req.query.q || '').trim().slice(0, 80), g = String(req.query.g || 'top');
+    try { res.json({ results: await music.free({ q: q.length > 1 ? q : '', genre: FREE_GENRES[g] ?? '', minor: minorOf(req.user) }) }); }
+    catch (e) { logger.warn?.(`audius: ${e.message}`); fail(503, 'Musique indisponible pour le moment, réessaie dans un instant'); }
   });
   // « Notre playlist »: one music link per duo (a couple or two friends), played inside Balisou
   app.get('/api/playlist', auth, async (req, res) => {
@@ -5980,7 +5977,10 @@ ${helpText}`;
     sweepSos().catch(e => logger.warn?.(`sos: ${e.message}`));
   }, Number(process.env.TRIP_SWEEP_MS) || 60_000);
   tripTimer.unref();
-  app.locals.stop = () => { clearInterval(remindTimer); clearInterval(recapTimer); clearInterval(tripTimer); };
+  const runMusic = () => music.daily().catch(e => logger.warn?.(`musique: ${e.message}`));
+  const musicTimer = setInterval(runMusic, 60 * 60_000); musicTimer.unref(); // once per YouTube day (music.js counts)
+  if (!process.env.NODE_TEST_CONTEXT) setTimeout(runMusic, 60_000).unref();
+  app.locals.stop = () => { clearInterval(musicTimer); clearInterval(remindTimer); clearInterval(recapTimer); clearInterval(tripTimer); };
 
   /* ---------- demo duo: a secret link logs straight into a ready-made couple (never into real accounts) ---------- */
   const demoLimit = limiter({ windowMs: 60_000, max: 10 });

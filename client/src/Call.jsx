@@ -58,6 +58,7 @@ export default function CallLayer({ who }) {
   const signal = (id, type, data) => api('POST', `/calls/${id}/signal`, { type, ...(data !== undefined ? { data } : {}) });
 
   async function media(video) {
+    window.dispatchEvent(new Event('dm-mic')); // the music stops: the microphone needs the sound
     const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } : false });
     local.current = s;
     if (localV.current) localV.current.srcObject = s;

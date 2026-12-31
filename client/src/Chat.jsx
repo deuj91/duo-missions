@@ -778,6 +778,7 @@ function useRecorder(onDone) {
     if (!supported) throw new Error('Vocal indisponible sur ce téléphone');
     if (r.current) return;
     let stream;
+    window.dispatchEvent(new Event('dm-mic')); // the music stops: the microphone needs the sound
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch (e) { throw new Error(e?.name === 'NotAllowedError' ? 'Micro refusé : Réglages → Safari (ou Balisou) → Micro → Autoriser' : 'Micro indisponible pour le moment'); }
     const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';

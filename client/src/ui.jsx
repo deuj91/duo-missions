@@ -154,6 +154,7 @@ export function useDictation(onText, { onInterim } = {}) {
     setErr(''); setLive('');
     document.activeElement?.blur?.(); // the keyboard closed: iOS listens better
     let r;
+    window.dispatchEvent(new Event('dm-mic')); // the music stops: the microphone needs the sound
     try { r = new Rec(); } catch { fail('Dictée indisponible ici : utilise le micro du clavier.'); return; }
     r.lang = dictLang(); r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
     let text = '', done = false, quiet = 0;

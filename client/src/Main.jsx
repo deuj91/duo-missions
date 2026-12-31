@@ -1,3 +1,4 @@
+import { useBgNow } from './bgMusic.js';
 import LocationWho from './LocationWho.jsx';
 import { useFriendsPos } from './friendPins.js';
 import { on as shows } from '../../shared/features.js';
@@ -595,6 +596,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [musicOpen, setMusicOpen] = useState(false);
   const [musicMounted, setMusicMounted] = useState(false);
   const [musicNow, setMusicNow] = useState(null);
+  const bgNow = useBgNow();
+  const anyMusic = musicNow || bgNow;
   const [layers, setLayers] = useState(false);
   // my duo of the moment (my couple by default, or a friend), chosen from the title
   const [, bumpDuo] = useState(0);
@@ -627,8 +630,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
             {state.chat?.unread > 0 && <span className="badge" data-testid="chat-unread">{state.chat.unread > 9 ? '9+' : state.chat.unread}</span>}
           </button>
         )}
-        <button className={`musicbtn${musicNow ? ' playing' : ''}`} aria-label={musicNow ? `Musique : ${musicNow.title || 'en cours'}` : 'Musique'} aria-expanded={musicOpen} onClick={() => { setMusicOpen(v => !v); setMusicMounted(true); }} data-testid="music-btn">
-          {musicNow ? <span className="mb-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+        <button className={`musicbtn${anyMusic ? ' playing' : ''}`} aria-label={anyMusic ? `Musique : ${anyMusic.title || 'en cours'}` : 'Musique'} aria-expanded={musicOpen} onClick={() => { setMusicOpen(v => !v); setMusicMounted(true); }} data-testid="music-btn">
+          {anyMusic ? <span className="mb-bars" aria-hidden="true"><i /><i /><i /><i /></span>
             : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></svg>}
         </button>
         <button className="gear" aria-label="Réglages" onClick={() => setSheet('settings')}>
@@ -647,7 +650,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       <TripBar state={state} reload={reload} toast={toast} />
       {musicMounted && (
         <section className={`music-panel${musicOpen ? ' on' : ''}`} aria-label="Musique" aria-hidden={!musicOpen} data-testid="music-panel">
-          <header className="mp-h"><b>Musique</b><small>{musicNow ? 'Continue de jouer quand tu fermes' : 'Écoute ici, gratuitement'}</small><button type="button" className="xbtn" onClick={() => setMusicOpen(false)} aria-label="Réduire la musique">×</button></header>
+          <header className="mp-h"><b>Musique</b><small>{bgNow ? 'Continue même écran éteint' : musicNow ? 'Continue de jouer quand tu fermes' : 'Écoute ici, gratuitement'}</small><button type="button" className="xbtn" onClick={() => setMusicOpen(false)} aria-label="Réduire la musique">×</button></header>
           <PlaylistCard duo={duo} conv={duoConv?.id || (isCouple && state.couple?.id ? `couple:${state.couple.id}` : null)} toast={toast} onNow={setMusicNow} />
         </section>
       )}
