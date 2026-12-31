@@ -1,14 +1,16 @@
 /* Music search that holds with many people.
    YouTube allows 100 real searches a day for the whole app, but 10,000 light reads (a channel's songs, a song's details).
-   So a search goes, in this order:
-     1. the same question already asked by anyone (kept 30 days);
-     2. the artist or the song found on Wikidata (free, no key), then the songs of the artist's own channel (2 to 6 light reads);
-     3. our own catalogue: every song already met;
-     4. only then a real YouTube search, counted for the whole app (kept under 100).
+   So a new question goes, in this order:
+     1. while there is room (EASY), a real YouTube search, with our own catalogue after it: everything YouTube has;
+     2. then the catalogue: the artist or the song found on Wikidata (free, no key) and the songs of the artist's own channel;
+     3. Brave Search, if there is a key (BRAVE_KEY; paid beyond 1,000 a month, never above MUSIC_BRAVE_MONTH): YouTube's videos without YouTube's limit.
+        Its answers are not kept (Brave's rule), only shown;
+     4. the last real YouTube searches.
+   The same question asked again by anyone within 30 days costs nothing.
    YouTube's rules: nothing is kept more than 30 days without being asked again (see refresh / purge). */
 
 const DAY = 864e5;
-export const SEARCH_MAX = 95, UNIT_MAX = 9500, WARM_MAX = 3500, PER_USER = 12;
+export const SEARCH_MAX = 95, EASY = 70, UNIT_MAX = 9500, WARM_MAX = 5000, GROW_MAX = 7500, PER_USER = 30, SHOW = 50, ROOM = 150_000;
 const KEEP_DAYS = 29, ARTIST_DAYS = 14;
 
 /** lower case, no accents, words separated by one space, a space on each side (so « ' jul' » is the start of a word) */
@@ -33,10 +35,10 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
   /* ---------- the day's allowance, shared by every server on this database ---------- */
-  async function spend(kind, n, max) {
+  async function spend(kind, n, max, day = ptDay()) {
     if (n > max) return 0;
     const [r] = await db.query(`INSERT INTO music_quota(day, kind, n) VALUES($1,$2,$3)
-      ON CONFLICT (day, kind) DO UPDATE SET n = music_quota.n + $3 WHERE music_quota.n + $3 <= $4 RETURNING n`, [ptDay(), kind, n, max]);
+      ON CONFLICT (day, kind) DO UPDATE SET n = music_quota.n + $3 WHERE music_quota.n + $3 <= $4 RETURNING n`, [day, kind, n, max]);
     return r ? r.n : 0;
   }
   const usedUp = kind => db.query('INSERT INTO music_quota(day, kind, n) VALUES($1,$2,1000000) ON CONFLICT (day, kind) DO UPDATE SET n=1000000', [ptDay(), kind]);
@@ -63,7 +65,7 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
   }
 
   /* ---------- our own catalogue ---------- */
-  async function save(list, { names = '', music = false } = {}) {
+  async function save(list, { names = '', music = false, keep = true } = {}) {
     const out = [];
     for (const x of list) {
       const s = seconds(x.contentDetails?.duration), id = x.id;
@@ -74,9 +76,9 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
       if (music && (s < 60 || s > 900)) continue; // on an artist's channel: no teaser, no two-hour concert
       const title = unesc(x.snippet?.title).slice(0, 200), channel = unesc(x.snippet?.channelTitle).slice(0, 120);
       if (!title) continue;
-      out.push({ id, title, channel, norm: norm(`${title} ${channel.replace(/VEVO$/, '')} ${names}`).slice(0, 600), views: Number(x.statistics?.viewCount) || 0, seconds: s });
+      out.push({ id, title, channel, channelId: x.snippet?.channelId, music: x.snippet?.categoryId === '10', norm: norm(`${title} ${channel.replace(/VEVO$/, '')} ${names}`).slice(0, 600), views: Number(x.statistics?.viewCount) || 0, seconds: s });
     }
-    if (!out.length) return out;
+    if (!out.length || !keep) return out;
     const uniq = [...new Map(out.map(t => [t.id, t])).values()];
     // an artist's other names found before are kept when the same song comes back from elsewhere
     await db.query(`INSERT INTO music_tracks(id, title, channel, norm, views, seconds)
@@ -85,6 +87,11 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
         norm=CASE WHEN length(EXCLUDED.norm) > length(music_tracks.norm) THEN EXCLUDED.norm ELSE music_tracks.norm END`,
     [uniq.map(t => t.id), uniq.map(t => t.title), uniq.map(t => t.channel), uniq.map(t => t.norm), uniq.map(t => t.views), uniq.map(t => t.seconds)]);
     return uniq;
+  }
+  /** what YouTube says of these videos, without keeping anything */
+  async function look(ids) {
+    const d = await youtube('videos', { part: 'snippet,contentDetails,status,statistics', id: ids.slice(0, 50).join(','), maxResults: 50 });
+    return d ? save(d.items || [], { keep: false }) : [];
   }
   async function details(ids, opts = {}, max) {
     const out = [];
@@ -95,7 +102,7 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
     }
     return out;
   }
-  async function local(q, limit = 20) {
+  async function local(q, limit = SHOW) {
     const t = tokens(q);
     if (!t.length) return [];
     return db.query('SELECT id, title, channel FROM music_tracks WHERE norm LIKE ALL($1) ORDER BY (norm LIKE $3) DESC, views DESC LIMIT $2', [t.map(x => `% ${likeSafe(x)}%`), limit, `% ${likeSafe(t.join(' '))} %`]);
@@ -142,6 +149,25 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
     return { artists: [], videos: [] };
   }
 
+  /** an artist Wikidata does not know: their channel's address is often simply their name */
+  async function byHandle(q) {
+    const h = q.replace(/ /g, '');
+    if (!/^[a-z0-9]{3,24}$/.test(h)) return null;
+    const plain = t => words(t).replace(/\b(officiel|official|music|musique|channel|tv|topic)\b|vevo\b/g, '').replace(/ /g, '');
+    for (const forHandle of [h, `${h}officiel`, `${h}official`]) {
+      const c = (await youtube('channels', { part: 'snippet', forHandle }))?.items?.[0];
+      if (c && CHAN.test(c.id) && plain(c.snippet?.title) === h) return { id: `c:${c.id}`, names: [q], channels: [c.id] };
+    }
+    return null;
+  }
+  /** after a real search: the artists' channels it showed are read too, so their other songs are here for the next person */
+  async function grow(list) {
+    const n = new Map();
+    for (const t of list) if (CHAN.test(t.channelId || '') && t.music) n.set(t.channelId, { name: t.channel, n: (n.get(t.channelId)?.n || 0) + 1 });
+    const good = [...n].filter(([, c]) => c.n >= 3 || / - Topic$|VEVO$/.test(c.name)).sort((a, b) => b[1].n - a[1].n).slice(0, 3);
+    for (const [id, c] of good) await loadArtist({ id: `c:${id}`, names: [words(c.name.replace(/ - Topic$|VEVO$/, ''))], channels: [id] }, GROW_MAX);
+  }
+
   const loading = new Map(); // two people asking for the same artist: one reading
   function loadArtist(a, max) {
     if (!loading.has(a.id)) loading.set(a.id, readArtist(a, max).finally(() => loading.delete(a.id)));
@@ -153,8 +179,8 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
     let n = 0;
     for (const ch of a.channels.slice(0, 2)) {
       const ids = [];
-      // the channel's most played videos first; if YouTube does not give that list, the latest ones
-      for (const [list, pages] of [[`UULP${ch.slice(2)}`, 2], [`UU${ch.slice(2)}`, 4]]) {
+      // the channel's most played videos, and its latest ones
+      for (const [list, pages] of [[`UULP${ch.slice(2)}`, 3], [`UU${ch.slice(2)}`, 2]]) {
         let page = '';
         for (let i = 0; i < pages; i++) {
           const d = await youtube('playlistItems', { part: 'contentDetails', playlistId: list, maxResults: 50, ...(page ? { pageToken: page } : {}) }, { max });
@@ -162,12 +188,12 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
           page = d?.nextPageToken;
           if (!page) break;
         }
-        if (ids.length) break;
       }
       n += (await details([...new Set(ids)], { names: a.names.slice(0, 6).join(' '), music: true }, max)).length;
     }
-    if (!n) return false;
-    const main = a.names.filter(x => x.length > 2).slice(0, 12);
+    // nothing to play there: not read again before two weeks (a name that no question can contain)
+    if (!n) { if (await spend('units', 0, max)) await db.query("INSERT INTO music_artists(name, qid) VALUES($1,$2) ON CONFLICT (name) DO UPDATE SET at=now()", [`x:${a.id}`, a.id]); return false; }
+    const main = a.id.startsWith('c:') ? [a.id] : a.names.filter(x => x.length > 2).slice(0, 12);
     for (const name of main) await db.query('INSERT INTO music_artists(name, qid, names, channels) VALUES($1,$2,$3,$4) ON CONFLICT (name) DO UPDATE SET qid=EXCLUDED.qid, names=EXCLUDED.names, channels=EXCLUDED.channels, at=now()', [name, a.id, a.names.slice(0, 12), a.channels.slice(0, 2)]);
     return true;
   }
@@ -191,32 +217,67 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
 
   async function realSearch(q, { minor, userId }) {
     if (!mayAsk(userId)) return null;
-    const d = await youtube('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: 25, safeSearch: minor ? 'strict' : 'moderate', q }, { kind: 'search', max: SEARCH_MAX });
+    const d = await youtube('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: 50, safeSearch: minor ? 'strict' : 'moderate', q }, { kind: 'search', max: SEARCH_MAX });
     if (!d) return null;
     perUser.set(userId, (perUser.get(userId) || 0) + 1);
     const items = (d.items || []).filter(x => VID.test(x.id?.videoId || '')).map(x => ({ id: x.id.videoId, snippet: x.snippet }));
     const full = items.length ? await details(items.map(x => x.id)) : [];
     const by = new Map((full.length ? full : await save(items)).map(t => [t.id, t]));
-    return items.map(x => by.get(x.id)).filter(Boolean).slice(0, 20);
+    const out = items.map(x => by.get(x.id)).filter(Boolean);
+    grow(out).catch(e => logger.warn?.(`musique, chaînes: ${e.message}`));
+    return out;
   }
+
+  /** Brave's video search, kept to YouTube: the way past YouTube's 100 a day. Counted by month, with a ceiling. */
+  const braveMem = new Map(); // ten minutes, so going back does not pay twice; never written to the database (Brave's rule)
+  async function brave(q, minor) {
+    const key = process.env.BRAVE_KEY;
+    if (!key) return null;
+    const k = `${minor}|${words(q)}`, had = braveMem.get(k);
+    if (had && Date.now() - had.at < 6e5) return had.rows;
+    if (!await spend('brave', 1, Number(process.env.MUSIC_BRAVE_MONTH) || 950, `${ptDay().slice(0, 7)}-00`)) return null;
+    const r = await fetchImpl(`${process.env.BRAVE_URL || 'https://api.search.brave.com/res/v1/videos/search'}?${new URLSearchParams({ q: `site:youtube.com ${q}`, count: 50, country: 'ALL', safesearch: minor ? 'strict' : 'moderate' })}`,
+      { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json', 'x-subscription-token': key } });
+    if (!r.ok) { logger.warn?.(`brave: ${r.status}`); return null; }
+    const d = await r.json();
+    const ids = [...new Set((d.results || []).map(x => /^https:\/\/(?:www\.|m\.|music\.)?youtube\.com\/watch\?(?:[^#]*&)?v=([\w-]{11})(?![\w-])/.exec(x.url || '')?.[1]).filter(Boolean))];
+    if (!ids.length) return [];
+    const by = new Map((await look(ids)).map(t => [t.id, t]));
+    const rows = ids.map(i => by.get(i)).filter(t => t && (t.seconds > 60 || t.music));
+    if (braveMem.size > 300) braveMem.clear();
+    braveMem.set(k, { at: Date.now(), rows });
+    return rows;
+  }
+  const merge = (...lists) => { const seen = new Set(); return lists.flat().filter(t => !seen.has(t.id) && seen.add(t.id)).slice(0, SHOW); };
+  const searchesToday = async () => (await db.query("SELECT n FROM music_quota WHERE day=$1 AND kind='search'", [ptDay()]))[0]?.n || 0;
 
   async function answer(q, { minor, userId, more }) {
     const w = words(q), k = `${minor ? 'm' : 'a'}:${w}`;
-    const old = await remembered(k, more);
+    const easy = await searchesToday() < EASY && mayAsk(userId);
+    const old = await remembered(k, more || easy);
     if (old) return { rows: old.rows, how: 'déjà demandé', more: !old.wide };
+    const real = async how => {
+      const found = await realSearch(q, { minor, userId });
+      if (!found) return null;
+      const rows = merge(found, forAge(await local(w), minor));
+      await remember(k, rows, true);
+      return { rows, how, more: false };
+    };
+    if (easy) { const r = await real('vraie recherche'); if (r) return r; }
     if (!more) {
       let sure = false; // Wikidata knows this song: one title is enough
       try {
         const { artists, videos, song } = await artistsIn(w); sure = !!song;
         for (const a of artists) await loadArtist(a);
         if (videos.length) await details(videos, { names: artists.flatMap(a => a.names.slice(0, 4)).join(' ') });
+        if (!artists.length && (await local(w, 3)).length < 3) { const a = await byHandle(w); if (a) await loadArtist(a); }
       } catch (e) { logger.warn?.(`musique, artiste: ${e.message}`); }
       const rows = forAge(await local(w), minor);
       if (rows.length >= 3 || (rows.length && (sure || tokens(w).length >= 2))) { await remember(k, rows, false); return { rows, how: 'catalogue', more: true }; }
     }
-    const rows = await realSearch(q, { minor, userId });
-    if (rows) { await remember(k, rows, true); return { rows, how: 'vraie recherche', more: false }; }
-    return { rows: forAge(await local(w), minor), how: 'limite', more: false, limit: true };
+    const b = await brave(q, minor).catch(e => { logger.warn?.(`brave: ${e.message}`); return null; });
+    if (b?.length) return { rows: merge(forAge(b, minor), forAge(await local(w), minor)), how: 'brave', more: false };
+    return await real('dernières recherches') || { rows: forAge(await local(w), minor), how: 'limite', more: false, limit: true };
   }
   const asking = new Map();
   async function search(q, { minor = false, userId = '', more = false } = {}) {
@@ -229,13 +290,31 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
     return { available: true, results: r.rows.map(shape), more: r.more, ...(r.limit && more ? { limit: true } : {}) };
   }
 
+  /** the artists with a YouTube channel, best known first: the world, then the countries where Balisou speaks the language */
+  const PLACES = ['', ...'Q142 Q31 Q39 Q229 Q41 Q30 Q145 Q29 Q96 Q414 Q739 Q79 Q822 Q1028 Q262 Q948 Q851 Q878 Q1008 Q1041 Q974 Q1033'.split(' ').flatMap(c => [`P27=${c}`, `P495=${c}`])];
+  async function bestKnown(pause) {
+    const lists = [];
+    for (const p of PLACES) {
+      try {
+        const d = await wikidata({ action: 'query', list: 'search', srsearch: `${ARTIST}${p ? ` haswbstatement:${p}` : ''}`, srlimit: p ? 200 : 500, srsort: 'incoming_links_desc', srinfo: '', srprop: '' });
+        lists.push((d.query?.search || []).map(x => x.title).filter(x => /^Q\d+$/.test(x)));
+      } catch (e) { logger.warn?.(`musique, liste ${p}: ${e.message}`); }
+      await wait(pause);
+    }
+    // the first of each list, then the second of each…
+    const out = new Set();
+    for (let i = 0; i < 500; i++) for (const l of lists) if (l[i]) out.add(l[i]);
+    logger.log?.(`musique : ${out.size} artistes à connaître`);
+    return [...out];
+  }
+
   /* ---------- once a day: the charts, the best-known artists, and YouTube's 30-day rule ---------- */
   async function daily({ pause = 1500, seeds = SEEDS } = {}) {
     // the 30-day rule holds even without a key
     await db.query(`DELETE FROM music_queries WHERE at < now() - interval '30 days'`);
     await db.query('DELETE FROM music_quota WHERE day < $1', [ptDay(new Date(Date.now() - 40 * DAY))]);
-    if (process.env.YOUTUBE_KEY && await spend('daily', 1, 1)) {
-      const old = await db.query(`SELECT id FROM music_tracks WHERE at < now() - interval '20 days' ORDER BY at LIMIT 10000`);
+    if (process.env.YOUTUBE_KEY && await spend('daily2', 1, 1)) {
+      const old = await db.query(`SELECT id FROM music_tracks WHERE at < now() - interval '20 days' ORDER BY at LIMIT 25000`);
       for (let i = 0; i < old.length; i += 50) await details(old.slice(i, i + 50).map(r => r.id), {}, WARM_MAX);
       for (const regionCode of REGIONS) {
         const d = await youtube('videos', { part: 'snippet,contentDetails,status,statistics', chart: 'mostPopular', videoCategoryId: 10, regionCode, maxResults: 50 }, { max: WARM_MAX });
@@ -250,6 +329,14 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
           const a = (await entities(await wdSearch(w, ARTIST))).find(e => e.names.includes(w));
           if (a && await loadArtist(a, WARM_MAX)) read++;
         } catch (e) { logger.warn?.(`musique, ${s}: ${e.message}`); }
+        await wait(pause);
+      }
+      for (const [i, id] of (await bestKnown(Math.min(200, pause))).entries()) {
+        if (i % 50 === 0 && (await db.query('SELECT count(*)::int AS n FROM music_tracks'))[0].n > ROOM) break;
+        const [have] = await db.query('SELECT 1 FROM music_artists WHERE qid=$1 AND at > now() - make_interval(days => $2)', [id, KEEP_DAYS]);
+        if (have) continue;
+        if (!await spend('units', 0, WARM_MAX)) break; // the rest tomorrow
+        try { const [a] = await entities([id]); if (a?.channels.length && await loadArtist(a, WARM_MAX)) read++; } catch (e) { logger.warn?.(`musique, ${id}: ${e.message}`); }
         await wait(pause);
       }
       const [c] = await db.query('SELECT count(*)::int AS n FROM music_tracks');

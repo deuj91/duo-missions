@@ -51,6 +51,7 @@ async def main():
             await p.get_by_test_id("music-btn").click()
             await p.get_by_test_id("music-q").fill("tube"); await p.get_by_test_id("music-go").click()
             await expect(p.get_by_test_id("music-results").locator("li")).to_have_count(4)
+            await expect(p.get_by_test_id("music-yt")).to_contain_text("YouTube")
             await p.get_by_test_id("music-results").locator("button").first.click()
             await expect(p.get_by_test_id("music-continue")).to_contain_text("Spotify"); await p.wait_for_timeout(500)
             await p.screenshot(path=str(SHOTS / "music_all.png")); step("recherche, lecteur YouTube, bouton vers les autres applis")

@@ -182,6 +182,7 @@ export function PlaylistCard({ duo, conv, toast = gToast, onNow }) {
         </ul>
       )}
       {res?.available && res.more && <button type="button" className="btn ghost sm mu-more" disabled={busy} onClick={() => search(res.q, true)} data-testid="music-more">Pas le bon ? Chercher plus large</button>}
+      {res?.available && !res.more && <button type="button" className="btn ghost sm mu-more" onClick={() => open(`https://www.youtube.com/results?search_query=${encodeURIComponent(res.q)}`)} data-testid="music-yt">{LOGO.youtube}Pas dans la liste ? Chercher sur YouTube</button>}
       {res && !res.available && (
         <div className="mu-out" data-testid="music-out">
           <p className="muted small">{`YouTube s'est ouvert avec « ${res.q} ». Pour l'écouter ici, appuie sur « Partager » › « Copier le lien » dans YouTube, puis colle-le ci-dessus.`}</p>

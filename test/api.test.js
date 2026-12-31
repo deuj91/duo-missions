@@ -2531,7 +2531,7 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
     const n = { search: 0, playlistItems: 0, videos: 0 };
     const CH = `UC${'x'.repeat(22)}`, vid = i => `song0000${String(i).padStart(3, '0')}`;
     const video = (id, title, ch, o = {}) => ({ id, snippet: { title, channelTitle: ch }, contentDetails: { duration: 'PT3M20S', ...(o.c || {}) }, status: { embeddable: true, privacyStatus: 'public', ...(o.s || {}) }, statistics: { viewCount: String(o.v || 10) } });
-    const VIDEOS = { dQw4w9WgXcQ: video('dQw4w9WgXcQ', 'Chill &amp; Love', 'Balisou'), [vid(1)]: video(vid(1), 'Djadja (Clip officiel)', 'AyaVEVO', { v: 900 }), [vid(2)]: video(vid(2), 'Pookie', 'AyaVEVO', { v: 500 }), [vid(3)]: video(vid(3), 'Copines', 'AyaVEVO', { v: 700 }), [vid(4)]: video(vid(4), 'Teaser', 'AyaVEVO', { c: { duration: 'PT20S' } }), [vid(5)]: video(vid(5), 'Bloquée', 'AyaVEVO', { s: { embeddable: false } }) };
+    const VIDEOS = { dQw4w9WgXcQ: video('dQw4w9WgXcQ', 'Chill &amp; Love', 'Balisou'), [vid(1)]: video(vid(1), 'Djadja (Clip officiel)', 'AyaVEVO', { v: 900 }), [vid(2)]: video(vid(2), 'Pookie', 'AyaVEVO', { v: 500 }), [vid(3)]: video(vid(3), 'Copines', 'AyaVEVO', { v: 700 }), [vid(4)]: video(vid(4), 'Teaser', 'AyaVEVO', { c: { duration: 'PT20S' } }), [vid(5)]: video(vid(5), 'Bloquée', 'AyaVEVO', { s: { embeddable: false } }), [vid(6)]: video(vid(6), 'Rareté', 'Petit label') };
     const ytSrv = http.createServer((q, r) => {
       const u = new URL(q.url, 'http://x'), P = u.searchParams; r.setHeader('content-type', 'application/json');
       if (u.pathname === '/wd') {
@@ -2539,6 +2539,7 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
         const E = { Q1: { id: 'Q1', labels: { fr: { value: 'Aya Nakamura' } }, aliases: {}, claims: { P2397: [{ mainsnak: { datavalue: { value: CH } } }] } }, Q2: { id: 'Q2', labels: { fr: { value: 'Djadja' } }, aliases: {}, claims: { P175: [{ mainsnak: { datavalue: { value: { id: 'Q1' } } } }] } } };
         return r.end(JSON.stringify({ entities: Object.fromEntries(P.get('ids').split('|').map(i => [i, E[i] || { id: i, missing: '' }])) }));
       }
+      if (u.pathname === '/brave') { n.brave = (n.brave || 0) + 1; assert.equal(q.headers['x-subscription-token'], 'b'); assert.match(P.get('q'), /^site:youtube\.com /); return r.end(JSON.stringify({ results: [{ url: 'https://example.com/x' }, { url: `https://www.youtube.com/watch?v=${vid(6)}&pp=1` }, { url: `https://www.youtube.com/shorts/${vid(5)}` }, { url: `https://www.youtube.com/watch?v=${vid(5)}` }] })); }
       if (u.pathname.startsWith('/au/')) return r.end(JSON.stringify({ data: [{ id: 'abc12', title: 'Nuit calme', duration: 180, is_streamable: true, permalink: '/lo/nuit', user: { name: 'Lo' }, artwork: { '480x480': 'https://c.example/480x480.jpg' } }, { id: 'abc13', title: 'Tube (Remix)', duration: 180, is_streamable: true, user: {} }, { id: 'abc14', title: 'Payant', duration: 180, is_streamable: true, is_stream_gated: true, user: {} }, { id: 'abc15', title: 'Cru', duration: 180, is_streamable: true, parental_warning_type: 'Explicit', user: {} }] }));
       const k = u.pathname.slice(3); n[k]++;
       if (k === 'search') return r.end(JSON.stringify({ items: [{ id: { videoId: 'dQw4w9WgXcQ' }, snippet: { title: 'Chill &amp; Love', channelTitle: 'Balisou' } }, { id: {}, snippet: {} }] }));
@@ -2553,6 +2554,9 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
     assert.equal(sr.available, true); assert.equal(sr.results.length, 1); assert.equal(sr.results[0].title, 'Chill & Love'); assert.match(sr.results[0].thumb, /^https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\//);
     assert.equal(n.search, 1);
     assert.equal((await ask('  CHILL ', b)).results.length, 1); assert.equal(n.search, 1, 'the same question, by someone else: no new search');
+    // while there is room, a real search for each new question, with our catalogue after it
+    // later in the day the catalogue answers
+    await db.query("UPDATE music_quota SET n=70 WHERE kind='search'");
     // an artist: their own channel, no real search; no teaser, nothing YouTube refuses to play here; most played first
     const aya = await ask('Aya Nakamura');
     assert.deepEqual(aya.results.map(x => x.id), [vid(1), vid(3), vid(2)]); assert.equal(aya.more, true); assert.equal(n.search, 1);
@@ -2565,6 +2569,14 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
     await db.query("UPDATE music_quota SET n=95 WHERE kind='search'");
     assert.equal((await ask('inconnu au bataillon')).available, false); assert.equal(n.search, 1);
     assert.equal((await ask('aya nakamura copines')).results[0].id, vid(3)); // still answers without real searches
+    // with a Brave key: past YouTube's limit, only what can be played here, nothing kept, and a ceiling for the month
+    process.env.BRAVE_KEY = 'b'; process.env.BRAVE_URL = `${F}/brave`; process.env.MUSIC_BRAVE_MONTH = '2';
+    const kept = async () => (await db.query('SELECT (SELECT count(*) FROM music_tracks)::int AS t, (SELECT count(*) FROM music_queries)::int AS q'))[0];
+    const was = await kept();
+    assert.deepEqual((await ask('une rareté')).results.map(x => x.id), [vid(6)]); assert.deepEqual(await kept(), was);
+    assert.equal((await ask('une rareté', b)).results.length, 1); assert.equal(n.brave, 1);
+    await ask('autre rareté'); assert.equal((await ask('encore une rareté')).available, false); assert.equal(n.brave, 2);
+    for (const k of ['BRAVE_KEY', 'BRAVE_URL', 'MUSIC_BRAVE_MONTH']) delete process.env[k];
     // 30 days at most
     await db.query("UPDATE music_tracks SET at=now()-interval '31 days'"); await db.query("UPDATE music_queries SET at=now()-interval '31 days'");
     await app2.locals.music.daily({ pause: 0, seeds: ['Aya Nakamura'] });
