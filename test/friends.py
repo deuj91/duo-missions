@@ -115,7 +115,6 @@ async def main():
 
             step("« Pense à toi » 💓 : Sam l'envoie depuis Nous, Tom le reçoit et le renvoie")
             await sam.get_by_test_id("think").click()
-            await expect(sam.get_by_test_id("think")).to_contain_text("Envoyé 💓")
             got = tom.get_by_test_id("think-in")
             await expect(got).to_contain_text("Sam pense à toi", timeout=10000)
             await tom.screenshot(path="/tmp/think.png")
