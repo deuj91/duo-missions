@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 // Public profile (only when its owner turned it on, 16 and over): a page to put in a bio. First name, @pseudo,
 // loyalty tier, a few numbers and the themes won. No photo, no position, no age. Plain HTML, no script.
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -56,9 +57,9 @@ export function profilePage({ name, handle, tier, frame, since, stats, badges, a
   const img = showcase.find(c => c.img)?.img;
   return `${head(title, desc, `${origin}/u/${handle}`, img ? `${origin}${img.replace('&s=1', '')}` : null)}<main>
 <div class="av" style="background:${RINGS[frame] || 'conic-gradient(#ff3d8b,#7c5cff,#2ee6ff,#ff3d8b)'}"><span>${esc((name || '?').trim().charAt(0).toUpperCase())}</span></div>
-<h1>${esc(name)}</h1>${badge ? `<p class="ttl">« ${esc(badge)} »</p>` : ''}<p class="at">@${esc(handle)}</p>
+<h1>${esc(name)}</h1>${badge && shows('scores') ? `<p class="ttl">« ${esc(badge)} »</p>` : ''}<p class="at">@${esc(handle)}</p>
 ${tier ? `<span class="tier">${tier.icon} ${esc(tier.name)}</span>` : ''}
-<div class="stats"><div><b>${stats.did}</b><small>missions réussies</small></div><div><b>${stats.gave}</b><small>missions données</small></div><div><b>${stats.streak}</b><small>jours de meilleure série</small></div></div>
+<div class="stats"><div><b>${stats.did}</b><small>missions réussies</small></div><div><b>${stats.gave}</b><small>missions données</small></div>${shows('scores') ? `<div><b>${stats.streak}</b><small>jours de meilleure série</small></div>` : ''}</div>
 ${collectorBlock(collector)}${showcase.length ? `<h2 class="sc-h">Sa vitrine</h2><div class="sc">${showcase.map(c => `<a class="sc-c ${esc(c.r)}" href="/c/${encodeURIComponent(c.id)}"><span class="sc-i">${c.img ? `<img src="${esc(c.img)}" alt="">` : `<i>${esc(c.e)}</i>`}</span><b>${esc(c.name)}</b></a>`).join('')}</div>` : ''}
 ${badges.length ? `<div class="badges" aria-label="Thèmes gagnés">${badges.map(b => `<span>🎨 ${esc(b)}</span>`).join('')}</div>` : ''}
 <a class="add" href="${esc(add)}">💌 Ajouter ${esc(name)} sur Balisou</a>

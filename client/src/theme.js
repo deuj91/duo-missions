@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { eventOf, EVENTS } from '../../shared/events.js';
 import { UNLOCKS } from '../../shared/unlocks.js';
 /* Appearance: dark / light / auto per person (kept on this phone), and an accent colour shared by the couple. */
@@ -34,7 +35,7 @@ export function initTheme() {
    and the map take their colours by themselves; only the look changes, never missions. Can be turned off in Réglages. */
 export { eventOf as feteOf, EVENTS } from '../../shared/events.js';
 export const FETES = Object.fromEntries(Object.entries(EVENTS).map(([k, e]) => [k, `${e.name} ${e.icon}`]));
-export const feteOn = () => get('loove_fete') !== 'off';
+export const feteOn = () => shows('fetes') && get('loove_fete') !== 'off';
 export function paintFete() {
   const forced = get('loove_fete_force'); // tests / preview
   const f = feteOn() ? (forced || eventOf()) : null;

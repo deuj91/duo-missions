@@ -30,7 +30,7 @@ export function Brief({ m, me, partner, newIds, myPos, now, onOpen, who }) {
         </small>
         <DueChip iso={m.dueAt} now={now} status={m.status} />
       </span>
-      <span className={`cash${m.status === 'cancelled' && !m.betLost ? ' off' : ''}${m.betLost ? ' minus' : ''}`}>{m.betLost ? `−${money(m.points)}` : m.bet && m.status !== 'validated' ? `🎲 ${money(m.points * 2)}` : money(m.points)}</span>
+      {shows('scores') && <span className={`cash${m.status === 'cancelled' && !m.betLost ? ' off' : ''}${m.betLost ? ' minus' : ''}`}>{m.betLost ? `−${money(m.points)}` : m.bet && m.status !== 'validated' ? `🎲 ${money(m.points * 2)}` : money(m.points)}</span>}
     </button>
   );
 }
@@ -63,8 +63,8 @@ export default function BriefView({ missions, me, partner, newIds, myPos, now, o
   const given = missions.filter(m => m.fromUser === me.id && m.status === 'open').sort(byDue);
   if (embedded) return (
     <div className="brief-in">
-      {challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
-      <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />
+      {shows('defi') && challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
+      {shows('services') && <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />}
       <Dates toast={toast} dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
     </div>
   );
@@ -74,8 +74,8 @@ export default function BriefView({ missions, me, partner, newIds, myPos, now, o
         <h2 className="title">Brief</h2>
         <button className="btn sm" onClick={onCreate}>Nouvelle mission</button>
       </div>
-      {challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
-      <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />
+      {shows('defi') && challenge && <Challenge challenge={challenge} missions={missions} me={me} partner={partner} busy={busy} onChallenge={onChallenge} onOpen={onOpen} />}
+      {shows('services') && <OffersSection offers={offers} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onAct={onOffer} onNew={onNewOffer} />}
       <Dates toast={toast} dates={dates} me={me} partner={partner} now={now} myPos={myPos} busy={busy} onDate={onDate} />
       <button className="brief-sum" onClick={onMissions} aria-label="Voir les missions en cours">
         <span><b>{forMe.length}</b> pour toi</span>

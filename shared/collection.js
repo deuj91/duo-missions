@@ -1,3 +1,4 @@
+import { on } from './features.js';
 import { EPHEMERAL } from './cards.js';
 import { FUTUR } from './futur.js';
 /* The Balisou collection: original pieces to find, in 6 series. Each one is unlocked in its own way (playing, friends,
@@ -72,6 +73,10 @@ export const SERIES = [
   ] },
 ];
 // limited editions: claimed only during their 48 hours (see cards.js)
+// cards whose way to win was put aside get another one
+const ELSE = { roue: ['roue', 'Envoyer 20 messages', ['msgs', 20]], chanceux: ['roue', '30 missions réussies', ['done', 30]], tresor: ['mots', 'Publier 10 stories', ['stories', 10]],
+  polaroid: ['montremoi', 'Envoyer 7 vocaux', ['voices', 7]], parchemin: ['idees', 'Donner 10 missions', ['gave', 10]] };
+for (const x of SERIES.flatMap(y => y.items)) { const e = ELSE[x.id]; if (e && !on(e[0])) { x.how = e[1]; x.rule = e[2]; } }
 SERIES.push({ id: 'ephemeres', name: 'Éphémères', icon: '⏳', items: EPHEMERAL.map(({ from, to, ...x }) => ({ ...x, limited: { from, to }, rule: ['event', 1] })) });
 // the futuristic series (440 cards, only in boosters)
 SERIES.push(...FUTUR);

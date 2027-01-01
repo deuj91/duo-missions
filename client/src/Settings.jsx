@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { LockSetting } from './Lock.jsx';
 import { langChoice, setLang, LANGS } from './i18n.js';
@@ -94,9 +95,9 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           {(push === 'on' || push === 'off') && <button className={`btn sm${push === 'on' ? ' ghost' : ''}`} disabled={pBusy} onClick={togglePush}>{push === 'on' ? 'Désactiver' : 'Activer'}</button>}
         </div>
         <LockSetting toast={toast} />
-        <RadioSetting />
-        <FeteSetting />
-        <WxSetting />
+        {shows('radio') && <RadioSetting />}
+        {shows('fetes') && <FeteSetting />}
+        {shows('meteo') && <WxSetting />}
         <LangSetting />
         {isIOS && !isStandalone() && (
           <div className="hint">
@@ -126,8 +127,9 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <p className="muted">{me.email}</p>
         <TransferSetting />
         <div className="setting">
-          <span><b>🤖 Aide et assistant</b><small>Une question sur Balisou ? L'assistant te répond tout de suite.</small></span>
-          <button className="btn sm" onClick={() => window.dispatchEvent(new Event('dm-assistant-open'))} data-testid="assistant-open">Demander</button>
+          {shows('assistant') ? <span><b>🤖 Aide et assistant</b><small>Une question sur Balisou ? L'assistant te répond tout de suite.</small></span>
+            : <span><b>❓ Aide</b><small>Comment marche chaque partie de Balisou.</small></span>}
+          <button className="btn sm" onClick={() => window.dispatchEvent(new Event('dm-assistant-open'))} data-testid="assistant-open">{shows('assistant') ? 'Demander' : 'Ouvrir'}</button>
         </div>
         <div className="row tight">
           <button className="btn ghost" onClick={share}>Partager le lien de l'app</button>

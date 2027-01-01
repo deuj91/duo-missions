@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './lib.js';
 
@@ -47,6 +48,7 @@ export function nextRound(date) {
 
 /** the same rings for a friend streak (gold), with ⏳ when it ends tonight */
 export function StreakBadge({ streak, size = 'sm' }) {
+  if (!shows('scores')) return null;
   if (!streak || streak.n < 2) return null;
   return <LooveDays n={streak.n} size={size} kind="streak" risk={streak.risk} label={`Série de ${streak.n} jours${streak.risk ? ', elle s\'arrête à minuit' : ''}`} />;
 }

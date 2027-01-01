@@ -1752,9 +1752,9 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       return r;
     });
     notifyPair(pr.pair, { kind: 'mission_new', id: m.id, by: req.user.id },
-      b.mystery ? { title: `🎁 Mission mystère de ${req.user.name}`, body: `Ouvre-la pour découvrir ce qui t'attend · ${money(points)}` }
+      b.mystery ? { title: `🎁 Mission mystère de ${req.user.name}`, body: `Ouvre-la pour découvrir ce qui t'attend${shows('scores') ? ` · ${money(points)}` : ''}` }
         : b.bet ? { title: `🎲 ${req.user.name} te lance un pari`, body: `${m.title} · réussie à temps : ${money(points * 2)}, sinon −${money(points)}` }
-        : { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title} · ${money(points)}${budget ? ` · budget ${eur(budget)} à recevoir` : ''}` });
+        : { title: `Nouvelle mission de ${req.user.name}`, body: `${m.title}${shows('scores') ? ` · ${money(points)}` : ''}${budget ? ` · budget ${eur(budget)} à recevoir` : ''}` });
     res.status(201).json(mapMission(row));
   });
 
@@ -1883,7 +1883,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       fail(409, 'La mission a déjà changé de statut');
     }
     notifyPair(req.pair, { kind: 'mission_validated', id: out.r.id, by: req.user.id },
-      { title: `Mission réussie ! +${money(out.r.points)}`, body: `${req.user.name} a validé : ${out.r.title}${nextLabel(out.next)}` });
+      { title: `Mission réussie !${shows('scores') ? ` +${money(out.r.points)}` : ''}`, body: `${req.user.name} a validé : ${out.r.title}${nextLabel(out.next)}` });
     res.json({ ...mapMission(out.r), next: out.next ? mapMission(out.next) : null });
   });
 
@@ -5226,7 +5226,7 @@ export function createApp({ db, secret, staticDir, push = null, demoKey = proces
       notifyPair(m.pair_id, { kind: 'reminder', id: m.id });
       if (push) push.sendTo(m.to_user, { title: 'Plus qu\'une heure !', body: hidden(m, m.to_user) ? MYSTERY : m.title, kind: 'reminder', id: m.id }).catch(() => {});
     }
-    await runMoments().catch(e => logger.warn?.(`moments: ${e.message}`));
+    if (shows('montremoi')) await runMoments().catch(e => logger.warn?.(`moments: ${e.message}`));
     await runScheduled().catch(e => logger.warn?.(`programmés: ${e.message}`));
     await sweepStories().catch(e => logger.warn?.(`stories: ${e.message}`));
     // photos seen once: gone for good 10 minutes after being opened
@@ -5617,6 +5617,29 @@ ${helpText}`;
     return sent;
   }
   app.locals.runOurDates = runOurDates;
+  /** « Nos dates » put aside: each one becomes a shared, yearly date of « Mes dates », once (deleting it there is final) */
+  async function moveOurDates() {
+    let moved = 0;
+    for (const d of await db.query(`SELECT p.* FROM pair_dates p WHERE NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = 'odm:' || p.id)`)) {
+      const ids = d.pair_id.startsWith('f:') ? d.pair_id.slice(2).split(':') : (await db.query('SELECT id FROM users WHERE couple_id=$1', [d.pair_id])).map(r => r.id);
+      const users = ids.length ? await db.query('SELECT id, tz FROM users WHERE id = ANY($1)', [ids]) : [];
+      const own = users.find(u => u.id === d.by_user) || users[0];
+      if (!own) continue;
+      const y = d.year || new Date().getFullYear(), day = validDay(`${y}-${d.md}`) ? `${y}-${d.md}` : `${y - (y % 4)}-${d.md}`; // 29 February
+      if (!validDay(day)) continue;
+      await db.tx(async q => {
+        const [first] = await q(`INSERT INTO settings(key,value) VALUES($1,'1') ON CONFLICT (key) DO NOTHING RETURNING key`, [`odm:${d.id}`]);
+        if (!first) return;
+        await q(`INSERT INTO agenda(id,user_id,title,note,emoji,day,time,tz,repeat,alerts) VALUES($1,$2,$3,'',$4,$5,NULL,$6,'year','d1,d0') ON CONFLICT (id) DO NOTHING`, [`od-${d.id}`, own.id, d.title, d.emoji || '📅', day, own.tz]);
+        for (const u of users) if (u.id !== own.id) await q('INSERT INTO agenda_people(event_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [`od-${d.id}`, u.id]);
+        moved++;
+      });
+    }
+    if (moved) logger.log?.(`« Nos dates » : ${moved} copiée(s) dans « Mes dates »`);
+    return moved;
+  }
+  app.locals.moveOurDates = moveOurDates;
+  if (!shows('nosdates') && !process.env.NODE_TEST_CONTEXT) setTimeout(() => moveOurDates().catch(e => logger.warn?.(`dates: ${e.message}`)), 4000).unref();
 
   /* ---------- « Mes dates »: appointments with reminders, kept for me or shared (everyone in it is reminded) ---------- */
   const agendaOut = async (rows, viewer) => {
@@ -5961,12 +5984,12 @@ ${helpText}`;
   app.locals.runBirthdays = runBirthdays;
   app.locals.weekStart = weekStart;
   const recapTimer = setInterval(() => {
-    runWeeklyRecap().catch(e => logger.warn?.(`recap: ${e.message}`));
-    runDailyChallenge().catch(e => logger.warn?.(`défi: ${e.message}`));
+    if (shows('scores')) runWeeklyRecap().catch(e => logger.warn?.(`recap: ${e.message}`));
+    if (shows('defi')) runDailyChallenge().catch(e => logger.warn?.(`défi: ${e.message}`));
     runBirthdays().catch(e => logger.warn?.(`anniversaires: ${e.message}`));
     runMemories().catch(e => logger.warn?.(`souvenirs: ${e.message}`));
-    runStreakAlerts().catch(e => logger.warn?.(`séries: ${e.message}`));
-    runOurDates().catch(e => logger.warn?.(`dates: ${e.message}`));
+    if (shows('scores')) runStreakAlerts().catch(e => logger.warn?.(`séries: ${e.message}`));
+    (shows('nosdates') ? runOurDates() : moveOurDates()).catch(e => logger.warn?.(`dates: ${e.message}`));
     runAttention().catch(e => logger.warn?.(`attentions: ${e.message}`));
   }, 5 * 60_000);
   recapTimer.unref();

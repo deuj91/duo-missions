@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 /* « Personnaliser »: my avatar, my trail on the map, my ringtone, my map theme (all bought in the shop,
    some free). And the « Notre duo » card with the two avatars. */
 import { useEffect, useState } from 'react';
@@ -56,7 +57,8 @@ function AvatarEditor({ me, onClose }) {
 }
 
 /** « Notre duo »: the two avatars on their stage, in « Nous ». */
-export function AvatarCard({ me, partner }) {
+export function AvatarCard(props) { return shows('personnage') ? <AvatarCardOn {...props} /> : null; }
+function AvatarCardOn({ me, partner }) {
   const [edit, setEdit] = useState(false);
   return (
     <section className="nowcard avatar-card" aria-label="Vos avatars">
@@ -118,22 +120,22 @@ function PersonalizeSheet({ me, onClose, hasCouple, startThemes = false }) {
   return createPortal(
     <Sheet open title="Personnaliser" onClose={onClose}>
       <div className="pz" data-testid="personalize">
-        <section className="pz-sec pz-av">
+        {shows('personnage') && <section className="pz-sec pz-av">
           <span className="pz-avbox" aria-hidden="true"><Avatar3D look={me.look} size={64} still /></span>
           <span className="pz-avtx"><b>Mon avatar</b><small>Coiffure, tenue, accessoires : il apparaît dans « Nous »</small></span>
           <button type="button" className="btn sm" onClick={() => setEdit(true)} data-testid="pz-avatar">Modifier</button>
-        </section>
+        </section>}
         <section className="pz-sec pz-av">
           <span className="pz-avbox app" aria-hidden="true"><i /><i /><i /></span>
           <span className="pz-avtx"><b>Couleurs, cadres et fonds</b><small>L'accent de l'appli, le cadre de ton portrait, le fond de la carte « Nous »</small></span>
           <button type="button" className="btn ghost sm" onClick={() => setThemes(true)} data-testid="themes-row">Ouvrir</button>
         </section>
-        <Choices title="Traînée sur la carte" hint="Une trace lumineuse derrière toi quand tu te déplaces, qui s'efface au fil de tes pas. Tes proches la voient." items={[{ id: '', t: 'Aucune' }, ...TRAILS]} current={trail} owned={owned} prefix="trail" onPick={pickTrail} testid="pz-trail" render={x => <TrailSwatch t={x} />} />
+        {shows('trainee') && <Choices title="Traînée sur la carte" hint="Une trace lumineuse derrière toi quand tu te déplaces, qui s'efface au fil de tes pas. Tes proches la voient." items={[{ id: '', t: 'Aucune' }, ...TRAILS]} current={trail} owned={owned} prefix="trail" onPick={pickTrail} testid="pz-trail" render={x => <TrailSwatch t={x} />} />}
         <Choices title="Sonnerie" hint="Pour les appels de tes proches et les messages de ton duo." items={RINGTONES} current={ring} owned={owned} prefix="ring" testid="pz-ring"
           onPick={id => { setMyRing(id); setRing(id); playMelody(id); }} render={() => <span className="pz-sw ring" aria-hidden="true">♪</span>} />
         <label className="pz-toggle"><input type="checkbox" checked={chimeOn} onChange={e => { setChimeOn(e.target.checked); store.set('loove_chime', e.target.checked ? null : 'off'); }} /><span>Petit son quand ton duo t'écrit (appli ouverte)</span></label>
         <MapThemes owned={owned} onPicked={id => toast(id ? '🗺️ Nouveau thème de carte' : 'Carte classique', '')} />
-        <p className="muted small pz-more">Les cadres de story se choisissent en publiant une story, les emotes animées dans « Effets » d'une discussion.</p>
+        <p className="muted small pz-more">{shows('effets') ? 'Les cadres de story se choisissent en publiant une story, les emotes animées dans « Effets » d\'une discussion.' : 'Les cadres de story se choisissent en publiant une story.'}</p>
         <button type="button" className="btn ghost" onClick={openShop}>Voir la boutique</button>
       </div>
       {edit && <AvatarEditor me={me} onClose={() => setEdit(false)} />}
@@ -146,7 +148,7 @@ export function PersonalizeRow({ me, hasCouple = false }) {
   const [open, setOpen] = useState(null); // null | 'main' | 'themes'
   useEffect(() => { const o = () => setOpen('themes'); window.addEventListener('dm-themes-open', o); return () => window.removeEventListener('dm-themes-open', o); }, []);
   return <>
-    <button type="button" className="souv-row" onClick={() => setOpen('main')} data-testid="personalize-row"><span aria-hidden="true">🎨</span><b>Personnaliser</b><small>Avatar, couleurs, traînée, sonnerie, carte</small><i aria-hidden="true">›</i></button>
+    <button type="button" className="souv-row" onClick={() => setOpen('main')} data-testid="personalize-row"><span aria-hidden="true">🎨</span><b>Personnaliser</b><small>{shows('personnage') ? 'Avatar, couleurs, traînée, sonnerie, carte' : 'Couleurs, cadres, sonnerie, carte'}</small><i aria-hidden="true">›</i></button>
     {open && <PersonalizeSheet me={me} hasCouple={hasCouple} startThemes={open === 'themes'} onClose={() => setOpen(null)} />}
   </>;
 }

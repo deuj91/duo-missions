@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LiveSender } from './ChatExtras.jsx';
 import { StoryHost } from './Stories.jsx';
@@ -503,7 +504,7 @@ export default function App() {
       if (!o && m.challengeTaken && m.fromUser === me) toast(`${pName} relève le défi du jour 🎯`, `${m.title} : tu valideras quand c'est fait`);
       else if (!o && m.challengeTaken && m.toUser === me) { /* mine */ }
       else if (!o && m.toUser === me) { toast(m.fromMood ? `Mission du cœur de ${pName} 💗` : m.bet ? `🎲 ${pName} te lance un pari` : `Nouvelle mission de ${pName}`, m.title, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id }))); radio(m.masked ? 'mystery' : m.bet ? 'bet' : 'mission', { name: pName, title: m.title }); }
-      else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', `${m.autoAt ? 'Arrivé·e sur place · ' : ''}+${money(m.points)}${m.bet ? ' (pari gagné : x2)' : ''} · ${m.title}`); fanfare(); setTimeout(() => radio('won', { points: money(m.points) }), 900); const lk = lookOf(me); victoryFx(lk.effect, lk.sound); }
+      else if (o && o.status !== 'validated' && m.status === 'validated' && m.toUser === me) { banner('Mission réussie !', shows('scores') ? `${m.autoAt ? 'Arrivé·e sur place · ' : ''}+${money(m.points)}${m.bet ? ' (pari gagné : x2)' : ''} · ${m.title}` : m.title); fanfare(); setTimeout(() => radio('won', { points: money(m.points) }), 900); const lk = lookOf(me); victoryFx(lk.effect, lk.sound); }
       else if (o && o.status === 'open' && m.status === 'cancelled' && m.betLost && m.toUser === me) { toast(`Pari perdu 😬 −${money(m.points)}`, m.title, 'bad'); radio('betLost'); }
       else if (o && o.status === 'open' && m.status === 'cancelled' && m.betLost && m.fromUser === me) toast('Tu as gagné ton pari 😎', `${pName} n'a pas fait « ${m.title} » à temps`);
       else if (o && o.status === 'open' && m.status === 'done' && m.fromUser === me) { toast(`${pName} a terminé une mission`, `À valider : ${m.title}`, '', () => window.dispatchEvent(new CustomEvent('dm-open', { detail: m.id }))); radio('done', { name: pName, title: m.title }); }
@@ -516,11 +517,11 @@ export default function App() {
     }
     const pName = state.partner?.name || 'Ton duo'; // purchases and moods: the couple
     const oldP = new Set((before.purchases || []).map(p => p.id));
-    for (const p of state.purchases || []) if (!oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
+    for (const p of state.purchases || []) if (shows('recompenses') && !oldP.has(p.id) && p.seller === me) toast(`${pName} a débloqué une récompense`, p.title);
     // partner's mood of the day (when no mission came with it: that one has its own notice)
     const pid = Object.keys(state.moods || {}).find(id => id !== me);
     const om = before.moods?.[pid], nm = state.moods?.[pid];
-    if (nm && (!om || om.at !== nm.at) && (!nm.missionId || nm.missionId === om?.missionId)) {
+    if (shows('humeur') && nm && (!om || om.at !== nm.at) && (!nm.missionId || nm.missionId === om?.missionId)) {
       toast(`Humeur de ${pName} aujourd'hui`, nm.mood === 'other' ? `✏️ « ${nm.note} »` : `${MOOD_LABEL[nm.mood] || ''}`);
     }
     // dates

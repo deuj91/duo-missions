@@ -83,7 +83,7 @@ export async function missionCard({ title, doer, giver, points, when, doerPhoto,
   x.save(); const g = x.createLinearGradient(W / 2 - 220, 0, W / 2 + 220, 0); g.addColorStop(0, '#ff3d8b'); g.addColorStop(1, '#7c4dff');
   x.fillStyle = g; x.shadowColor = 'rgba(255,61,139,.8)'; x.shadowBlur = 50;
   x.beginPath(); x.roundRect(W / 2 - 220, by, 440, 130, 65); x.fill(); x.restore();
-  x.fillStyle = '#fff'; x.font = '700 72px Oswald, sans-serif'; x.fillText(`+${points} pt${points > 1 ? 's' : ''}`, W / 2, by + 90);
+  x.fillStyle = '#fff'; x.font = '700 72px Oswald, sans-serif'; x.fillText(points ? `+${points} pt${points > 1 ? 's' : ''}` : 'Réussie ✓', W / 2, by + 90);
   if (when) { x.font = '500 36px system-ui, sans-serif'; x.globalAlpha = 0.7; x.fillText(when, W / 2, by + 200); x.globalAlpha = 1; }
   x.font = '600 38px system-ui, sans-serif'; x.globalAlpha = 0.75; x.fillText('loove.onrender.com', W / 2, H - 110); x.globalAlpha = 1;
   return new Promise(ok => c.toBlob(ok, 'image/png'));

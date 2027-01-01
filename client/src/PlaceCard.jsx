@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { OrderButton } from './Delivery.jsx';
 import { TaxiRow } from './Taxi.jsx';
@@ -50,7 +51,8 @@ const toLocalInput = d => {
 };
 
 export default function PlaceCard({ place, myPos, partner, onClose, onMission, onDate, onOffer, onStreet, onSave, saved, busy, toast }) {
-  if (!partner?.id) { onDate = null; onOffer = null; } // rendez-vous and errands are for a couple
+  if (!partner?.id) { onDate = null; onOffer = null; }
+  if (!shows('services')) onOffer = null; // rendez-vous and errands are for a couple
   const t = PLACE_TYPES[place.type] || PLACE_TYPES.restaurant;
   const [step, setStep] = useState(null); // null | 'nav' | 'web' | 'photos' | 'date'
   const [when, setWhen] = useState('');

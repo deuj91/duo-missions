@@ -37,7 +37,7 @@ export function ThemesSheet({ onClose, hasCouple }) {
     <Sheet open title="🎨 Mes thèmes" onClose={onClose}>
       <div data-testid="themes">
         {!d ? <p className="muted">Chargement…</p> : (<>
-          <p className="muted small">{shows('fidelite') ? 'Gagne-les en jouant : missions réussies, séries avec tes amis, paliers de fidélité et roue du jour. Ils restent à toi pour toujours.' : 'Gagne-les en jouant : missions réussies et séries avec tes amis. Ils restent à toi pour toujours.'}</p>
+          <p className="muted small">{shows('fidelite') ? 'Gagne-les en jouant : missions réussies, séries avec tes amis, paliers de fidélité et roue du jour. Ils restent à toi pour toujours.' : shows('scores') ? 'Gagne-les en jouant : missions réussies et séries avec tes amis. Ils restent à toi pour toujours.' : 'Gagne-les en réussissant des missions. Ils restent à toi pour toujours.'}</p>
           {KINDS.map(([k, title]) => (
             <section key={k} className="th-sec">
               <h4>{title}</h4>

@@ -63,10 +63,10 @@ function Fighter({ user, earned, balance, mine, side, onPick, mood, birthday, on
       <div className="f-info">
         <div className="pname">{user.name}</div>
         {(mine || seen) && <div className={`f-seen${mine || user.online ? ' on' : ''}`} data-testid={mine ? 'my-presence' : 'their-presence'}>{mine ? 'En ligne' : seen}</div>}
-        <div className="prank"><span>Niv. {rank.level}</span>{TITLES[lookOf(user.id).title] || rank.title}</div>
+        {shows('scores') && <div className="prank"><span>Niv. {rank.level}</span>{TITLES[lookOf(user.id).title] || rank.title}</div>}
         {sign && <div className="f-sign" aria-label={`Signe : ${sign.name}`}><b aria-hidden="true">{sign.sym}</b>{sign.name}</div>}
-        <div className="f-pts"><Rolling value={balance} fmt={money} /></div>
-        {mood && mood.day === dayKey()
+        {shows('scores') && <div className="f-pts"><Rolling value={balance} fmt={money} /></div>}
+        {!shows('humeur') ? null : mood && mood.day === dayKey()
           ? (mine
             ? <button className="f-mood" data-testid="my-mood" onClick={() => window.dispatchEvent(new Event('dm-mood'))} aria-label="Changer mon humeur du jour">{MOODS[mood.mood]?.emoji} {mood.mood === 'other' ? mood.note : MOODS[mood.mood]?.label}</button>
             : <div className="f-mood" data-testid="their-mood">{MOODS[mood.mood]?.emoji} {mood.mood === 'other' ? mood.note : MOODS[mood.mood]?.label}</div>)
@@ -197,9 +197,9 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
     [missions.filter(m => m.fromUser === me.id && m.status === 'done').length, n => `${n} mission${n > 1 ? 's' : ''} à valider`, () => onGo?.('missions')],
     [missions.filter(m => m.toUser === me.id && m.status === 'open').length, n => `${n} mission${n > 1 ? 's' : ''} à faire`, () => onGo?.('missions')],
     [(state.dates || []).filter(d => d.status === 'pending' && d.to === me.id).length, n => `${n} rendez-vous à accepter`, () => document.querySelector('.bsec.dates')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
-    [(state.offers || []).filter(o => o.status === 'pending' && o.to === me.id).length, n => `${n} service${n > 1 ? 's' : ''} proposé${n > 1 ? 's' : ''} : réponds vite`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
-    [(state.offers || []).filter(o => o.status === 'accepted' && o.from === me.id).length, n => `${n} commande${n > 1 ? 's' : ''} à prendre pour ${state.partner?.name || 'l\'autre'}`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
-  ].filter(([n]) => n > 0);
+    shows('services') && [(state.offers || []).filter(o => o.status === 'pending' && o.to === me.id).length, n => `${n} service${n > 1 ? 's' : ''} proposé${n > 1 ? 's' : ''} : réponds vite`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
+    shows('services') && [(state.offers || []).filter(o => o.status === 'accepted' && o.from === me.id).length, n => `${n} commande${n > 1 ? 's' : ''} à prendre pour ${state.partner?.name || 'l\'autre'}`, () => document.querySelector('.offers')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })],
+  ].filter(x => x && x[0] > 0);
 
   return (
     <div className="view duo" tabIndex={-1}>
@@ -208,25 +208,25 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
       <section className="stage hero" aria-label="Votre duo">
         <div className="portraits fighters">
           <Fighter user={left} earned={bal(left.id).earned} balance={bal(left.id).balance} mine={left.id === me.id} side="left" onPick={onAvatar} onThink={thought} mood={state.moods?.[left.id]} birthday={left.id === me.id ? me.birthDate : left.birthday} />
-          <div className="vs" aria-label={`Score de la semaine : ${left.name} ${week[left.id]}, ${right.name} ${week[right.id]}`}>
+          {shows('scores') ? <div className="vs" aria-label={`Score de la semaine : ${left.name} ${week[left.id]}, ${right.name} ${week[right.id]}`}>
             <small>Semaine</small>
             <b style={{ color: COLORS[left.slot] }}>{week[left.id]}</b>
             <i>VS</i>
             <b style={{ color: COLORS[right.slot] }}>{week[right.id]}</b>
-          </div>
+          </div> : <div className="vs duo-heart" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="#ff3d8b"><path d={HEART} /></svg></div>}
           <Fighter user={right} earned={bal(right.id).earned} balance={bal(right.id).balance} mine={right.id === me.id} side="right" onPick={onAvatar} onThink={thought} mood={state.moods?.[right.id]} birthday={right.id === me.id ? me.birthDate : right.birthday} />
         </div>
       </section>
 
-      <div className="statsbar kpis" role="list">
+      {shows('scores') && <div className="statsbar kpis" role="list">
         <div className="kpi" role="listitem"><small>Mes points</small><b><Rolling value={bal(me.id).balance} fmt={money} /></b></div>
         <div className="kpi" role="listitem"><small>Série</small><b>{run.current} j{run.current > 0 ? ' 🔥' : ''}</b></div>
         <div className="kpi hot" role="listitem" aria-label={`Complicité ${hearts} sur 4`}>
           <small>Complicité</small>
           <b className="hearts">{[0, 1, 2, 3].map(i => <svg key={i} width="15" height="15" viewBox="0 0 24 24" fill={i < hearts ? '#ff3d8b' : 'rgba(255,255,255,.18)'} aria-hidden="true"><path d={HEART} /></svg>)}<span className="hn">{hearts}/4</span></b>
         </div>
-      </div>
-      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} />{shows('michemin') && <button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button>}<button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button><button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button><button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button></div></div></div>}
+      </div>}
+      {partner && <div className="think-row"><div><div className="think-btns"><ThinkButton user={partner} toast={toast} />{shows('michemin') && <button className="mid-btn" data-testid="midpoint-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-midpoint'))}><span className="ic" aria-hidden="true">📍</span>À mi-chemin</button>}{shows('mots') && <button className="mid-btn" data-testid="note-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-note-new'))}><span className="ic" aria-hidden="true">💌</span>Cacher un mot</button>}{shows('idees') && <button className="mid-btn" data-testid="plan-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-plan'))}><span className="ic" aria-hidden="true">✨</span>Idée de sortie</button>}{shows('envies') && <button className="mid-btn" data-testid="wish-btn" onClick={() => window.dispatchEvent(new CustomEvent('dm-wishes'))}><span className="ic" aria-hidden="true">📌</span>À faire ensemble</button>}</div></div></div>}
 
       {recap}
       <section className="nowcard" aria-label="Aujourd'hui">
@@ -240,27 +240,27 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
         {todo.map(([n, label, go]) => (
           <button key={label(n)} className="now-item" onClick={go}><span className="dot" aria-hidden="true" />{label(n)}<span className="go" aria-hidden="true">›</span></button>
         ))}
-        {!todo.length && !bdays.length && <p className="muted small now-empty">Rien qui attend : envoie une mission ou relève le défi du jour.</p>}
+        {!todo.length && !bdays.length && <p className="muted small now-empty">{shows('defi') ? 'Rien qui attend : envoie une mission ou relève le défi du jour.' : 'Rien qui attend.'}</p>}
       </section>
       {!me.birthDate && onBirth && <BirthAsk busy={busy} onBirth={onBirth} />}
       {brief}
       {/* the duo's progression in one place, then avatars and every shortcut */}
-      <Parcours summary={`Niv. ${rankOf(bal(me.id).earned).level} · ${rankOf(bal(me.id).earned).title}`}
-        panes={{ couple: <LevelCard />, saison: season, fidelite: shows('fidelite') ? <LoyaltyCard /> : null, succes: progress, titres: <TitlesRow /> }} />
+      {shows('scores') && <Parcours summary={`Niv. ${rankOf(bal(me.id).earned).level} · ${rankOf(bal(me.id).earned).title}`}
+        panes={{ couple: <LevelCard />, saison: season, fidelite: shows('fidelite') ? <LoyaltyCard /> : null, succes: progress, titres: <TitlesRow /> }} />}
       <AvatarCard me={me} partner={state.partner} />
-      <CalendarRow />
+      {shows('jeudansnous') && <CalendarRow />}
       <div className="nous-tiles">
         <WheelRow />
         <AgendaRow tile />
         <OurDatesRow duo={partner} />
         <SouvenirsRow />
         <VaultRow scope={state.couple?.id ? `couple:${state.couple.id}` : null} me={me} names={{ [me.id]: me.name, [partner.id]: partner.name }} title={partner.name} />
-        <ShopRow />
+        {shows('jeudansnous') && <ShopRow />}
         <PersonalizeRow me={me} hasCouple={true} />
         <ProfileRow me={me} />
         <AssistantRow />
       </div>
-      <div className="panel card goalcard">
+      {shows('scores') && <div className="panel card goalcard">
         <div className="panel-head">
           <h3>Objectif du duo</h3>
           <button className="link" onClick={() => setEditing(e => !e)}>{editing ? 'Annuler' : couple.goalTarget ? 'Modifier' : 'Fixer un objectif'}</button>
@@ -280,14 +280,14 @@ export default function DuoView({ state, busy, onAvatar, onGoal, onGo, season = 
           <div className="bar big"><i style={{ width: `${pct}%` }} /></div>
           <p className="muted small">{pct >= 100 ? 'Objectif atteint, bravo à vous deux !' : `Encore ${money(couple.goalTarget - together)} à gagner ensemble.`}</p>
         </>) : <p className="muted small">Un rêve à deux (un voyage, un resto…) : chaque mission réussie vous en rapproche.</p>}
-      </div>
+      </div>}
 
       <Fold id="list" title="Liste de courses" summary="Partagée en direct">
         <ShopList scope={`couple:${state.couple.id}`} title="du couple" me={me} names={{ [partner.id]: partner.name }} toast={toast || (() => {})} />
       </Fold>
-      <Fold id="shop" title="Boutique" summary={`${state.rewards.filter(r => r.offeredBy === partner.id).length} récompense${state.rewards.filter(r => r.offeredBy === partner.id).length > 1 ? 's' : ''} · ${money(bal(me.id).balance)}`}>
+      {shows('recompenses') && <Fold id="shop" title="Boutique" summary={`${state.rewards.filter(r => r.offeredBy === partner.id).length} récompense${state.rewards.filter(r => r.offeredBy === partner.id).length > 1 ? 's' : ''} · ${money(bal(me.id).balance)}`}>
         {children}
-      </Fold>
+      </Fold>}
     </div>
   );
 }

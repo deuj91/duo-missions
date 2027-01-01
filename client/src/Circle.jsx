@@ -201,12 +201,12 @@ function Row({ p, rel, conv, onChat, setPane, myMood, where }) {
         <b>{p.name}{p.realName && <span className="realname"> ({p.realName})</span>}</b>
         <small className={p.online ? 'on' : ''}>{seenLabel(p) || (rel === 'couple' ? 'Ton couple' : 'Ami·e')}{p.battery && <span className={`batt${p.battery.level <= 15 && !p.battery.charging ? ' low' : ''}`}> · {batteryLabel(p.battery)}</span>}</small>
         {where && <small className="pp-zone">{where}</small>}
-        {p.title && <small className="pp-title" data-noi18n>{`« ${p.title} »`}</small>}
+        {shows('scores') && p.title && <small className="pp-title" data-noi18n>{`« ${p.title} »`}</small>}
         {p.status && new Date(p.status.until) > new Date() && <small className="pp-status">{p.status.e} {p.status.t}</small>}
-        {p.mood && <small className="pp-mood">{moodLabel(p.mood)}</small>}
+        {shows('humeur') && p.mood && <small className="pp-mood">{moodLabel(p.mood)}</small>}
       </span>
       <span className="pp-acts">
-        <button className="ic" onClick={() => setPane({ kind: 'mood', target: p })} aria-label={`Mon humeur pour ${p.name}`} title="Mon humeur pour lui ou elle">{myMood ? MOODS[myMood.mood]?.emoji || '✏️' : '🙂'}</button>
+        {shows('humeur') && <button className="ic" onClick={() => setPane({ kind: 'mood', target: p })} aria-label={`Mon humeur pour ${p.name}`} title="Mon humeur pour lui ou elle">{myMood ? MOODS[myMood.mood]?.emoji || '✏️' : '🙂'}</button>}
         <button className="ic" onClick={() => setPane({ kind: 'activity', target: { kind: 'user', id: p.id, name: p.name } })} aria-label={`Proposer une activité à ${p.name}`}>🎉</button>
         {conv && <button className="ic" onClick={() => onChat(conv.id)} aria-label={`Écrire à ${p.name}`}>💬{conv.unread > 0 && <i className="dot" />}</button>}
         <button className="ic" onClick={() => setPane({ kind: 'person', target: { ...p, relation: rel } })} aria-label={`Plus d'options pour ${p.name}`}>⋯</button>
@@ -223,7 +223,7 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast, o
   return (<>
     <button type="button" className="pp-nous" onClick={onNous} data-testid="open-nous">
       <span className="pn-faces" aria-hidden="true"><Avatar user={state.me} size={38} />{c.partner && <Avatar user={c.partner} size={38} />}</span>
-      <span className="pn-tx"><b>Nous</b><small>{`${duoName} · scores, collection, compagnon, rendez-vous`}</small></span>
+      <span className="pn-tx"><b>Nous</b><small>{shows('jeudansnous') ? `${duoName} · scores, collection, compagnon, rendez-vous` : `${duoName} · dates, courses, coffre-fort`}</small></span>
       <i aria-hidden="true">›</i>
     </button>
     <div className="pp-quick">
@@ -233,10 +233,10 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast, o
     </div>
     <AgendaRow onOpen={() => setPane({ kind: 'agenda' })} />
     <button className="pp-places" onClick={() => setPane({ kind: 'zones' })}>Mes lieux <small>{(c.zones?.mine || []).length ? `${c.zones.mine.length} lieu${c.zones.mine.length > 1 ? 'x' : ''} · arrivées automatiques` : 'Maison, travail… : tes proches prévenus tout seuls'}</small></button>
-    <div className="pp-me">
+    {shows('humeur') && <div className="pp-me">
       <span>Mon humeur du jour : <b>{c.mine?.['*'] ? moodLabel(c.mine['*']) : 'pas encore dite'}</b></span>
       <button className="btn sm ghost" onClick={() => setPane({ kind: 'mood', target: null })}>Changer</button>
-    </div>
+    </div>}
     {(c.requests || []).length > 0 && (
       <section className="pp-sec">
         <h3>Demandes d'ami <span className="count">{c.requests.length}</span></h3>
@@ -289,7 +289,7 @@ function PeopleList({ state, c, setPane, act, onChat, onCouple, reload, toast, o
               <span className="g-tools">
                 {shows('sondages') && <button onClick={() => setPane({ kind: 'polls', target: g })} aria-label={`Sondages du cercle ${g.name}`}>📊 Sondages{openPolls(g.id) > 0 && <i className="cnt">{openPolls(g.id)}</i>}</button>}
                 <button onClick={() => setPane({ kind: 'list', target: { scope: `circle:${g.id}`, title: g.name } })} aria-label={`Liste partagée du cercle ${g.name}`}>🛒 Liste</button>
-                <button onClick={() => setPane({ kind: 'board', target: g })} aria-label={`Classement du cercle ${g.name}`}>🏆 Classement</button>
+                {shows('scores') && <button onClick={() => setPane({ kind: 'board', target: g })} aria-label={`Classement du cercle ${g.name}`}>🏆 Classement</button>}
                 <button onClick={() => setPane({ kind: 'cset', target: g })} aria-label={`Réglages du cercle ${g.name}`}>⚙️ Réglages</button>
               </span>
             </li>
@@ -502,8 +502,8 @@ export function MatchOverlay({ state, reload, toast }) {
   const [seen, setSeen] = useState(() => new Set(store.json('loove_matches_seen', [])));
   const [busy, setBusy] = useState(false);
   const m = (c.matches || []).find(x => !seen.has(x.id));
-  useEffect(() => { if (m) fanfare(); }, [m?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!m || store.get('loove_test_nomatch') === '1') return null;
+  useEffect(() => { if (m && shows('humeur')) fanfare(); }, [m?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!m || !shows('humeur') || store.get('loove_test_nomatch') === '1') return null;
   const other = c.byId[m.with] || { name: c.names[m.with] || '?' };
   const done = () => { const s = new Set(seen).add(m.id); store.set('loove_matches_seen', JSON.stringify([...s].slice(-100))); setSeen(s); };
   const couple = m.relation === 'couple';

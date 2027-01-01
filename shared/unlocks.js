@@ -16,9 +16,10 @@ const ITEMS = [
   { id: 'wall-cristal', kind: 'wall', key: 'cristal', name: 'Fond Cristal', how: 'Atteindre le palier Diamant', need: { tier: 'diamant' } },
 ];
 // with the tiers and the wheel put aside, what they gave is won with missions instead (« rare »: also in the calendar)
+const STREAK_FOR = { 3: 8, 7: 12, 14: 35 }; // and without the streaks
 const MISSIONS_FOR = { argent: 15, or: 25, diamant: 60, 'accent-glace': 20, 'frame-ice': 40 };
 export const UNLOCKS = ITEMS.map(u => {
-  const rare = !!u.need.wheel, n = u.need.tier && !on('fidelite') ? MISSIONS_FOR[u.need.tier] : rare && !on('roue') ? MISSIONS_FOR[u.id] : 0;
+  const rare = !!u.need.wheel, n = u.need.tier && !on('fidelite') ? MISSIONS_FOR[u.need.tier] : rare && !on('roue') ? MISSIONS_FOR[u.id] : u.need.streak && !on('scores') ? STREAK_FOR[u.need.streak] : 0;
   return { ...u, ...(rare ? { rare } : {}), ...(n ? { how: `${n} missions réussies`, need: { missions: n } } : {}) };
 });
 export const unlockOf = id => UNLOCKS.find(u => u.id === id) || null;

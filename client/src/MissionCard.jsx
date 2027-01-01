@@ -24,7 +24,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
       const p = id => personOf?.(id) || { name: nameOf(id) };
       const [doer, giver] = [p(m.toUser), p(m.fromUser)];
       const [dp, gp] = await Promise.all([doer.avatarId ? loadImage(doer.avatarId) : null, giver.avatarId ? loadImage(giver.avatarId) : null]);
-      const r = await shareMission({ title: m.title, doer: doer.id === me.id ? me.name : doer.name, giver: giver.id === me.id ? me.name : giver.name, points: m.points, when: m.validatedAt ? new Date(m.validatedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '', doerPhoto: dp, giverPhoto: gp });
+      const r = await shareMission({ title: m.title, doer: doer.id === me.id ? me.name : doer.name, giver: giver.id === me.id ? me.name : giver.name, points: shows('scores') ? m.points : 0, when: m.validatedAt ? new Date(m.validatedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '', doerPhoto: dp, giverPhoto: gp });
       if (r === 'downloaded') toast?.('Image enregistrée 📸', 'Publie-la en story depuis ta galerie');
     } catch (e) { toast?.('Partage impossible', e.message, 'bad'); }
     setSharing(false);
@@ -57,7 +57,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
       <button className="x" onClick={onClose} aria-label="Fermer la mission">×</button>
       <div className="myst-box" aria-hidden="true"><span className="myst-gift">🎁</span><i /><i /><i /></div>
       <h3>Mission mystère</h3>
-      <p className="state">{nameOf(m.fromUser)} t'a préparé une surprise{m.address && !/^point/i.test(m.address) ? ` : rendez-vous à ${m.address}` : ' : le lieu est sur la carte'}. Ouvre-la pour découvrir ce qu'il faut faire. <b className="cash">{money(m.points)}</b></p>
+      <p className="state">{nameOf(m.fromUser)} t'a préparé une surprise{m.address && !/^point/i.test(m.address) ? ` : rendez-vous à ${m.address}` : ' : le lieu est sur la carte'}. Ouvre-la pour découvrir ce qu'il faut faire.{shows('scores') && <> <b className="cash">{money(m.points)}</b></>}</p>
       <DueChip iso={m.dueAt} now={now} status={m.status} />
       <div className="row"><button className="btn" disabled={busy} onClick={onReveal}>Découvrir la mission</button></div>
     </article>
@@ -70,7 +70,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
         <span className="ini" aria-hidden="true">{initial(nameOf(m.fromUser))}</span>
         <h3>{m.title}</h3>
       </div>
-      <p className="likes"><span className="plus">+</span>♥ {nameOf(m.fromUser)} appréciera ça <b className="cash">{money(m.points)}</b></p>
+      <p className="likes"><span className="plus">+</span>♥ {nameOf(m.fromUser)} appréciera ça{shows('scores') && <> <b className="cash">{money(m.points)}</b></>}</p>
       {m.description && <p className={`desc${long && !full ? ' clamp' : ''}`} onClick={() => setFull(f => !f)}>{m.description}</p>}
       {long && <button className="more" onClick={() => setFull(f => !f)}>{full ? 'Réduire' : 'Lire tout le message'}</button>}
       {(m.recur || m.autoDone) && (
@@ -159,7 +159,7 @@ export default function MissionCard({ m, me, nameOf, myPos, isNew, busy, now, on
           )}
           {m.status === 'done' && iGave && (<>
             <button className="btn ghost" disabled={busy} onClick={onReject}>Pas encore</button>
-            <button className="btn" disabled={busy} onClick={onValidate}>Valider {money(m.points)}</button>
+            <button className="btn" disabled={busy} onClick={onValidate}>{shows('scores') ? <>Valider {money(m.points)}</> : 'Valider'}</button>
           </>)}
           {m.status === 'validated' && (
             <button className="btn share-btn" disabled={sharing} onClick={share} data-testid="share-mission">

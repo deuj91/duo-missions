@@ -1,13 +1,15 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, setToken, store } from './lib.js';
-import { appLang } from './i18n.js';
+import { appLang, say } from './i18n.js';
 import { isNative } from './native.js';
 import { Sheet } from './ui.jsx';
 import QR from './QR.jsx';
 import { later } from './lazy.jsx';
 const Album = later(() => import('./Album.jsx'));
 const BoosterShop = later(() => import('./Cards.jsx'), 'BoosterShop');
+import { HELP } from '../../shared/help.js';
 import { STATUSES, STATUS_HOURS } from '../../shared/extras.js';
 import { TRAILS, AV_DEFAULT } from '../../shared/rewards.js';
 import { EmoteThumb } from './Emotes.jsx';
@@ -213,13 +215,28 @@ export function AssistantSheet({ onClose }) {
     </Sheet>, document.body);
 }
 export function AssistantRow() {
+  if (!shows('assistant')) return null;
   return <button type="button" className="souv-row" onClick={() => window.dispatchEvent(new Event('dm-assistant-open'))} data-testid="assistant-row"><span className="asst-ic" aria-hidden="true" /><b>Assistant Balisou</b><small>Une question ? Il te répond tout de suite</small><i aria-hidden="true">›</i></button>;
 }
 /** One assistant for the whole app (opened from « Nous » or from Réglages). */
 export function AssistantHost() {
   const [open, setOpen] = useState(false);
   useEffect(() => { const o = () => setOpen(true); window.addEventListener('dm-assistant-open', o); return () => window.removeEventListener('dm-assistant-open', o); }, []);
-  return open ? <AssistantSheet onClose={() => setOpen(false)} /> : null;
+  return !open ? null : shows('assistant') ? <AssistantSheet onClose={() => setOpen(false)} /> : <HelpSheet onClose={() => setOpen(false)} />;
+}
+/** The written help: every question, one tap for the answer, and a field to find one. */
+function HelpSheet({ onClose }) {
+  const [q, setQ] = useState('');
+  const plain = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const list = HELP.filter(h => plain(q).split(/\s+/).every(w => plain(`${h.q} ${h.k} ${say(h.q)}`).includes(w)));
+  return createPortal(
+    <Sheet open title="Aide" onClose={onClose}>
+      <div className="help" data-testid="help">
+        <input className="in" type="search" placeholder="Chercher : position, appel, story…" value={q} onChange={e => setQ(e.target.value)} aria-label="Chercher dans l'aide" />
+        {list.map(h => <details key={h.q}><summary>{h.q}</summary><p>{h.a}</p></details>)}
+        {!list.length && <p className="muted">Rien trouvé : essaie avec un autre mot.</p>}
+      </div>
+    </Sheet>, document.body);
 }
 
 /* ---------- the calendars (Advent, Valentine) ---------- */
@@ -304,7 +321,8 @@ const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet'
 const daysTo = md => { const [m, d] = md.split('-').map(Number), t = new Date(); t.setHours(0, 0, 0, 0); let x = new Date(t.getFullYear(), m - 1, d); if (x < t) x = new Date(t.getFullYear() + 1, m - 1, d); return Math.round((x - t) / 864e5); };
 const fmtMD = (md, y) => new Date(y || 2000, Number(md.slice(0, 2)) - 1, Number(md.slice(3))).toLocaleDateString(appLang() === 'ar' ? 'ar-u-nu-latn' : appLang(), y ? { day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long' });
 const DATE_EMOJIS = ['💘', '💍', '🎂', '🏠', '✈️', '🐶', '🎓', '⭐'];
-export function OurDatesRow({ duo }) {
+export function OurDatesRow(props) { return shows('nosdates') ? <OurDatesRowOn {...props} /> : null; }
+function OurDatesRowOn({ duo }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState(null);
   const load = () => duo && api('GET', `/our-dates?with=${duo.id}`).then(d => setList(d.dates)).catch(() => setList([]));
@@ -369,7 +387,7 @@ function ShopArt({ x, k }) {
   if (k === 'ring') return <span className="th-art ring" role="button" tabIndex={-1} aria-hidden="true" onClick={e => { e.stopPropagation(); playMelody(x.key); }}>♪</span>;
   return <span className={`th-art ${k} ${x.key || ''}`} style={k === 'accent' ? { background: x.color } : undefined}>{x.e && <i aria-hidden="true" className="shop-e">{x.e}</i>}</span>;
 }
-export function ShopRow() {
+export function ShopRow({ host = false }) {
   const [open, setOpen] = useState(false);
   const [coins, setCoins] = useState(null);
   const load = () => api('GET', '/coins').then(d => setCoins(d.coins)).catch(() => {});
@@ -380,7 +398,7 @@ export function ShopRow() {
     return () => window.removeEventListener('dm-shop-open', o);
   }, []);
   return <>
-    <button type="button" className="souv-row shop-row" onClick={() => setOpen(true)} data-testid="shop-row"><span className="coin" aria-hidden="true" /><b>Boutique Balisou</b><small>{coins == null ? 'Tes pièces' : coins === 1 ? '1 pièce à dépenser' : `${coins} pièces à dépenser`}</small><i aria-hidden="true">›</i></button>
+    {!host && <button type="button" className="souv-row shop-row" onClick={() => setOpen(true)} data-testid="shop-row"><span className="coin" aria-hidden="true" /><b>Boutique Balisou</b><small>{coins == null ? 'Tes pièces' : coins === 1 ? '1 pièce à dépenser' : `${coins} pièces à dépenser`}</small><i aria-hidden="true">›</i></button>}
     {open && <ShopSheet onClose={() => { setOpen(false); load(); }} />}
   </>;
 }
@@ -408,7 +426,7 @@ function ShopSheet({ onClose }) {
           <details className="shop-how"><summary>Comment gagner des pièces ?</summary>
             <ul>{d.rules.map(r => <li key={r.k}><span>{r.t}</span><b>+{r.n}</b></li>)}</ul>
           </details>
-          {Object.entries(KIND_T).map(([k, title]) => (
+          {Object.entries(KIND_T).filter(([k]) => d.shop.some(x => x.kind === k)).map(([k, title]) => (
             <section key={k} className="th-sec">
               <h4>{title}</h4>
               <div className="th-grid">

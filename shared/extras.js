@@ -29,7 +29,7 @@ export const SHOP = [
   ...STICKERS.filter(s => s.rare).map(s => ({ id: `sticker-${s.id}`, kind: 'sticker', name: `Sticker ${s.t}`, e: s.e, price: 120 })),
   ...EFFECTS.filter(f => f.price && !f.emote).map(f => ({ id: `burst-${f.id}`, kind: 'effect', name: `Effet ${f.t}`, e: f.e, price: f.price })),
   ...REWARD_SHOP,
-];
+].filter(x => on({ trail: 'trainee', outfit: 'personnage', emote: 'effets', effect: 'effets' }[x.kind] || ''));
 export const shopItem = id => SHOP.find(x => x.id === id) || null;
 
 // how coins are won (shown in the shop)

@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useRef, useState } from 'react';
 import { storyPinHtml } from './storyPin.js';
 import { friendPinHtml } from './friendPins.js';
@@ -92,7 +93,7 @@ export default function MapView({
   if (!trails.current) { trails.current = createTrails(); if (typeof window !== 'undefined') window.__looveTrail = trails.current; }
   const drawTrails = () => {
     const m = map.current;
-    if (!m || !ready.current) return;
+    if (!m || !ready.current || !shows('trainee')) return;
     const { myPos: pos, meUser: mu, partner: pa } = latest.current;
     trails.current.update(m, 'me', pos, mu?.trail);
     trails.current.update(m, 'mate', pa?.location, pa?.trail);

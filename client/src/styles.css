@@ -4382,3 +4382,11 @@ html[data-shell] .peoplebtn:not(.on) .pb-faces svg { width: 23px; height: 23px; 
 .mu-go { display: grid; gap: 6px; } .mu-go small { color: var(--mute); font-size: 12px; line-height: 1.35; } .mu-go .pl-row2 { flex-wrap: wrap; } .mu-go .btn { display: inline-flex; align-items: center; gap: 6px; }
 .mu-more { width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .bg-spin { animation-duration: 3s; } }
+
+/* ── « Nous » kept short, and the written help ── */
+.vs.duo-heart { align-self: center; background: none; border: 0; box-shadow: none; }
+.help { display: grid; gap: 8px; } .help details { border: 1px solid var(--line); border-radius: 14px; background: var(--panel2); }
+.help summary { min-height: 44px; padding: 12px 14px; font-weight: 700; font-size: 14.5px; cursor: pointer; } .help details p { margin: 0; padding: 0 14px 14px; font-size: 14px; line-height: 1.5; color: var(--mute); }
+/* the map colours in « Personnaliser » (the big map's own rules sent them to the corner of the sheet) */
+.pz-sw.map { position: relative; inset: auto; width: 64px; height: 30px; margin: 0; }
+.pz-avbox.app { place-items: stretch; } .pz-avbox.app i { display: block; height: 100%; }

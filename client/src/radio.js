@@ -1,9 +1,10 @@
+import { on as shows } from '../../shared/features.js';
 // Radio Balisou 📻: a short jingle and a voice-over, like a local radio host,
 // that tells what just happened ("Nouvelle mission de Lyna… ça sent les croissants !").
 import { sharedAudio, store } from './lib.js';
 
 const KEY = 'loove_radio'; // 'on' | 'off' (default on)
-export const radioOn = () => store.get(KEY) !== 'off' && store.get('dm_sound') !== 'off';
+export const radioOn = () => shows('radio') && store.get(KEY) !== 'off' && store.get('dm_sound') !== 'off';
 export const setRadio = on => store.set(KEY, on ? 'on' : 'off');
 
 const pick = a => a[Math.floor(Math.random() * a.length)];

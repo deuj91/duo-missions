@@ -1,3 +1,4 @@
+import { CalendarRow, ShopRow } from './Extras.jsx';
 import { useBgNow } from './bgMusic.js';
 import LocationWho from './LocationWho.jsx';
 import { useFriendsPos } from './friendPins.js';
@@ -141,7 +142,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [levelUp, setLevelUp] = useState(null);
   useEffect(() => {
     const k = `loove_level_${me.id}`, seen = Number(store.get(k) || 0);
-    if (seen && myRank.level > seen) setLevelUp(myRank);
+    if (shows('scores') && seen && myRank.level > seen) setLevelUp(myRank);
     if (myRank.level !== seen) store.set(k, String(myRank.level));
   }, [myRank.level, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -265,7 +266,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const mapMarks = useMemo(() => [
     ...(state.circle?.zones?.mine || []),
     ...notes.filter(n => n.to === me.id && !n.openedAt).map(n => ({ id: `note-${n.id}`, emoji: '💌', name: n.hint ? `Mot caché : ${n.hint}` : 'Mot caché', lat: n.zone.lat, lng: n.zone.lng, kind: 'note' })),
-    ...wishes.filter(w => w.lat != null && w.pair === wishPair).map(w => ({ id: `wish-${w.id}`, emoji: w.doneAt ? '✅' : '📌', name: w.title, lat: w.lat, lng: w.lng, kind: 'wish' })),
+    ...(shows('envies') ? wishes : []).filter(w => w.lat != null && w.pair === wishPair).map(w => ({ id: `wish-${w.id}`, emoji: w.doneAt ? '✅' : '📌', name: w.title, lat: w.lat, lng: w.lng, kind: 'wish' })),
   ], [state.circle?.zones?.mine, notes, me.id, wishes, wishPair]); // eslint-disable-line react-hooks/exhaustive-deps
   // « Territoires » shown on the map
   const [terr, setTerr] = useState(null); // { data, title }
@@ -318,7 +319,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const [weather, setWeather] = useState(null);
   const wxAt = useRef(0);
   useEffect(() => {
-    if (!geo.pos || Date.now() - wxAt.current < 20 * 60_000) return;
+    if (!shows('meteo') || !geo.pos || Date.now() - wxAt.current < 20 * 60_000) return;
     wxAt.current = Date.now();
     api('GET', `/weather?lat=${geo.pos.lat.toFixed(2)}&lng=${geo.pos.lng.toFixed(2)}`).then(d => setWeather(d.weather)).catch(() => { wxAt.current = 0; });
   }, [geo.pos]);
@@ -358,7 +359,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     if (seenWk === key) return;
     store.set('dm_recap', key);
     if (!seenWk) return; // first time ever on this phone: nothing to recap yet
-    if (!couplePartner) return;
+    if (!couplePartner || !shows('scores')) return;
     const last = weekScore(missions, [me.id, partner.id], wk - 7 * 86400_000, wk);
     if (last[me.id] || last[partner.id]) banner('Récap de la semaine', recapLine(me, partner, last));
   }, [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -406,7 +407,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
     const key = `dm_ach_${me.id}`;
     const before = store.json(key, null);
     store.set(key, JSON.stringify(myStats.unlocked));
-    if (!before) return; // first run on this phone: no fireworks for old achievements
+    if (!before || !shows('scores')) return; // first run on this phone: no fireworks for old achievements
     for (const id of myStats.unlocked.filter(x => !before.includes(x))) {
       const a = ACHIEVEMENTS.find(x => x.id === id);
       toast(`Succès débloqué : ${a.title}`, a.desc, '', () => { setTab('duo'); setTimeout(() => window.dispatchEvent(new CustomEvent('dm-fold', { detail: 'progress' })), 80); });
@@ -639,13 +640,14 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </button>
       </header>
 
-      {couplePartner && <MoodBanner me={me} partner={partner} myMood={state.moods?.[me.id]} busy={busy}
+      {shows('humeur') && couplePartner && <MoodBanner me={me} partner={partner} myMood={state.moods?.[me.id]} busy={busy}
         onSend={b => act(() => api('POST', '/mood', { ...b, ...(b.send && geo.pos ? { lat: geo.pos.lat, lng: geo.pos.lng } : {}) }),
           r => toast(r?.mission ? `Mission du cœur envoyée à ${partner.name} 💗` : 'Humeur partagée', r?.mission ? r.mission.title : `${partner.name} est prévenu·e`))} />}
-      {couplePartner && <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />}
+      {shows('services') && couplePartner && <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />}
       {locWho && <LocationWho sharing={!!me.shareLocation} onShare={setSharing} busy={busy} toast={toast} onChanged={reload} onClose={() => setLocWho(false)} />}
       {geo.denied && <LocationFix onRetry={geo.retry} />}
       {themesOpen && <MapThemesSheet owned={new Set(me.owned || [])} onClose={() => setThemesOpen(false)} />}
+      {!shows('jeudansnous') && <ShopRow host />}
       <SosBars state={state} reload={reload} toast={toast} />
       <TripBar state={state} reload={reload} toast={toast} />
       {musicMounted && (
@@ -761,7 +763,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
                 return api('POST', `/missions/${sel.id}/done`, { ...(proofId ? { proofId } : {}), ...(spentCents ? { spentCents } : {}) });
               }, () => toast('Envoyée pour validation', `${nameOf(sel.fromUser)} doit confirmer`))}
               budgetTx={state.wallet?.tx?.find(t => t.missionId === sel.id && t.kind === 'credit' && t.status !== 'cancelled')}
-              onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), r => { setSelected(null); banner('Mission réussie !', `${nameOf(sel.toUser)} gagne ${money(sel.points)}${r?.next ? ' · la prochaine est prévue' : ''}`); fanfare(); })}
+              onValidate={() => act(() => api('POST', `/missions/${sel.id}/validate`), r => { setSelected(null); banner('Mission réussie !', `${shows('scores') ? `${nameOf(sel.toUser)} gagne ${money(sel.points)}` : sel.title}${r?.next ? ' · la prochaine est prévue' : ''}`); fanfare(); })}
               onStopRepeat={() => act(() => api('POST', `/missions/${sel.id}/stop-repeat`), () => toast('Répétition arrêtée', 'Cette mission ne reviendra plus'))}
               onReact={r => act(() => (r ? api('PUT', `/missions/${sel.id}/reaction`, r) : api('DELETE', `/missions/${sel.id}/reaction`)))}
               onReject={() => act(() => api('POST', `/missions/${sel.id}/reject`), () => toast('Mission renvoyée', `${nameOf(sel.toUser)} doit la refaire`))}
@@ -874,11 +876,11 @@ export default function Main({ state: raw, reload, logout, fb }) {
         </section>
 
         {tab === 'duo' && !isCouple && duo && (
-          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<><Hub me={me} onGo={setTab} /><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={duo} onCreate={startCreate} /><MomentCard me={me} duo={duo} toast={toast} /></>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
+          <FriendDuo state={state} duo={duo} now={now} season={<SeasonCard toast={toast} onChanged={reload} />} recap={<>{shows('jeudansnous') && <Hub me={me} onGo={setTab} />}<EventHome onGo={() => setTab('collection')} />{shows('jeudansnous') && <ActivityFeed />}{shows('scores') && <WeekRecap me={me} duo={duo} onCreate={startCreate} />}{shows('montremoi') && <MomentCard me={me} duo={duo} toast={toast} />}</>} onCouple={couplePartner ? () => { chooseDuo(partner.id); bumpDuo(n => n + 1); toast(`Duo : ${me.name} & ${partner.name}`, 'Ton couple'); } : null} />
         )}
         {tab === 'duo' && !duo && <NoDuo me={me} />}
         {tab === 'duo' && isCouple && couplePartner && (
-          <DuoView recap={<><Hub me={me} onGo={setTab} /><EventHome onGo={() => setTab('collection')} /><ActivityFeed /><WeekRecap me={me} duo={partner} onCreate={startCreate} /><MomentCard me={me} duo={partner} toast={toast} /></>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
+          <DuoView recap={<>{shows('jeudansnous') && <Hub me={me} onGo={setTab} />}<EventHome onGo={() => setTab('collection')} />{shows('jeudansnous') && <ActivityFeed />}{shows('scores') && <WeekRecap me={me} duo={partner} onCreate={startCreate} />}{shows('montremoi') && <MomentCard me={me} duo={partner} toast={toast} />}</>} season={<SeasonCard toast={toast} onChanged={reload} />} state={state} busy={busy} onAvatar={uploadAvatar} now={now} onGo={setTab} toast={toast}
             onBirth={birthDate => act(() => api('PATCH', '/me', { birthDate }), () => toast('Date de naissance enregistrée 🎂', 'Tes proches seront prévenus avant ton anniversaire'))}
             brief={<BriefView embedded toast={toast} missions={missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={startCreate}
               busy={busy} challenge={state.challenge} dates={state.dates || []} onMissions={() => setTab('missions')}
@@ -901,7 +903,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             />
           </DuoView>
         )}
-        {tab === 'collection' && <section className="view collview" aria-label="Collection"><Collection /></section>}
+        {tab === 'collection' && <section className="view collview" aria-label="Collection">{!shows('jeudansnous') && <CalendarRow />}<Collection /></section>}
         {tab === 'pet' && <section className="view petview" aria-label="Compagnon"><Companion /></section>}
         {tab === 'missions' && <MissionsView missions={raw.missions} me={me} partner={partner} who={who} newIds={newIds} myPos={geo.pos} now={now} onOpen={openMission} onCreate={duo ? startCreate : () => window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } }))} />}
       </main>

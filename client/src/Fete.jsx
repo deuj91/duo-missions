@@ -1,3 +1,4 @@
+import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { feteOf, feteOn, EVENTS } from './theme.js';
 import { weatherKind } from '../../shared/ideas.js';
@@ -29,7 +30,7 @@ export default function FeteLayer() {
   );
 }
 
-export const wxOn = () => { try { return localStorage.getItem('loove_wx') !== 'off'; } catch { return true; } };
+export const wxOn = () => { if (!shows('meteo')) return false; try { return localStorage.getItem('loove_wx') !== 'off'; } catch { return true; } };
 export function setWxOn(on) { try { localStorage.setItem('loove_wx', on ? 'on' : 'off'); } catch { /* private mode */ } window.dispatchEvent(new Event('dm-wx')); }
 
 /** Over the map: the colour of the day (pink in October…) and the real weather where you are (rain, snow, storm). */

@@ -207,7 +207,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
     setFind(null); setMark(null); setJumped(false);
     setTtl(0); setTtlOpen(false); setPinned([]); setLivePick(false); setFun(null); setReplyTo(null); setStk(false); setSchedEdit(null); setSchedOpen(false); setSched([]);
     api('GET', `/messages/scheduled?conv=${encodeURIComponent(conv.id)}`).then(d => live && setSched(d.scheduled)).catch(() => {});
-    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { const fx = d.messages.filter(x => x.effect && x.from !== me.id && !x.readAt).pop(); if (fx) setTimeout(() => playEffect(fx.effect, fx.id), 350); setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); setTtl(d.ttl || 0); setPinned(d.pinned || []); flushOutbox(); } })
+    api('GET', `/messages?conv=${encodeURIComponent(conv.id)}`).then(d => { if (live) { const fx = d.messages.filter(x => x.effect && x.from !== me.id && !x.readAt).pop(); if (fx && shows('effets')) setTimeout(() => playEffect(fx.effect, fx.id), 350); setMsgs([...d.messages, ...queued(conv.id)]); setMore(d.more); setTtl(d.ttl || 0); setPinned(d.pinned || []); flushOutbox(); } })
       .catch(e => { if (!live) return; const q = queued(conv.id); if (e.status === 0 && q.length) setMsgs(q); else if (e.status === 0) setMsgs([]); setErr(e.status === 0 ? 'Hors connexion : tes messages partiront dès que le réseau revient' : e.message); });
     markRead();
     const k = e => { if (e.key === 'Escape') onClose(); };
@@ -223,7 +223,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       if (m.conv && m.conv !== conv?.id) return;
       setMsgs(l => (l && !l.some(x => x.id === m.id) ? [...l.filter(x => !(x.pending && x.from === m.from && x.body === m.body)), m] : l));
       if (open && m.from !== me.id) markRead();
-      if (open && m.effect && m.from !== me.id) playEffect(m.effect, m.id);
+      if (open && m.effect && shows('effets') && m.from !== me.id) playEffect(m.effect, m.id);
     };
     const re = e => { if (e.detail?.conv === conv?.id) setMsgs(l => l && l.map(x => (x.id === e.detail.id ? { ...x, reactions: e.detail.reactions } : x))); };
     window.addEventListener('dm-msg-react', re);
@@ -497,7 +497,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
       <header className="chat-h">
         <button className="chat-back" onClick={onClose} aria-label="Retour aux discussions">‹</button>
         {group ? <span className="gface" aria-hidden="true">{conv.emoji || '👥'}</span> : <Avatar user={partner} size={34} rel={conv.kind === 'couple' ? 'couple' : 'friend'} />}
-        <div className="chat-who"><b>{conv.title}</b>{(status || (conv.kind === 'couple' && since) || conv.streak?.n >= 2) && <span className="who-sub">{conv.kind === 'couple' && since && <LooveDays date={since} />}{conv.kind === 'dm' && <StreakBadge streak={conv.streak} />}{status && <small className={!group && partner.online ? 'on' : ''}>{status}</small>}</span>}</div>
+        <div className="chat-who"><b>{conv.title}</b>{(status || (conv.kind === 'couple' && since) || (shows('scores') && conv.streak?.n >= 2)) && <span className="who-sub">{conv.kind === 'couple' && since && <LooveDays date={since} />}{conv.kind === 'dm' && <StreakBadge streak={conv.streak} />}{status && <small className={!group && partner.online ? 'on' : ''}>{status}</small>}</span>}</div>
         {!group && <button className="chat-callbtn" onClick={() => window.dispatchEvent(new CustomEvent('dm-call-start', { detail: { conv: conv.id, video: false, otherId: partner.id } }))} aria-label={`Appeler ${conv.title}`} data-testid="call-audio">📞</button>}
         {!group && <button className="chat-callbtn" onClick={() => window.dispatchEvent(new CustomEvent('dm-call-start', { detail: { conv: conv.id, video: true, otherId: partner.id } }))} aria-label={`Appel vidéo avec ${conv.title}`} data-testid="call-video">🎥</button>}
         <button className="chat-findbtn" onClick={() => setFind(f => (f ? null : { q: '', res: null }))} aria-pressed={!!find} aria-label="Rechercher dans la discussion">
@@ -619,7 +619,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
           <button type="button" onClick={() => { setTray(false); setLivePick(true); }} data-testid="tray-live"><span>📍</span>Position</button>
           <button type="button" onClick={() => { setTray(false); const d = new Date(Date.now() + 5400e3); d.setMinutes(0, 0, 0); setSchedEdit({ at: toLocal(d) }); /* the next round hour at least 30 min away (at 18:59, not 19:00) */ }}><span>🕓</span>Programmer</button>
           {!group && shows('jeux') && <button type="button" onClick={() => { setTray(false); setFun('game'); }} data-testid="tray-game"><span>🎮</span>Jeux</button>}
-          <button type="button" onClick={() => { setTray(false); setFun('effect'); }} data-testid="tray-fx"><span>✨</span>Effets</button>
+          {shows('effets') && <button type="button" onClick={() => { setTray(false); setFun('effect'); }} data-testid="tray-fx"><span>✨</span>Effets</button>}
         </div>
       )}
       {stk && <StickerPanel tier={me.tier} onClose={() => setStk(false)} onSticker={id => sendExtra({ sticker: id })} onGif={g => sendExtra({ gif: { url: g.url, still: g.still, w: g.w, h: g.h } })} />}

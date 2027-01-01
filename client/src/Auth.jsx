@@ -65,7 +65,7 @@ export default function Auth({ onToken }) {
       <form className="card" onSubmit={submit}>
         <div className="brand big">BALISOU</div>
         {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Balisou</p>}
-        <p className="lead">Ta ville devient votre terrain de jeu : des missions, des trajets suivis en direct et des points à gagner, avec ton amour et tes amis.</p>
+        <p className="lead">Ta ville devient votre terrain de jeu : des missions, des trajets suivis en direct et vos dates importantes, avec ton amour et tes amis.</p>
         {isNative() && (<>
           <button type="button" className="btn apple wide" disabled={busy} onClick={async () => {
             setErr(''); setBusy(true);
