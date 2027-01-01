@@ -2583,6 +2583,9 @@ test('musique : liens Spotify / Apple Music / Deezer / YouTube reconnus, playlis
     assert.equal((await db.query("SELECT count(*)::int AS n FROM music_queries"))[0].n, 0);
     assert.equal((await db.query("SELECT count(*)::int AS n FROM music_tracks WHERE at < now()-interval '1 day'"))[0].n, 0);
     assert.equal((await db.query("SELECT count(*)::int AS n FROM music_tracks"))[0].n, 4); // read again, so kept
+    // the day's allowance runs out: an artist not read is not set aside for two weeks
+    await db.query("DELETE FROM music_artists"); await db.query("DELETE FROM music_queries"); await db.query("UPDATE music_quota SET n=9500 WHERE kind='units'");
+    await ask('aya nakamura'); assert.equal((await db.query('SELECT count(*)::int AS n FROM music_artists'))[0].n, 0);
     // free music, for the locked phone
     const fr = (await c2('GET', '/api/music/free?g=chill', null, a)).body.results;
     assert.deepEqual(fr.map(x => x.title), ['Nuit calme', 'Cru']); assert.match(fr[0].stream, /\/tracks\/abc12\/stream/); assert.equal(fr[0].url, 'https://audius.co/lo/nuit');

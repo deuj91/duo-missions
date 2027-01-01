@@ -191,8 +191,9 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
       }
       n += (await details([...new Set(ids)], { names: a.names.slice(0, 6).join(' '), music: true }, max)).length;
     }
-    // nothing to play there: not read again before two weeks (a name that no question can contain)
-    if (!n) { if (await spend('units', 0, max)) await db.query("INSERT INTO music_artists(name, qid) VALUES($1,$2) ON CONFLICT (name) DO UPDATE SET at=now()", [`x:${a.id}`, a.id]); return false; }
+    // nothing to play there: not read again before two weeks (a name that no question can contain);
+    // not when the day's allowance stopped the reading half-way
+    if (!n) { if (await spend('units', 0, max - 20)) await db.query("INSERT INTO music_artists(name, qid) VALUES($1,$2) ON CONFLICT (name) DO UPDATE SET at=now()", [`z:${a.id}`, a.id]); return false; }
     const main = a.id.startsWith('c:') ? [a.id] : a.names.filter(x => x.length > 2).slice(0, 12);
     for (const name of main) await db.query('INSERT INTO music_artists(name, qid, names, channels) VALUES($1,$2,$3,$4) ON CONFLICT (name) DO UPDATE SET qid=EXCLUDED.qid, names=EXCLUDED.names, channels=EXCLUDED.channels, at=now()', [name, a.id, a.names.slice(0, 12), a.channels.slice(0, 2)]);
     return true;
@@ -312,8 +313,9 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
   async function daily({ pause = 1500, seeds = SEEDS } = {}) {
     // the 30-day rule holds even without a key
     await db.query(`DELETE FROM music_queries WHERE at < now() - interval '30 days'`);
+    await db.query("DELETE FROM music_artists WHERE name LIKE 'x:%'"); // 31/12: set aside by mistake when the allowance ran out
     await db.query('DELETE FROM music_quota WHERE day < $1', [ptDay(new Date(Date.now() - 40 * DAY))]);
-    if (process.env.YOUTUBE_KEY && await spend('daily2', 1, 1)) {
+    if (process.env.YOUTUBE_KEY && await spend('daily3', 1, 1)) {
       const old = await db.query(`SELECT id FROM music_tracks WHERE at < now() - interval '20 days' ORDER BY at LIMIT 25000`);
       for (let i = 0; i < old.length; i += 50) await details(old.slice(i, i + 50).map(r => r.id), {}, WARM_MAX);
       for (const regionCode of REGIONS) {
@@ -335,7 +337,7 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
         if (i % 50 === 0 && (await db.query('SELECT count(*)::int AS n FROM music_tracks'))[0].n > ROOM) break;
         const [have] = await db.query('SELECT 1 FROM music_artists WHERE qid=$1 AND at > now() - make_interval(days => $2)', [id, KEEP_DAYS]);
         if (have) continue;
-        if (!await spend('units', 0, WARM_MAX)) break; // the rest tomorrow
+        if (!await spend('units', 0, WARM_MAX - 20)) break; // the rest tomorrow
         try { const [a] = await entities([id]); if (a?.channels.length && await loadArtist(a, WARM_MAX)) read++; } catch (e) { logger.warn?.(`musique, ${id}: ${e.message}`); }
         await wait(pause);
       }
