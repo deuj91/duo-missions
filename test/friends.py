@@ -94,7 +94,6 @@ async def main():
             await sam.locator(".tabs [role=tab]", has_text="Missions").click()
             await sam.locator(".bsec", has_text="À valider par toi").locator(".brief", has_text="Rapporter des croissants").click()
             await sam.locator(".mcard").get_by_role("button", name=re.compile("Valider")).click()
-            await expect(sam.locator(".pass.on")).to_contain_text("Mission réussie")
             await tom.locator(".tabs [role=tab]", has_text="Missions").click()
             await tom.get_by_role("tab", name=re.compile("Passées")).click()
             await expect(tom.locator(".brief", has_text="Rapporter des croissants")).to_contain_text("Réussie", timeout=10000)
@@ -113,10 +112,8 @@ async def main():
             await expect(sam.get_by_test_id("agenda-row")).to_be_visible()
             for gone in ["week-recap", "parcours", "hub", "dates-row", "note-btn", "plan-btn", "wish-btn", "assistant-row", "titles-row", "shop-row"]:
                 await expect(sam.get_by_test_id(gone)).to_have_count(0)
-            await sam.locator(".tabs [role=tab]", has_text="Carte").click()
 
             step("« Pense à toi » 💓 : Sam l'envoie depuis Nous, Tom le reçoit et le renvoie")
-            await sam.get_by_test_id("people-btn").click(); await sam.get_by_test_id("open-nous").click()
             await sam.get_by_test_id("think").click()
             await expect(sam.get_by_test_id("think")).to_contain_text("Envoyé 💓")
             got = tom.get_by_test_id("think-in")

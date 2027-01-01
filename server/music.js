@@ -34,6 +34,11 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
   const wd = () => process.env.WIKIDATA_URL || 'https://www.wikidata.org/w/api.php';
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
+  /** a network hiccup: one more try */
+  const get = async (url, o = {}, ms = 8000) => {
+    for (let i = 0; ; i++) try { return await fetchImpl(url, { ...o, signal: AbortSignal.timeout(ms) }); } catch (e) { if (i) throw e; await wait(600); }
+  };
+
   /* ---------- the day's allowance, shared by every server on this database ---------- */
   async function spend(kind, n, max, day = ptDay()) {
     if (n > max) return 0;
@@ -49,7 +54,7 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
     const n = await spend(kind, 1, max);
     if (!n) return null;
     if (kind === 'search' && n === 80) onNearLimit(n);
-    const r = await fetchImpl(`${yt()}/${path}?${new URLSearchParams({ ...params, key })}`, { signal: AbortSignal.timeout(8000) });
+    const r = await get(`${yt()}/${path}?${new URLSearchParams({ ...params, key })}`);
     const d = await r.json().catch(() => ({}));
     if (r.ok) return d;
     const why = d?.error?.errors?.[0]?.reason || '';
@@ -59,7 +64,7 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
   }
 
   async function wikidata(params) {
-    const r = await fetchImpl(`${wd()}?${new URLSearchParams({ format: 'json', ...params })}`, { signal: AbortSignal.timeout(5000), headers: { 'user-agent': 'Balisou/1.0 (https://loove.onrender.com; recherche de musique)' } });
+    const r = await get(`${wd()}?${new URLSearchParams({ format: 'json', ...params })}`, { headers: { 'user-agent': 'Balisou/1.0 (https://loove.onrender.com; recherche de musique)' } }, 5000);
     if (!r.ok) throw new Error(`wikidata ${r.status}`);
     return r.json();
   }
@@ -315,11 +320,12 @@ export function createMusic({ db, fetchImpl = globalThis.fetch, logger = console
     await db.query(`DELETE FROM music_queries WHERE at < now() - interval '30 days'`);
     await db.query("DELETE FROM music_artists WHERE name LIKE 'x:%'"); // 31/12: set aside by mistake when the allowance ran out
     await db.query('DELETE FROM music_quota WHERE day < $1', [ptDay(new Date(Date.now() - 40 * DAY))]);
-    if (process.env.YOUTUBE_KEY && await spend('daily3', 1, 1)) {
+    if (process.env.YOUTUBE_KEY && await spend('daily4', 1, 1)) {
+      const oops = e => { logger.warn?.(`musique, lecture du jour: ${e.message}`); return null; }; // one failed reading does not stop the day
       const old = await db.query(`SELECT id FROM music_tracks WHERE at < now() - interval '20 days' ORDER BY at LIMIT 25000`);
-      for (let i = 0; i < old.length; i += 50) await details(old.slice(i, i + 50).map(r => r.id), {}, WARM_MAX);
+      for (let i = 0; i < old.length; i += 50) await details(old.slice(i, i + 50).map(r => r.id), {}, WARM_MAX).catch(oops);
       for (const regionCode of REGIONS) {
-        const d = await youtube('videos', { part: 'snippet,contentDetails,status,statistics', chart: 'mostPopular', videoCategoryId: 10, regionCode, maxResults: 50 }, { max: WARM_MAX });
+        const d = await youtube('videos', { part: 'snippet,contentDetails,status,statistics', chart: 'mostPopular', videoCategoryId: 10, regionCode, maxResults: 50 }, { max: WARM_MAX }).catch(oops);
         if (d) await save(d.items || []);
       }
       let read = 0;
