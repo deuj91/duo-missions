@@ -114,6 +114,7 @@ async def main():
                 await expect(sam.get_by_test_id(gone)).to_have_count(0)
 
             step("« Pense à toi » 💓 : Sam l'envoie depuis Nous, Tom le reçoit et le renvoie")
+            await sam.wait_for_timeout(20000)  # a fresh test database stalls once while it imports the pictures
             await sam.get_by_test_id("think").click()
             got = tom.get_by_test_id("think-in")
             await expect(got).to_contain_text("Sam pense à toi", timeout=10000)
