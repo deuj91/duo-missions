@@ -25,3 +25,16 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*(privacy|deprecated)|BUILD (SUCCEEDED|FAILED)" || (tail -80 build.log; exit 1)
       - name: Privacy file inside the app
         run: find ~/Library/Developer/Xcode/DerivedData -path '*App.app/PrivacyInfo.xcprivacy' | grep .
+      - name: Opens on a simulated iPhone
+        run: |
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -path '*Release-iphonesimulator/App.app' -type d | head -1)
+          ID=$(xcrun simctl list devices available | grep -E "iPhone .*Pro Max" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
+          xcrun simctl install "$ID" "$APP"
+          xcrun simctl launch "$ID" com.balisou.app
+          sleep 45
+          xcrun simctl spawn "$ID" launchctl list | grep -q com.balisou.app && echo "APP RUNNING" || { echo "APP STOPPED"; exit 1; }
+          xcrun simctl io "$ID" screenshot shot.png > /dev/null
+          sips -g pixelWidth -g pixelHeight shot.png | tail -2
+          sips -Z 900 -s format jpeg -s formatOptions 60 shot.png --out shot.jpg > /dev/null
+          echo "SHOT-BEGIN"; base64 -i shot.jpg | fold -w 200; echo "SHOT-END"
