@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, store, isIOS, isStandalone, pushStatus, enablePush } from './lib.js';
+import { api, store, pushStatus, enablePush } from './lib.js';
 import { isNative } from './native.js';
 import { say } from './i18n.js';
 import { NETS } from './nets.js';
@@ -32,7 +32,8 @@ export default function Welcome({ state, reload, hold }) {
       const s = [];
       if (preview || (!state.partner && !(state.circle?.friends || []).length)) s.push('people');
       if (preview || (navigator.geolocation && await geoState() === 'prompt')) s.push('geo');
-      if (preview || (!isNative() && ['install', 'off'].includes(await pushStatus().catch(() => '')))) s.push('push');
+      const ps = isNative() ? '' : await pushStatus().catch(() => '');
+      if (ps === 'off' || (preview && ps === 'on')) s.push('push');
       if (!live) return;
       if (s.length) setSteps(s); else end();
     })();
@@ -55,7 +56,7 @@ export default function Welcome({ state, reload, hold }) {
     <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="wl-t" data-testid="welcome" data-step={s}>
       <div className="wl-card" key={s}>
         <div className="wl-orb" aria-hidden="true"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{ICONS[s]}</svg></div>
-        {s === 'people' ? <People state={state} reload={reload} next={next} /> : s === 'geo' ? <Position next={next} /> : <Notifs next={next} email={me.email} />}
+        {s === 'people' ? <People state={state} reload={reload} next={next} /> : s === 'geo' ? <Position next={next} /> : <Notifs next={next} />}
       </div>
       {steps.length > 1 && <div className="wl-dots" role="img" aria-label={`Étape ${i + 1} sur ${steps.length}`}>{steps.map((x, k) => <i key={x} className={k === i ? 'on' : ''} />)}</div>}
     </div>
@@ -137,25 +138,10 @@ function Position({ next }) {
   </>);
 }
 
-/** Notifications. On iPhone they only exist once Balisou is on the home screen: how to put it there. */
-function Notifs({ next, email }) {
+/** Notifications, where this browser can have them (Safari on iPhone cannot: nothing is shown there, the real app will ask). */
+function Notifs({ next }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const install = isIOS && !isStandalone() && !isNative();
-  const inApp = install && /FBAN|FBAV|Instagram|Snapchat|musical_ly|TikTok|Line\//i.test(navigator.userAgent);
-  if (install) {
-    return (<>
-      <h1 id="wl-t">Mets Balisou sur ton écran d'accueil</h1>
-      <p>Sur iPhone, c'est la seule façon de recevoir tes messages et tes missions.</p>
-      <ol className="wl-list wl-steps">
-        {inApp && <li><span>Ouvre d'abord cette page dans <b>Safari</b>.</span></li>}
-        <li><span>Touche <b>•••</b> en bas de Safari, puis <b>Partager</b> <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1" /></svg></span></li>
-        <li><span>Descends et choisis <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</span></li>
-        <li><span>Ouvre Balisou avec sa nouvelle icône et reconnecte-toi avec <b data-noi18n>{email}</b>.</span></li>
-      </ol>
-      <div className="wl-end"><button type="button" className="btn wide" onClick={next}>J'ai compris</button></div>
-    </>);
-  }
   return (<>
     <h1 id="wl-t">Ne rate rien</h1>
     <ul className="wl-list">
@@ -182,7 +168,7 @@ export function PushNudge({ me }) {
       const n = store.json(key, null);
       if (!n) { store.set(key, JSON.stringify({ n: 0, at: Date.now() })); return; } // just welcomed: not now
       if (n.n >= 3 || Date.now() - n.at < (n.n ? 4 : 1) * 864e5) return;
-      if (['install', 'off'].includes(await pushStatus().catch(() => ''))) setShow(true);
+      if (await pushStatus().catch(() => '') === 'off') setShow(true);
     };
     const t = setTimeout(look, 6000);
     return () => clearTimeout(t);

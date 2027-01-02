@@ -51,12 +51,11 @@ async def main():
             await w.get_by_role("button", name="Plus tard").click()
             await expect(w).to_have_attribute("data-step", "geo"); await a.wait_for_timeout(500); await a.screenshot(path=str(SHOTS / "w5.png"))
             await a.get_by_test_id("wl-geo").click()
-            await expect(w).to_have_attribute("data-step", "push"); await expect(w).to_contain_text("Sur l'écran d'accueil"); await a.wait_for_timeout(500); await a.screenshot(path=str(SHOTS / "w6.png"))
-            await w.get_by_role("button", name="J'ai compris").click(); await expect(w).to_have_count(0)
+            await expect(w).to_have_count(0)  # no "add to home screen" guide
             card = a.get_by_test_id("start-card"); await expect(card).to_contain_text("Il manque quelqu'un")
             await a.wait_for_function("window.__geo > 0"); await a.wait_for_timeout(2500); await a.screenshot(path=str(SHOTS / "w7.png"))
             box, bar = await card.bounding_box(), await a.locator(".tabs").bounding_box(); assert box["y"] + box["height"] <= bar["y"], (box, bar)
-            step("position expliquée puis demandée ; iPhone : écran d'accueil ; la carte vide invite, au-dessus de la barre")
+            step("position expliquée puis demandée ; pas de guide d'écran d'accueil ; la carte vide invite, au-dessus de la barre")
             await a.get_by_test_id("start-invite").click(); await expect(w).to_have_attribute("data-step", "people"); await w.get_by_role("button", name="Plus tard").click()
             await a.reload(); await expect(a.locator(".tabs")).to_be_visible(); await a.wait_for_timeout(2500); await expect(w).to_have_count(0); step("une seule fois")
 
@@ -65,7 +64,7 @@ async def main():
             await signup(b, "Tom", "tom@x.fr")
             await b.get_by_role("button", name="Ajouter Nina").click()
             w = b.get_by_test_id("welcome"); await expect(w).to_have_attribute("data-step", "geo"); step("invité : répond à l'invitation, puis directement la position")
-            await w.get_by_role("button", name="Plus tard").click(); await w.get_by_role("button", name="J'ai compris").click()
+            await w.get_by_role("button", name="Plus tard").click(); await expect(w).to_have_count(0)
             card = b.get_by_test_id("start-card"); await expect(card).to_contain_text("Ta première mission pour Nina"); assert await b.evaluate("window.__geo") == 0
             await expect(card).to_contain_text("Activer ma position"); await b.wait_for_timeout(1500); await b.screenshot(path=str(SHOTS / "w8.png"))
             await card.get_by_role("button", name=re.compile("café")).click()
