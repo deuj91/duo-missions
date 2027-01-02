@@ -54,6 +54,7 @@ async def main():
                 p.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errors.append(f"{who}: {m.text}"))
                 await p.add_init_script("""window.__toasts = []; new MutationObserver(() => document.querySelectorAll('.toast').forEach(t => window.__toasts.includes(t.innerText) || window.__toasts.push(t.innerText))).observe(document, {subtree: true, childList: true, characterData: true})""")
                 return ctx, p
+            time.sleep(18)  # a fresh test database stalls once while it imports the pictures
             s, r = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "sam@amis.fr", "name": "Sam", "password": "motdepasse1"}); stok = r["token"]
             s, r = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "tom@amis.fr", "name": "Tom", "password": "motdepasse1"}); ttok = r["token"]
             s, r = api("POST", "/api/auth/register", {"birthYear": 1994, "email": "solo@amis.fr", "name": "Solo", "password": "motdepasse1"}); otok = r["token"]
@@ -114,7 +115,6 @@ async def main():
                 await expect(sam.get_by_test_id(gone)).to_have_count(0)
 
             step("« Pense à toi » 💓 : Sam l'envoie depuis Nous, Tom le reçoit et le renvoie")
-            await sam.wait_for_timeout(20000)  # a fresh test database stalls once while it imports the pictures
             await sam.get_by_test_id("think").click()
             got = tom.get_by_test_id("think-in")
             await expect(got).to_contain_text("Sam pense à toi", timeout=10000)
@@ -155,9 +155,9 @@ async def main():
             await expect(solo.locator(".noduo")).to_contain_text("Balisou se joue à deux")
             await solo.screenshot(path="/tmp/friends_solo.png")
             await solo.locator(".tabs [role=tab]", has_text="Carte").click()
-            await solo.get_by_role("button", name="Inviter un proche").click()
-            await expect(solo.locator("#people-menu h2")).to_have_text("Inviter des proches")
-            await solo.locator("#people-menu").get_by_role("button", name="Fermer le menu").click()
+            await solo.get_by_test_id("start-invite").click()
+            await expect(solo.get_by_test_id("welcome")).to_contain_text("Avec qui ?")
+            await solo.get_by_role("button", name="Plus tard").click()
             # forming a couple opens, and can be left
             await solo.get_by_test_id("people-btn").click(); await solo.get_by_test_id("open-nous").click()
             await solo.get_by_role("button", name="Former mon couple").click()

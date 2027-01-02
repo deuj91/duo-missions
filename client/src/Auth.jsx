@@ -7,6 +7,8 @@ import { isNative, appleSignIn } from './native.js';
 export default function Auth({ onToken }) {
   const [mode, setMode] = useState('register');
   const [f, setF] = useState({ name: '', birthDate: '', birthYear: '', email: '', password: '' });
+  const [part, setPart] = useState(1); // signing up: 1 = who you are, 2 = e-mail and password
+  const [see, setSee] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = k => e => setF({ ...f, [k]: e.target.value });
@@ -47,6 +49,7 @@ export default function Auth({ onToken }) {
     if (mode === 'register' && !birthOk(f.birthDate)) { setErr('Choisis le jour et le mois de ton anniversaire'); return; }
     if (mode === 'register' && !f.birthYear) { setErr('Choisis ton année de naissance'); return; }
     if (mode === 'register' && ageFrom(f.birthYear, f.birthDate) < 13) { setErr('Balisou est réservé aux personnes de 13 ans et plus'); return; }
+    if (mode === 'register' && part === 1) { setErr(''); setPart(2); setTimeout(() => document.getElementById('email')?.focus(), 60); return; }
     setErr(''); setBusy(true);
     if (mode === 'forgot') {
       try { await api('POST', '/auth/forgot', { email: f.email }); setSent(true); } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
@@ -65,8 +68,8 @@ export default function Auth({ onToken }) {
       <form className="card" onSubmit={submit}>
         <div className="brand big">BALISOU</div>
         {inviter && <p className="invited" role="status">💌 <b>{inviter}</b> t'invite à rejoindre son cercle sur Balisou</p>}
-        <p className="lead">Ta ville devient votre terrain de jeu : des missions, des trajets suivis en direct et vos dates importantes, avec ton amour et tes amis.</p>
-        {isNative() && (<>
+        <p className="lead">Vois où sont tes proches, envoie-leur des missions, n'oublie plus vos dates.</p>
+        {isNative() && part === 1 && (<>
           <button type="button" className="btn apple wide" disabled={busy} onClick={async () => {
             setErr(''); setBusy(true);
             try {
@@ -76,11 +79,13 @@ export default function Auth({ onToken }) {
           }}><span aria-hidden="true">{'\uF8FF'}</span> Continuer avec Apple</button>
           <p className="or" aria-hidden="true"><span>ou avec ton e-mail</span></p>
         </>)}
-        <div className="seg wide" role="tablist">
+        {mode === 'register' && part === 2 ? (
+          <div className="gate-step"><button type="button" className="link" onClick={() => { setPart(1); setErr(''); }}>‹ Retour</button><b>{`Bienvenue ${f.name} ! Plus que ton accès.`}</b></div>
+        ) : <div className="seg wide" role="tablist">
           <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setErr(''); }}>Créer un compte</button>
           <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { setMode('login'); setErr(''); }}>Se connecter</button>
-        </div>
-        {mode === 'register' && (<>
+        </div>}
+        {mode === 'register' && part === 1 && (<>
           <label className="f" htmlFor="name">Prénom</label>
           <input className="in" id="name" autoComplete="given-name" maxLength={24} required value={f.name} onChange={set('name')} />
           <label className="f" htmlFor="birth">Ta date de naissance</label>
@@ -90,19 +95,21 @@ export default function Auth({ onToken }) {
           </div>
           <small className="muted" id="birth-help">Tes proches voient seulement le jour et le mois, pour fêter ton anniversaire. L'année reste privée : elle sert à vérifier que tu as 13 ans ou plus.</small>
         </>)}
+        {!(mode === 'register' && part === 1) && (<>
         <label className="f" htmlFor="email">Email</label>
         <input className="in" id="email" type="email" autoComplete="email" inputMode="email" required value={f.email} onChange={set('email')} />
         {mode !== 'forgot' && (<>
           <label className="f" htmlFor="pw">Mot de passe</label>
-          <input className="in" id="pw" type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} minLength={mode === 'register' ? 8 : 1} required value={f.password} onChange={set('password')} />
+          <div className="pwrow"><input className="in" id="pw" type={see ? 'text' : 'password'} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} minLength={mode === 'register' ? 8 : 1} required value={f.password} onChange={set('password')} /><button type="button" className="link" aria-pressed={see} onClick={() => setSee(v => !v)}>{see ? 'Masquer' : 'Afficher'}</button></div>
         </>)}
         {mode === 'register' && <small className="muted">8 caractères minimum</small>}
+        </>)}
         {mode === 'login' && <button type="button" className="link forgot" onClick={() => { setMode('forgot'); setErr(''); setSent(false); }}>Mot de passe oublié ?</button>}
         {mode === 'forgot' && <p className="muted small">{sent ? '📬 Si un compte existe avec cet e-mail, tu vas recevoir un lien pour choisir un nouveau mot de passe (pense à regarder les spams).' : 'Entre ton e-mail : on t\'envoie un lien pour choisir un nouveau mot de passe.'}</p>}
         {err && <p className="err" role="alert">{err}</p>}
         <div className="row">
           {mode === 'forgot' && <button type="button" className="btn ghost" onClick={() => { setMode('login'); setErr(''); }}>Retour</button>}
-          {!(mode === 'forgot' && sent) && <button className="btn" type="submit" disabled={busy}>{busy ? 'Un instant…' : mode === 'register' ? 'Créer mon compte' : mode === 'forgot' ? 'Envoyer le lien' : 'Me connecter'}</button>}
+          {!(mode === 'forgot' && sent) && <button className="btn" type="submit" disabled={busy}>{busy ? 'Un instant…' : mode === 'register' ? (part === 1 ? 'Continuer' : 'Créer mon compte') : mode === 'forgot' ? 'Envoyer le lien' : 'Me connecter'}</button>}
         </div>
       </form>
       <p className="gate-legal"><a href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>

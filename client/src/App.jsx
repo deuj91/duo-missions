@@ -569,7 +569,7 @@ export default function App() {
     <>
       {screen}
       {state && <ChatHub state={state} reload={reload} toast={toast} />}
-      {state && <Welcome key={state.me.id} me={state.me} />}
+      {state && <Welcome key={state.me.id} state={state} reload={reload} hold={pairing && !state.partner} />}
       {state && <MatchOverlay state={state} reload={reload} toast={toast} />}
       {state && <InviteAccept state={state} reload={reload} toast={toast} />}
       {state && <SosAlert state={state} />}

@@ -4390,3 +4390,18 @@ html[data-shell] .peoplebtn:not(.on) .pb-faces svg { width: 23px; height: 23px; 
 /* the map colours in « Personnaliser » (the big map's own rules sent them to the corner of the sheet) */
 .pz-sw.map { position: relative; inset: auto; width: 64px; height: 30px; margin: 0; }
 .pz-avbox.app { place-items: stretch; } .pz-avbox.app i { display: block; height: 100%; }
+
+/* ── the first minute ── */
+.welcome { overflow-y: auto; justify-content: safe center; }
+.welcome .wl-card { width: 100%; text-align: center; } .wl-card .wl-orb { width: 92px; height: 92px; margin-bottom: 22px; }
+.wl-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; text-align: start; color: #e8eaff; font-size: 16px; line-height: 1.4; }
+.wl-list li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: rgb(255 255 255 / .07); } .wl-list i { flex: none; width: 30px; text-align: center; font-style: normal; font-size: 22px; } .wl-list svg { vertical-align: -3px; }
+.wl-steps { counter-reset: s; } .wl-steps li::before { counter-increment: s; content: counter(s); flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: #fff; font-weight: 800; font-size: 14px; }
+.wl-who { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; } .wl-who button { display: grid; gap: 8px; place-items: center; padding: 20px 10px; border-radius: 20px; border: 1px solid rgb(255 255 255 / .18); background: rgb(255 255 255 / .08); color: #fff; font-size: 16px; } .wl-who i { font-style: normal; font-size: 34px; }
+.wl-nets { display: flex; justify-content: center; gap: 14px; margin: 18px 0 6px; } .wl-nets[aria-busy=true] { opacity: .5; } .wl-nets a { display: grid; gap: 6px; justify-items: center; min-width: 62px; color: #fff; text-decoration: none; } .wl-nets span { width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; } .wl-nets small { font-size: 12px; }
+.wl-end { display: grid; gap: 4px; margin-top: 20px; } .wl-end .link { min-height: 44px; color: rgb(255 255 255 / .85); } .btn.wide { width: 100%; }
+html[data-shell] .mapview .empty.start { bottom: calc(96px + var(--safe-b)); right: 84px; display: grid; gap: 8px; padding: 14px; border-radius: 18px; } .empty.start p { font-size: 13.5px; line-height: 1.4; }
+.st-ideas { display: grid; gap: 6px; } .st-ideas button { min-height: 42px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font-size: 14px; font-weight: 600; text-align: start; } .st-geo { justify-self: start; min-height: 36px; font-size: 13.5px; }
+.nudge { position: relative; z-index: 21; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13.5px; } .nudge span { flex: 1; } .nd-x { width: 40px; height: 40px; border: 0; background: none; color: var(--mute); font-size: 22px; }
+.gate-step { display: grid; gap: 2px; margin-bottom: 4px; } .gate-step .link { justify-self: start; min-height: 40px; } .gate-step b { font-size: 17px; }
+.pwrow { position: relative; } .pwrow .in { padding-inline-end: 92px; width: 100%; } .pwrow .link { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); min-height: 40px; font-size: 13.5px; }

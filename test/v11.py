@@ -52,7 +52,7 @@ async def main():
             yr = str(time.localtime().tm_year - 11)
             await expect(g.get_by_test_id("birth-year").locator(f"option[value='{yr}']")).to_have_count(0)  # too young: not even proposed
             await g.select_option("#birth-year", str(time.localtime().tm_year - 20))
-            await g.fill("#email", "ado@v11.fr"); await g.fill("#pw", "motdepasse1"); await g.click("button[type=submit]")
+            await g.get_by_role("button", name="Continuer").click(); await g.fill("#email", "ado@v11.fr"); await g.fill("#pw", "motdepasse1"); await g.click("button[type=submit]")
             await expect(g.locator(".tabs")).to_be_visible(timeout=20000)
             assert api("POST", "/api/auth/register", {"email": "kid@v11.fr", "name": "Kid", "password": "motdepasse1", "birthDate": "01-01", "birthYear": time.localtime().tm_year - 10})[0] == 403
 

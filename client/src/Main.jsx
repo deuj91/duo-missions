@@ -1,3 +1,5 @@
+import { say } from './i18n.js';
+import { PushNudge } from './Welcome.jsx';
 import { CalendarRow, ShopRow } from './Extras.jsx';
 import { useBgNow } from './bgMusic.js';
 import LocationWho from './LocationWho.jsx';
@@ -70,11 +72,15 @@ import { api, store, distanceKm, REWARD_IDEAS, reverseGeocode, money, compressIm
 const DEFAULT_VIEW = { lat: 48.8566, lng: 2.3522, zoom: 12 };
 const ADDR_WAIT = 'Recherche de l\'adresse…';
 
-function useGeo() {
+/** The first minute explains why before the phone asks; « plus tard » is respected until « Activer » */
+const geoHeld = id => store.get('loove_test_nowelcome') !== '1' && (!store.get(`loove_welcome_${id}`) || store.get('loove_geo_later') === '1');
+function useGeo(myId) {
   const [g, setG] = useState({ pos: null, acc: null, heading: null, err: '' });
   const [try_, setTry] = useState(0); // asking again restarts the watch (after allowing it in the settings)
   const retry = useCallback(() => setTry(n => n + 1), []);
+  useEffect(() => { window.addEventListener('dm-welcomed', retry); return () => window.removeEventListener('dm-welcomed', retry); }, [retry]);
   useEffect(() => {
+    if (geoHeld(myId)) { setG(x => ({ ...x, later: true })); return; }
     if (!('geolocation' in navigator)) { setG(x => ({ ...x, err: 'La géolocalisation n\'est pas disponible sur cet appareil.' })); return; }
     const id = navigator.geolocation.watchPosition(
       p => setG(prev => {
@@ -86,13 +92,13 @@ function useGeo() {
         const still = (p.coords.speed || 0) < 0.6;
         if (prev.pos && still && distanceKm(prev.pos, pos) < 0.005 && Math.abs((prev.acc || 0) - p.coords.accuracy) < 5 && (heading == null) === (prev.heading == null)) return prev;
         window.__looveHere = { ...pos, at: Date.now() }; // for a story's place, without asking the phone again
-        return { pos, acc: p.coords.accuracy, heading, speed: Number.isFinite(p.coords.speed) ? p.coords.speed : null, at: Date.now(), err: '', denied: false };
+        return { pos, acc: p.coords.accuracy, heading, speed: Number.isFinite(p.coords.speed) ? p.coords.speed : null, at: Date.now(), err: '', denied: false, later: false };
       }),
-      e => setG(x => ({ ...x, denied: e.code === 1, err: e.code === 1 ? 'Localisation refusée : autorise-la dans les réglages pour voir ta position et les distances.' : 'Position introuvable pour le moment.' })),
+      e => setG(x => ({ ...x, later: false, denied: e.code === 1, err: e.code === 1 ? 'Localisation refusée : autorise-la dans les réglages pour voir ta position et les distances.' : 'Position introuvable pour le moment.' })),
       { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
     );
     return () => navigator.geolocation.clearWatch(id);
-  }, [try_]);
+  }, [try_, myId]);
   return { ...g, retry };
 }
 
@@ -103,6 +109,23 @@ const NAV_ICONS = {
   collection: '<path d="M6 3h12l3 5-9 13L3 8z"/><path d="M3 8h18M9 3 7.5 8 12 21M15 3l1.5 5L12 21"/>',
   pet: '<ellipse cx="12" cy="16" rx="4.6" ry="3.8"/><circle cx="5.8" cy="10.6" r="2"/><circle cx="9.4" cy="6.6" r="2.1"/><circle cx="14.6" cy="6.6" r="2.1"/><circle cx="18.2" cy="10.6" r="2"/>',
 };
+const FIRST = ['Me rapporter un café ☕', 'Passer prendre du pain 🥖', 'Me faire une surprise 🎁'];
+/** An empty map says what to do first: invite, then a first mission almost ready. */
+function StartCard({ duo, geo, onGeo, onInvite, onIdea }) {
+  return (
+    <div className="empty start" data-testid="start-card">
+      {duo ? (<>
+        <b>{`Ta première mission pour ${duo.name}`}</b>
+        <div className="st-ideas">{FIRST.map(t => <button key={t} type="button" onClick={() => onIdea(say(t))}>{t}</button>)}</div>
+      </>) : (<>
+        <b>Il manque quelqu'un</b>
+        <p>Invite un proche : vous vous verrez sur la carte et vous enverrez des missions.</p>
+        <button type="button" className="btn wide" onClick={onInvite} data-testid="start-invite">Inviter un proche</button>
+      </>)}
+      {geo.later && !geo.denied && <button type="button" className="link st-geo" onClick={onGeo}>📍 Activer ma position</button>}
+    </div>
+  );
+}
 const NOBODY = { id: '', name: 'ton duo', slot: 'B' };
 const emptyDraft = () => ({ title: '', description: '', category: null, pos: null, address: '' }); // category: guessed from the words when sent
 
@@ -241,7 +264,8 @@ export default function Main({ state: raw, reload, logout, fb }) {
   const cycleStyle = () => { const n = { auto: 'day', day: 'night', night: 'auto' }[styleChoice]; setStyleChoice(n); store.set('dm_mapstyle', n); toast(`Carte : ${{ auto: 'automatique (jour / nuit)', day: 'jour', night: 'nuit' }[n]}`, ''); };
   const partnerPhoto = useAvatar(partner.avatarId);
   const myPhoto = useAvatar(me.avatarId);
-  const geo = useGeo();
+  const geo = useGeo(me.id);
+  const askGeo = () => { store.set('loove_geo_later', null); geo.retry(); };
   const compass = useCompass(); // where I face (the phone's compass); else the direction I'm moving in
 
   useEffect(() => { store.set('dm_tab', tab); }, [tab]);
@@ -646,6 +670,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
       {shows('services') && couplePartner && <OfferPrompt offers={state.offers} me={me} partner={partner} busy={busy} onAct={offerAct} />}
       {locWho && <LocationWho sharing={!!me.shareLocation} onShare={setSharing} busy={busy} toast={toast} onChanged={reload} onClose={() => setLocWho(false)} />}
       {geo.denied && <LocationFix onRetry={geo.retry} />}
+      <PushNudge me={me} />
       {themesOpen && <MapThemesSheet owned={new Set(me.owned || [])} onClose={() => setThemesOpen(false)} />}
       {!shows('jeudansnous') && <ShopRow host />}
       <SosBars state={state} reload={reload} toast={toast} />
@@ -786,11 +811,9 @@ export default function Main({ state: raw, reload, logout, fb }) {
                 setPlace(null); setSelected(null); setSheet('create');
               }} />
           )}
-          {!missions.length && !picking && !sel && !place && (
-            <div className="empty">
-              <b>Votre carte est vide</b>
-              <p>{duo ? `Donne ta première mission à ${duo.name} avec le bouton rose.` : 'Invite un proche avec le bouton rose, puis envoyez-vous des missions.'}</p>
-            </div>
+          {!missions.length && !picking && !sel && !place && !navTo && !(askShare && duo && !geo.later && !me.shareLocation && !geo.denied) && (
+            <StartCard duo={duo} geo={geo} onGeo={askGeo} onInvite={() => window.dispatchEvent(new CustomEvent('dm-onboard', { detail: 'people' }))}
+              onIdea={title => { setSelected(null); setDraft({ ...emptyDraft(), to: duo.id, title }); setSheet('create'); }} />
           )}
           {geo.err && !geo.denied && !picking && !sel && !place && <div className="geoerr">{geo.err}</div>}
           <div className="mapctl">
@@ -859,7 +882,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
               <svg width="22" height="22" viewBox="0 0 24 24" fill={follow ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z" /></svg>
             </button>
           </div>
-          {askShare && !me.shareLocation && !geo.denied && !picking && !sel && !place && (
+          {askShare && duo && !geo.later && !me.shareLocation && !geo.denied && !picking && !sel && !place && (
             <div className="askshare" role="dialog" aria-label="Partager ta position">
               <b>📍 Active ta position</b>
               <p>Balisou a besoin de ta localisation : {couplePartner && (me.locationWith || []).includes(couplePartner.id) ? `${couplePartner.name} te voit` : 'les proches que tu choisis te voient'} en direct sur la carte, les missions se valident à l'arrivée et les alertes de lieux marchent.</p>
@@ -870,7 +893,7 @@ export default function Main({ state: raw, reload, logout, fb }) {
             </div>
           )}
           {!duo
-            ? <button className="fab add" aria-label="Inviter un proche" onClick={() => { toast('Invite un proche', 'Vous pourrez vous envoyer des missions'); window.dispatchEvent(new CustomEvent('dm-people', { detail: { pane: 'invite' } })); }}>+</button>
+            ? <button className="fab add" aria-label="Inviter un proche" onClick={() => window.dispatchEvent(new CustomEvent('dm-onboard', { detail: 'people' }))}>+</button>
             : <button className="fab add" aria-label="Nouvelle mission" onClick={startCreate}>+</button>}
           {story.sheet}
         </section>
