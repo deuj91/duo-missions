@@ -750,6 +750,16 @@ CREATE TABLE IF NOT EXISTS live_start (
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_apple_sub ON users(apple_sub) WHERE apple_sub IS NOT NULL;
+-- V40: App Store: accounts without a password (« Continuer avec Apple »), terms accepted, reports handled by the admins
+ALTER TABLE users ADD COLUMN IF NOT EXISTS no_pass BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS story_id TEXT;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS kind TEXT;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS body TEXT NOT NULL DEFAULT '';
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS media_id TEXT;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS handled_at TIMESTAMPTZ;
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS action TEXT;
 -- V28: crashes seen on phones and on the server, grouped, for the « Santé de l'app » page and the alerts
 CREATE TABLE IF NOT EXISTS app_errors (
   fp TEXT PRIMARY KEY,

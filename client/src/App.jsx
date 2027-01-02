@@ -10,6 +10,7 @@ import CallLayer from './Call.jsx';
 import { SosAlert } from './Sos.jsx';
 import { setAccent } from './theme.js';
 import { MOODS } from '../../shared/moods.js';
+import { cover } from './filter.js';
 import { api, getToken, setToken, money, fanfare, unlockAudio, store, eur, flushOutbox, outbox, setLooks, lookOf } from './lib.js';
 const Auth = later(() => import('./Auth.jsx'));
 const Pair = later(() => import('./Pair.jsx'));
@@ -255,7 +256,7 @@ export default function App() {
             const who = (st.partner?.id === ev.by ? st.partner.name : null) || (c.friends || []).find(f => f.id === ev.by)?.name || c.people?.[ev.by]?.name || '';
             setState(s => (s ? { ...s, chat: { unread: (s.chat?.unread || 0) + 1 },
               circle: s.circle ? { ...s.circle, convs: (s.circle.convs || []).map(x => (x.id === conv ? { ...x, unread: (x.unread || 0) + 1, last: { from: ev.by, body: ev.message.body, at: ev.message.at } } : x)) } : s.circle } : s));
-            toast(v?.kind === 'circle' ? `${v.emoji || '👥'} ${v.title} · ${who}` : `${who || v?.title || ''} 💬`, ev.message.body.length > 90 ? `${ev.message.body.slice(0, 88)}…` : ev.message.body, '',
+            toast(v?.kind === 'circle' ? `${v.emoji || '👥'} ${v.title} · ${who}` : `${who || v?.title || ''} 💬`, cover(ev.message.body, v?.kind || 'couple').length > 90 ? `${cover(ev.message.body, v?.kind || 'couple').slice(0, 88)}…` : cover(ev.message.body, v?.kind || 'couple'), '',
               () => window.dispatchEvent(new CustomEvent('dm-chat', { detail: { conv } })));
           }
           return;

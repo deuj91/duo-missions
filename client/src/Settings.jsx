@@ -1,13 +1,15 @@
 import { on as shows } from '../../shared/features.js';
 import { useEffect, useState } from 'react';
 import { LockSetting } from './Lock.jsx';
-import { langChoice, setLang, LANGS } from './i18n.js';
+import { langChoice, setLang, LANGS, legalUrl } from './i18n.js';
+import { isNative, appleSignIn } from './native.js';
 import { wxOn, setWxOn } from './Fete.jsx';
 import { feteOn, feteOf, setFeteOn, FETES } from './theme.js';
 import { radio, radioOn, setRadio } from './radio.js';
 import { BirthPick, birthOk } from './BirthPick.jsx';
 import { ACCENTS, setTheme, themeChoice } from './theme.js';
-import { api, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
+import { filterOn, setFilter } from './filter.js';
+import { api, getToken, store, isIOS, isStandalone, pushStatus, enablePush, disablePush } from './lib.js';
 import { Avatar } from './ui.jsx';
 import { StatusSetting, PauseSetting, JoinLinkSetting, TransferSetting } from './Extras.jsx';
 
@@ -118,6 +120,7 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
         <Appearance accent={accent} onAccent={onAccent} />
       </section>
 
+      {me.admin && <Reports toast={toast} />}
       {me.admin && <Health toast={toast} />}
 
       <section className="setgroup" aria-label="Compte">
@@ -135,8 +138,9 @@ export default function Settings({ me, partner, code, busy, onRename, onAvatar, 
           <button className="btn ghost" onClick={share}>Partager le lien de l'app</button>
           <button className="btn ghost" onClick={onLogout}>Se déconnecter</button>
         </div>
-        <Danger blocked={blocked} onUnblock={onUnblock} onDeleted={onDeleted || onLogout} toast={toast} />
-        <p className="small"><a className="link" href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
+        <FilterSetting minor={me.minor} />
+        <Danger me={me} blocked={blocked} onUnblock={onUnblock} onDeleted={onDeleted || onLogout} toast={toast} />
+        <p className="small"><a className="link" href={legalUrl('terms')} target="_blank" rel="noopener">Conditions d'utilisation</a> · <a className="link" href={legalUrl('privacy')} target="_blank" rel="noopener">Confidentialité et aide</a></p>
       </section>
     </>
   );
@@ -187,6 +191,63 @@ function RadioSetting() {
       <span><b>📻 Radio Balisou</b><small>Un jingle et une voix-off façon radio de jeu vidéo annoncent les missions, les « Pense à toi » et les victoires, quand l'app est ouverte.</small></span>
       <button className={`btn sm${on ? ' ghost' : ''}`} aria-pressed={on} onClick={() => { setRadio(!on); setOn(!on); if (!on) setTimeout(() => radio('won', { points: '3 pts' }), 50); }}>{on ? 'Couper' : 'Allumer'}</button>
     </div>
+  );
+}
+
+/* shocking words in the messages of friends and circles: covered by default */
+function FilterSetting({ minor }) {
+  const [on, setOn] = useState(filterOn());
+  return (
+    <div className="setting" data-testid="filter-setting">
+      <span><b>🙈 Masquer les messages choquants</b><small>{minor ? 'Toujours activé avant 16 ans.' : 'Dans les discussions avec tes amis et tes cercles. Un toucher suffit pour lire quand même.'}</small></span>
+      {!minor && <button className={`btn sm${on ? ' ghost' : ''}`} aria-pressed={on} onClick={() => { setFilter(!on); setOn(!on); }}>{on ? 'Couper' : 'Allumer'}</button>}
+    </div>
+  );
+}
+
+/* « Signalements » (admins only): what was reported, and what to do with it, within 24 hours */
+function Reports({ toast }) {
+  const [d, setD] = useState(null);
+  const [pic, setPic] = useState({});
+  const load = () => api('GET', '/admin/reports').then(setD).catch(e => toast?.(e.message, '', 'bad'));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = async (r, action, q) => {
+    if (q && !confirm(q)) return;
+    try { await api('POST', `/admin/reports/${r.id}`, { action }); toast?.('Signalement traité', ''); load(); } catch (e) { toast?.(e.message, '', 'bad'); }
+  };
+  const show = async r => {
+    try {
+      const x = await fetch(`/api/admin/reports/${r.id}/media`, { headers: { authorization: `Bearer ${getToken()}` } });
+      if (!x.ok) throw new Error("Ce contenu n'existe plus");
+      const b = await x.blob(); setPic(p => ({ ...p, [r.id]: { url: URL.createObjectURL(b), type: b.type } }));
+    } catch (e) { toast?.(e.message, '', 'bad'); }
+  };
+  const DONE = { ignore: 'Rien à faire', remove: 'Contenu retiré', suspend: 'Compte suspendu', restore: 'Compte rétabli' };
+  return (
+    <section className="setgroup health" aria-label="Signalements" data-testid="reports">
+      <h3 className="sg-t">Signalements{d?.open ? ` (${d.open})` : ''}</h3>
+      {!d ? <p className="muted">Chargement…</p> : !d.reports.length ? <p className="muted small">Aucun signalement. Tu recevras une notification et un e-mail au premier.</p> : (
+        <ul className="hl-errs">
+          {d.reports.map(r => (
+            <li key={r.id} className="rp-it">
+              <div className="hl-msg"><b><span data-noi18n>{r.name || '—'}</span> · {r.reason}</b><small>{new Date(r.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} · <span>{`${r.total} signalement${r.total > 1 ? 's' : ''} en tout`}</span></small></div>
+              {r.body && <blockquote data-noi18n>{r.body}</blockquote>}
+              {r.details && <p className="small" data-noi18n>{r.details}</p>}
+              {r.media && (pic[r.id] ? (/^video/.test(pic[r.id].type) ? <video src={pic[r.id].url} controls playsInline /> : /^audio/.test(pic[r.id].type) ? <audio src={pic[r.id].url} controls /> : <img src={pic[r.id].url} alt="Contenu signalé" />)
+                : <button className="btn ghost sm" onClick={() => show(r)}>Voir le contenu signalé</button>)}
+              {r.done ? <p className="muted small">✓ {DONE[r.done.action]}</p> : (
+                <div className="row tight">
+                  <button className="btn ghost sm" onClick={() => act(r, 'ignore')}>Rien à faire</button>
+                  {r.canRemove && <button className="btn sm" onClick={() => act(r, 'remove', 'Retirer ce contenu pour tout le monde ?')}>Retirer</button>}
+                  {!r.suspended && r.name && <button className="btn bad sm" onClick={() => act(r, 'suspend', `Suspendre le compte de ${r.name} ?`)}>Suspendre</button>}
+                </div>
+              )}
+              {r.suspended && <button className="btn ghost sm" onClick={() => act(r, 'restore')}>Rétablir le compte</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -255,7 +316,7 @@ export function Appearance({ accent, onAccent }) {
 }
 
 /* people I blocked, and deleting my account */
-export function Danger({ blocked, onUnblock, onDeleted, toast }) {
+export function Danger({ me = {}, blocked, onUnblock, onDeleted, toast }) {
   const [del, setDel] = useState(false);
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
@@ -273,15 +334,25 @@ export function Danger({ blocked, onUnblock, onDeleted, toast }) {
       {!del ? <button className="link bad" onClick={() => setDel(true)}>Supprimer mon compte</button> : (
         <form onSubmit={async e => {
           e.preventDefault(); setErr(''); setBusy(true);
-          try { await api('DELETE', '/me', { password: pw }); toast('Compte supprimé', 'À bientôt peut-être 👋'); onDeleted(); } catch (e2) { setErr(e2.message); setBusy(false); }
+          try {
+            // « Continuer avec Apple »: Apple's sheet confirms, and gives the code that cuts the link with the Apple account
+            let a = null;
+            if (me.apple && isNative()) { try { a = await appleSignIn(); if (!a) { setBusy(false); return; } } catch { a = null; } }
+            await api('DELETE', '/me', { ...(me.noPass ? { confirm: pw.trim().toUpperCase() } : { password: pw }), ...(a ? { identityToken: a.identityToken, authorizationCode: a.authorizationCode } : {}) });
+            toast('Compte supprimé', 'À bientôt peut-être 👋'); onDeleted(); } catch (e2) { setErr(e2.message); setBusy(false); }
         }}>
           <p className="state"><b>Supprimer ton compte ?</b> Tes messages, photos, souvenirs, missions et points sont effacés pour de bon. Ton couple et tes amis gardent leur compte.</p>
-          <label className="f" htmlFor="delpw">Ton mot de passe pour confirmer</label>
-          <input className="in" id="delpw" type="password" autoComplete="current-password" required value={pw} onChange={e => setPw(e.target.value)} />
+          {me.noPass ? (<>
+            <label className="f" htmlFor="delpw">Écris ce mot pour confirmer : <b data-noi18n>SUPPRIMER</b></label>
+            <input className="in" id="delpw" autoComplete="off" autoCapitalize="characters" required value={pw} onChange={e => setPw(e.target.value)} />
+          </>) : (<>
+            <label className="f" htmlFor="delpw">Ton mot de passe pour confirmer</label>
+            <input className="in" id="delpw" type="password" autoComplete="current-password" required value={pw} onChange={e => setPw(e.target.value)} />
+          </>)}
           {err && <p className="err" role="alert">{err}</p>}
           <div className="row">
             <button type="button" className="btn ghost" onClick={() => { setDel(false); setPw(''); setErr(''); }}>Annuler</button>
-            <button className="btn bad" type="submit" disabled={busy || !pw}>Supprimer définitivement</button>
+            <button className="btn bad" type="submit" disabled={busy || !pw || (me.noPass && pw.trim().toUpperCase() !== 'SUPPRIMER')}>Supprimer définitivement</button>
           </div>
         </form>
       )}

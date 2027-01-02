@@ -4404,3 +4404,7 @@ html[data-shell] .mapview .empty.start { bottom: calc(96px + var(--safe-b)); rig
 .nudge { position: relative; z-index: 21; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13.5px; } .nudge span { flex: 1; } .nd-x { width: 40px; height: 40px; border: 0; background: none; color: var(--mute); font-size: 22px; }
 .gate-step { display: grid; gap: 2px; margin-bottom: 4px; } .gate-step .link { justify-self: start; min-height: 40px; } .gate-step b { font-size: 17px; }
 .pwrow { position: relative; } .pwrow .in { padding-inline-end: 92px; width: 100%; } .pwrow .link { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); min-height: 40px; font-size: 13.5px; }
+/* shocking messages, covered; reports for the admins */
+.b-cover { display: grid; gap: 2px; text-align: left; background: none; color: inherit; padding: 2px 0; min-height: 40px; } .b-cover small { opacity: .7; font-size: 12px; }
+.rp-it { display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: rgb(var(--fg) / .05); }
+.rp-it blockquote { margin: 0; padding: 8px 12px; border-left: 3px solid #ff3d6e; word-break: break-word; } .rp-it img, .rp-it video { max-width: 100%; max-height: 320px; border-radius: 12px; }

@@ -80,10 +80,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.loove.app</string>
+			<string>com.balisou.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>loove</string>
+				<string>balisou</string>
 			</array>
 		</dict>
 	</array>

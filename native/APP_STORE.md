@@ -8,24 +8,26 @@ Compte environ 1 h la première fois, puis chaque nouvelle version se publie en 
 - La validation prend de quelques heures à 2 jours.
 
 ## 2. Les identifiants de l'app (developer.apple.com › Certificates, IDs & Profiles › Identifiers)
-1. **App ID** `com.loove.app`, avec les cases :
+1. **App ID** `com.balisou.app`, avec les cases :
    - Push Notifications
    - Sign In with Apple
-2. **App ID** `com.loove.app.widgets` (l'écran verrouillé / Dynamic Island), sans case particulière.
+2. **App ID** `com.balisou.app.widgets` (l'écran verrouillé / Dynamic Island), sans case particulière.
 
 ## 3. La clé des notifications (APNs) — sert aussi aux trajets en direct
-- **Keys** › **+** › nom « Balisou APNs » › cocher **Apple Push Notifications service (APNs)** › Continue › Register.
+- **Keys** › **+** › nom « Balisou » › cocher **Apple Push Notifications service (APNs)** ET **Sign In with Apple** (Configure › App ID `com.balisou.app`) › Continue › Register.
+  Cette seule clé sert aux notifications et à couper le lien avec Apple quand quelqu'un supprime son compte.
 - Télécharge le fichier `AuthKey_XXXXXXXXXX.p8` (une seule fois possible !) et note le **Key ID**.
 - Ton **Team ID** est en haut à droite de developer.apple.com (10 caractères).
 - Sur Render (service loove › Environment), ajoute :
   - `APNS_KEY_P8` = tout le contenu du fichier .p8 (avec les lignes BEGIN/END)
   - `APNS_KEY_ID` = le Key ID
   - `APNS_TEAM_ID` = le Team ID
-  - `APNS_BUNDLE_ID` = `com.loove.app`
-  (Claude peut le faire pour toi avec le connecteur Render : donne-lui juste ces valeurs.)
+  - `APNS_BUNDLE_ID` = `com.balisou.app`
+  À coller toi-même dans Render (jamais dans une discussion) : c'est une clé secrète.
+- Ajoute aussi `REVIEW_PASSWORD` : un mot de passe d'au moins 10 caractères, inventé pour l'occasion, pour le compte de démo d'Apple.
 
 ## 4. L'app dans App Store Connect (https://appstoreconnect.apple.com)
-- **Apps** › **+** › Nouvelle app : iOS, nom « Balisou », langue Français, bundle `com.loove.app`, SKU `loove`.
+- **Apps** › **+** › Nouvelle app : iOS, nom « Balisou », langue Français, bundle `com.balisou.app`, SKU `balisou`.
 - Note l'**Apple ID** de l'app (Infos de l'app, un nombre) → à mettre dans `codemagic.yaml` (`APP_STORE_APPLE_ID`).
 - **Utilisateurs et accès** › **Intégrations** › **Clés API App Store Connect** › **+** : nom « Codemagic », accès « Gestionnaire d'apps ».
   Télécharge la clé .p8, note l'**Issuer ID** et le **Key ID**.
@@ -38,15 +40,28 @@ Compte environ 1 h la première fois, puis chaque nouvelle version se publie en 
 4. 20–30 min plus tard, la version est dans **TestFlight** : installe l'app TestFlight sur ton iPhone et teste.
 
 ## 6. La fiche App Store (avant de soumettre)
-- Captures d'écran 6,9" (iPhone 16 Pro Max) : Claude peut les générer.
-- Description, mots-clés, catégorie **Style de vie** (ou Réseaux sociaux), âge **16+**.
-- URL de confidentialité : `https://loove.onrender.com/confidentialite` ; URL d'assistance : `https://loove.onrender.com/aide`.
-- **Confidentialité des données** : position (liée à l'utilisateur, pour les fonctionnalités de l'app),
-  e-mail, nom, photos, contenu des messages. Aucun suivi publicitaire.
-- **Notes pour la revue** (localisation « Toujours ») :
-  « Balisou partage la position uniquement avec les proches choisis par l'utilisateur (couple, amis), pour suivre
-  un trajet « Je rentre » et valider une mission à l'arrivée. Le partage se désactive dans Réglages. »
-  Donne aussi un compte de démo (e-mail + mot de passe) avec un duo déjà formé.
+- **Captures d'écran 6,9"** (1320 × 2868) : à prendre sur un vrai iPhone avec la version TestFlight, pour montrer la vraie carte.
+  Cinq écrans suffisent : 1) la carte avec vous deux, 2) une mission, 3) « Je rentre » en cours, 4) une discussion, 5) Mes dates.
+  L'appli est réservée à l'iPhone : pas de captures iPad à fournir.
+- Catégorie **Réseaux sociaux** (ou Style de vie). Âge : répondre honnêtement au questionnaire (messagerie entre personnes,
+  contenus créés par les utilisateurs, position). L'appli accepte les 13 ans et plus.
+- URL de confidentialité : `https://loove.onrender.com/privacy` ; assistance : `https://loove.onrender.com/aide` ; conditions : `https://loove.onrender.com/terms`.
+- **Confidentialité des données** (les mêmes réponses que `ios/App/App/PrivacyInfo.xcprivacy`) : nom, e-mail, position exacte, messages,
+  photos et vidéos, sons, autres contenus, identifiants d'utilisateur et d'appareil, historique de recherche (musique), autres données
+  (date de naissance) : liés à la personne, pour le fonctionnement de l'appli. Plantages : non liés. **Aucun suivi publicitaire.**
+- **Statut de commerçant (DSA)** : Apple le demande pour l'Europe. Si tu es commerçant, ton adresse, ton téléphone et ton e-mail sont affichés.
+- **Connexion pour la revue** : `demo@balisou.test` + le mot de passe mis dans `REVIEW_PASSWORD`.
+- **Notes pour la revue** (à coller, en anglais) :
+
+> Demo account: a couple is already set up (partner "Léa"), with missions, a map and a chat.
+> Location "Always": used only to share the position with people the user explicitly picked, to follow an "On my way home" trip and to
+> confirm a mission on arrival. It can be stopped at any time in Settings.
+> Background audio: the "Écran éteint" tab of the music screen plays Audius tracks. YouTube videos stop in the background.
+> User content: hold a message > "Signaler" (report); flag button on stories; block from a friend's card; offensive words are hidden;
+> terms accepted at sign-up; reports are handled within 24 hours and accounts can be suspended.
+> Account deletion: Réglages > Compte > Supprimer mon compte.
+> Coins are only earned in the app: nothing is sold on iPhone.
+> Native features: background location, Live Activity and Dynamic Island for trips, Face ID lock, haptics, actionable notifications, Sign in with Apple.
 
 ### Rester original (à relire avant chaque envoi)
 - **Nom** : vérifier le nom à l'INPI, à l'EUIPO et sur TMview avant chaque nouveau pays.
@@ -57,19 +72,23 @@ Compte environ 1 h la première fois, puis chaque nouvelle version se publie en 
 - **Mots-clés** : jamais le nom d'une autre appli ou d'un jeu (règle 2.3.7 d'Apple).
 - Ne citer aucun jeu vidéo connu, ni dans l'appli, ni sur la fiche.
 
-**Description proposée**
-> Et si votre ville devenait votre terrain de jeu à deux ?
+**Sous-titre** (30 caractères max) : « Carte, missions et proches »
+**Mots-clés** (100 max) : `couple,amis,position,carte,trajet,rappel,anniversaire,mission,famille,localisation,duo,chat`
+
+**Description proposée** (à relire, sans les fonctions cachées de `shared/features.js`)
+> Vois où sont tes proches, envoie-leur des missions, n'oublie plus vos dates.
 >
-> Posez une surprise au coin de la rue, suivez le trajet jusqu'au bon endroit et retrouvez-vous en direct sur la carte.
-> Chaque moment partagé fait avancer votre rêve commun : un week-end, un resto, un grand voyage.
+> Balisou se vit à deux, entre amis ou en famille, sur une vraie carte de ta ville.
 >
-> • Une vraie carte de votre ville, de jour comme de nuit
-> • Le guidage jusqu'au lieu, et « Je rentre » pour prévenir l'autre
-> • Un compagnon à adopter et à faire grandir ensemble
-> • Dix sagas de cartes illustrées à collectionner et à échanger
-> • Messages, stories et appels, rien que pour vous et vos proches
+> • Ta position en direct, seulement avec les personnes que tu choisis
+> • Des missions à faire au bon endroit : un café à rapporter, un colis, une surprise. Elles se valident à l'arrivée
+> • « Je rentre » : ton trajet se suit jusqu'à l'écran verrouillé
+> • Vos dates importantes avec des rappels
+> • Messages, vocaux, stories et appels
+> • De la musique à écouter ensemble
+> • Un compagnon à faire grandir et des cartes illustrées à collectionner
 >
-> Tu choisis avec qui tu partages ta position, et tu arrêtes quand tu veux. Pas de publicité.
+> Tu choisis qui te voit, et tu arrêtes quand tu veux. Pas de publicité.
 
 **Phrase à ajouter aux notes pour la revue** : « Cette appli est une création originale. Elle comprend le guidage GPS,
 un compagnon virtuel, une collection de cartes, une messagerie, des stories et des appels. »

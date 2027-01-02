@@ -26,6 +26,8 @@ function src(n) {
   orig.set(n, v);
   return v;
 }
+// the privacy and terms pages exist in French and in English (the other languages get the English ones)
+export const legalUrl = k => (appLang() === 'fr' ? { terms: '/conditions', privacy: '/confidentialite' } : { terms: '/terms', privacy: '/privacy' })[k];
 /** a French text in the language shown (to search in it) */
 export const say = t => { try { return toEnglish(t) || t; } catch { return t; } };
 const wrap = (v, e) => v.match(/^\s*/)[0] + e + v.match(/\s*$/)[0];

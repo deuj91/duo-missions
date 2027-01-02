@@ -1741,15 +1741,20 @@ test('santé de l\'app : bugs groupés, alerte aux admins, page réservée', asy
 test('appli iPhone : « Continuer avec Apple », jetons APNs, trajet en direct sur l\'écran verrouillé', async () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
-  const fakeFetch = async (url, o) => (String(url).includes('appleid') ? { ok: true, json: async () => ({ keys: [jwk] }) } : globalThis.fetch(url, o));
+  const revoked = [];
+  const fakeFetch = async (url, o) => {
+    const m = /appleid\.apple\.com\/auth\/(token|revoke)$/.exec(String(url));
+    if (m) { revoked.push([m[1], new URLSearchParams(o.body)]); return { ok: true, status: 200, json: async () => ({ refresh_token: 'rt-1' }) }; }
+    return String(url).includes('appleid') ? { ok: true, json: async () => ({ keys: [jwk] }) } : globalThis.fetch(url, o);
+  };
   const calls = [];
-  const apns = { bundle: 'com.loove.app', alert: async (...a) => { calls.push(['alert', ...a]); return { status: 200 }; },
+  const apns = { bundle: 'com.balisou.app', alert: async (...a) => { calls.push(['alert', ...a]); return { status: 200 }; },
     send: async (...a) => { calls.push(['send', ...a]); return { status: 200 }; }, live: async (...a) => { calls.push(['live', ...a]); return { status: 200 }; } };
   const app2 = createApp({ db, secret: 'test-secret', fetchImpl: fakeFetch, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async () => {}, apns } });
   const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
   const B = `http://127.0.0.1:${srv2.address().port}`;
   const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
-  const appleTok = (claims, aud = 'com.loove.app') => jwt.sign({ email_verified: true, ...claims }, privateKey, { algorithm: 'RS256', keyid: 'k1', issuer: 'https://appleid.apple.com', audience: aud, expiresIn: '5m' });
+  const appleTok = (claims, aud = 'com.balisou.app') => jwt.sign({ email_verified: true, ...claims }, privateKey, { algorithm: 'RS256', keyid: 'k1', issuer: 'https://appleid.apple.com', audience: aud, expiresIn: '5m' });
   try {
     // a new person: account created with the name given by the phone
     const a1 = await c2('POST', '/api/auth/apple', { identityToken: appleTok({ sub: 'apple-1', email: 'nina@privaterelay.appleid.com' }), name: 'Nina' });
@@ -1766,7 +1771,7 @@ test('appli iPhone : « Continuer avec Apple », jetons APNs, trajet en direct s
     // forged or wrong-app tokens are refused
     assert.equal((await c2('POST', '/api/auth/apple', { identityToken: appleTok({ sub: 'apple-3', email: 'x@y.fr' }, 'com.autre.app') })).status, 401);
     const evil = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
-    assert.equal((await c2('POST', '/api/auth/apple', { identityToken: jwt.sign({ sub: 'apple-1' }, evil, { algorithm: 'RS256', keyid: 'k1', issuer: 'https://appleid.apple.com', audience: 'com.loove.app' }) })).status, 401);
+    assert.equal((await c2('POST', '/api/auth/apple', { identityToken: jwt.sign({ sub: 'apple-1' }, evil, { algorithm: 'RS256', keyid: 'k1', issuer: 'https://appleid.apple.com', audience: 'com.balisou.app' }) })).status, 401);
     assert.equal((await c2('POST', '/api/auth/apple', { identityToken: 'nimporte.quoi' })).status, 401);
 
     // native tokens; a trip starts the Live Activity on the follower's phone, updates and ends it
@@ -1793,7 +1798,76 @@ test('appli iPhone : « Continuer avec Apple », jetons APNs, trajet en direct s
     const end = calls.find(c => c[0] === 'live' && c[1] === hex(3) && c[3].end);
     assert.ok(end, 'end'); assert.equal(end[2].status, 'stopped');
     assert.ok(ninaId);
+
+    // deleting the account without a password: Apple's sheet (the same Apple account), and the link with Apple is cut
+    assert.equal((await c2('GET', '/api/state', null, ninaTok)).body.me.noPass, true);
+    assert.equal((await c2('DELETE', '/api/me', { password: 'x' }, ninaTok)).status, 400);
+    assert.equal((await c2('DELETE', '/api/me', { confirm: 'oui' }, ninaTok)).status, 400);
+    assert.equal((await c2('DELETE', '/api/me', { identityToken: appleTok({ sub: 'apple-2' }), authorizationCode: 'c' }, ninaTok)).status, 403);
+    assert.equal((await c2('DELETE', '/api/me', { confirm: 'SUPPRIMER' }, maxTok)).status, 403, 'an account with a password still needs it');
+    const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    Object.assign(process.env, { APNS_KEY_P8: ec.privateKey.export({ type: 'pkcs8', format: 'pem' }), APNS_KEY_ID: 'KID', APNS_TEAM_ID: 'TEAM' });
+    try { assert.equal((await c2('DELETE', '/api/me', { identityToken: appleTok({ sub: 'apple-1' }), authorizationCode: 'code-1' }, ninaTok)).status, 200); }
+    finally { for (const k of ['APNS_KEY_P8', 'APNS_KEY_ID', 'APNS_TEAM_ID']) delete process.env[k]; }
+    assert.deepEqual(revoked.map(x => x[0]), ['token', 'revoke']);
+    assert.equal(revoked[0][1].get('code'), 'code-1'); assert.equal(revoked[1][1].get('token'), 'rt-1');
+    const cs = jwt.verify(revoked[1][1].get('client_secret'), ec.publicKey, { algorithms: ['ES256'], audience: 'https://appleid.apple.com', issuer: 'TEAM' });
+    assert.equal(cs.sub, 'com.balisou.app');
+    assert.equal((await c2('GET', '/api/state', null, ninaTok)).status, 401);
+    // on the web: the typed word is enough; an insulting name is not kept
+    const a5 = (await c2('POST', '/api/auth/apple', { identityToken: appleTok({ sub: 'apple-5', email: 'eva@x.fr' }), name: 'salope' })).body.token;
+    assert.equal((await c2('GET', '/api/state', null, a5)).body.me.name, 'eva');
+    assert.equal((await c2('DELETE', '/api/me', { confirm: 'SUPPRIMER' }, a5)).status, 200);
   } finally { app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
+});
+
+test('App Store : signalements traités, compte suspendu, filtre, compte de démo, pages', async () => {
+  const mails = [], sent = [];
+  Object.assign(process.env, { ADMIN_EMAILS: 'chef@b.fr', SUPPORT_EMAIL: 'aide@b.fr', BREVO_API_KEY: 'k', MAIL_FROM: 'a@b.fr', REVIEW_PASSWORD: 'demo-apple-2027' });
+  const app2 = createApp({ db, secret: 'test-secret', fetchImpl: async (u, o) => { if (String(u).includes('brevo')) mails.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({}) }; }, logger: { warn() {}, log() {}, error() {} }, push: { sendTo: async (id, p) => { sent.push([id, p]); } } });
+  const srv2 = http.createServer(app2); await new Promise(ok => srv2.listen(0, ok));
+  const B = `http://127.0.0.1:${srv2.address().port}`;
+  const c2 = async (m, u, body, t) => { const r = await fetch(B + u, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  const reg = async (email, name) => (await c2('POST', '/api/auth/register', { email, name, password: 'motdepasse1' })).body.token;
+  const idOf = async t => (await c2('GET', '/api/state', null, t)).body.me.id;
+  try {
+    assert.equal((await c2('POST', '/api/auth/register', { email: 'z@b.fr', name: 'Sal0pe', password: 'motdepasse1' })).status, 400);
+    const boss = await reg('chef@b.fr', 'Chef'), ana = await reg('ana@b.fr', 'Ana'), bob = await reg('bob@b.fr', 'Bob'), eve = await reg('eve@b.fr', 'Eve');
+    const [bossId, anaId, bobId] = [await idOf(boss), await idOf(ana), await idOf(bob)];
+    await c2('POST', '/api/friends', { code: (await c2('GET', '/api/invite', null, ana)).body.code }, bob);
+    const conv = `dm:${[anaId, bobId].sort().join(':')}`;
+    const msg = await c2('POST', '/api/messages', { conv, body: 'sale pute' }, bob);
+    assert.equal(msg.status, 201);
+    assert.ok(sent.some(([id, p]) => id === anaId && p.body === '🙈 Message masqué'), 'the notification hides it');
+    // someone outside the chat cannot make us read it
+    await c2('POST', '/api/reports', { userId: bobId, reason: 'autre', messageId: msg.body.id }, eve);
+    assert.equal((await c2('POST', '/api/reports', { userId: bobId, reason: 'harcèlement', messageId: msg.body.id }, ana)).status, 201);
+    await new Promise(r => setTimeout(r, 150));
+    assert.ok(sent.some(([id, p]) => id === bossId && p.kind === 'admin_report'));
+    assert.equal(mails[0].to[0].email, 'aide@b.fr'); assert.ok(!JSON.stringify(mails).includes('pute') && !JSON.stringify(mails).includes('Bob'));
+    assert.equal((await c2('GET', '/api/admin/reports', null, ana)).status, 404);
+    const l = (await c2('GET', '/api/admin/reports', null, boss)).body.reports.filter(r => r.name === 'Bob');
+    assert.equal(l.length, 2);
+    const byEve = l.find(r => r.from === 'Eve'), byAna = l.find(r => r.from === 'Ana');
+    assert.equal(byEve.body, ''); assert.equal(byEve.canRemove, false); assert.equal(byAna.body, 'sale pute'); assert.equal(byAna.total, 2);
+    assert.equal((await c2('POST', `/api/admin/reports/${byAna.id}`, { action: 'suspend' }, ana)).status, 404);
+    assert.equal((await c2('POST', `/api/admin/reports/${byAna.id}`, { action: 'suspend' }, boss)).status, 200);
+    assert.equal((await db.query('SELECT 1 FROM messages WHERE id=$1', [msg.body.id])).length, 0);
+    assert.equal((await c2('GET', '/api/state', null, bob)).status, 401);
+    const back = await c2('POST', '/api/auth/login', { email: 'bob@b.fr', password: 'motdepasse1' });
+    assert.equal(back.status, 403); assert.match(back.body.error, /suspendu/);
+    await c2('POST', `/api/admin/reports/${byAna.id}`, { action: 'restore' }, boss);
+    assert.equal((await c2('POST', '/api/auth/login', { email: 'bob@b.fr', password: 'motdepasse1' })).status, 200);
+    // Apple's reviewers: a couple ready to use; they may delete the account, it comes back
+    assert.equal((await c2('POST', '/api/auth/login', { email: 'demo@balisou.test', password: 'non' })).status, 401);
+    const demo = async () => (await c2('POST', '/api/auth/login', { email: 'demo@balisou.test', password: 'demo-apple-2027' })).body.token;
+    const d1 = await demo(), s1 = (await c2('GET', '/api/state', null, d1)).body;
+    assert.ok(s1.partner?.name.startsWith('Léa')); assert.ok(s1.missions.length >= 5);
+    assert.equal((await c2('DELETE', '/api/me', { password: 'demo-apple-2027' }, d1)).status, 200);
+    const s2 = (await c2('GET', '/api/state', null, await demo())).body;
+    assert.ok(s2.partner?.name.startsWith('Léa')); assert.notEqual(s2.me.id, s1.me.id);
+    for (const u of ['/conditions', '/terms', '/privacy', '/confidentialite']) { const r = await fetch(B + u); assert.equal(r.status, 200); assert.match(await r.text(), /aide@b\.fr/); }
+  } finally { for (const k of ['ADMIN_EMAILS', 'SUPPORT_EMAIL', 'BREVO_API_KEY', 'MAIL_FROM', 'REVIEW_PASSWORD']) delete process.env[k]; app2.locals.stop(); srv2.closeAllConnections(); srv2.close(); }
 });
 
 test('pari double ou rien : gagné à temps = double, raté = points perdus', async () => {

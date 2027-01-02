@@ -1,20 +1,20 @@
 # Builds the Balisou iPhone app on Codemagic's Macs and sends it to TestFlight.
 # One-time setup in Codemagic (see native/APP_STORE.md):
-#   - Team integrations › Developer Portal: add an App Store Connect API key, name it "Loove ASC"
-#   - Code signing: automatic, with that key (bundle ids com.loove.app and com.loove.app.widgets)
+#   - Team integrations › Developer Portal: add an App Store Connect API key, name it "Balisou ASC"
+#   - Code signing: automatic, with that key (bundle ids com.balisou.app and com.balisou.app.widgets)
 workflows:
   ios-testflight:
     name: Balisou iOS → TestFlight
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:
-      app_store_connect: Loove ASC
+      app_store_connect: Balisou ASC
     environment:
       node: 24
       xcode: latest
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.loove.app
+        bundle_identifier: com.balisou.app
       vars:
         XCODE_PROJECT: ios/App/App.xcodeproj
         XCODE_SCHEME: App
@@ -32,8 +32,8 @@ workflows:
         script: npx cap sync ios
       - name: Signing profiles (app + Live Activity widget)
         script: |
-          app-store-connect fetch-signing-files com.loove.app --type IOS_APP_STORE --create
-          app-store-connect fetch-signing-files com.loove.app.widgets --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files com.balisou.app --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files com.balisou.app.widgets --type IOS_APP_STORE --create
           keychain initialize
           keychain add-certificates
           xcode-project use-profiles

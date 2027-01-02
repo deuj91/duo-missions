@@ -11,6 +11,7 @@ import { useDictation, MicButton, Avatar, Lightbox } from './ui.jsx';
 import { STICKERS, stickerOf } from '../../shared/stickers.js';
 import { TIERS, tierIndex } from '../../shared/loyalty.js';
 import { ReportForm } from './Report.jsx';
+import { covered, cover } from './filter.js';
 
 const REACTS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
 /** A poll: tap an answer to vote (or change); bars fill live, with who voted what. */
@@ -164,6 +165,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
   const dict = useDictation(t => setText(x => (x ? `${x} ${t}` : t)));
   const [actFor, setActFor] = useState(null); // the message whose reactions are open (tap, or a long press on a photo)
   const lp = useRef(null), pressed = useRef(false);
+  const [uncovered, setUncovered] = useState(() => new Set()); // shocking messages shown anyway
   const [report, setReport] = useState(null); // { p, messageId }
   const [view, setView] = useState(null); // a photo, full screen
   const photoIn = useRef(null);
@@ -530,7 +532,7 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                 : find.res.map(m => (
                   <li key={m.id}><button onClick={() => jumpTo(m)}>
                     <b>{m.from === me.id ? 'Toi' : conv.names?.[m.from] || partner.name}</b><small>{dayLabel(m.at)} · {hhmm(m.at)}</small>
-                    <span>{hl(m.body, find.q.trim())}</span>
+                    <span>{hl(m.from === me.id ? m.body : cover(m.body, conv.kind), find.q.trim())}</span>
                   </button></li>
                 ))}
             </ul>
@@ -561,7 +563,9 @@ export default function Chat({ open, onClose, me, conv, onRead, toast = () => {}
                     onPointerUp={() => clearTimeout(lp.current)} onPointerLeave={() => clearTimeout(lp.current)} onPointerCancel={() => clearTimeout(lp.current)}
                     onContextMenu={e => { if (m.media) e.preventDefault(); }}>
                     {m.reply && <Quote r={m.reply} name={nameOf(m.reply.from)} onGo={jumpTo} />}
-                    {m.once ? <OnceBubble m={m} mine={mine} onOpen={openOnce} />
+                    {!mine && !m.once && !uncovered.has(m.id) && covered(`${m.body || ''} ${m.transcript || ''}`, conv.kind) ? (
+                      <button type="button" className="b-cover" onClick={() => setUncovered(u => new Set(u).add(m.id))} data-testid="msg-covered"><span>🙈 Message masqué</span><small>Toucher pour le lire</small></button>
+                    ) : m.once ? <OnceBubble m={m} mine={mine} onOpen={openOnce} />
                       : m.sticker ? <Sticker id={m.sticker} />
                       : m.gif ? <img className="b-gif" src={m.gif.url} alt="GIF" width={m.gif.w} height={m.gif.h} loading="lazy" />
                       : m.game ? <GameCard m={m} me={me} nameOf={nameOf} onPlay={playGame} onRematch={g => sendExtra({ game: g })} />

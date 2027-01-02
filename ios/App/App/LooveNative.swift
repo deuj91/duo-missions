@@ -104,7 +104,9 @@ public class LooveNativePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationCont
             appleCall?.reject("Connexion Apple impossible"); appleCall = nil; return
         }
         let name = [cred.fullName?.givenName, cred.fullName?.familyName].compactMap { $0 }.joined(separator: " ")
-        appleCall?.resolve(["identityToken": token, "name": name, "email": cred.email ?? ""])
+        // the one-time code: only used to cut the link with Apple when the account is deleted
+        let code = cred.authorizationCode.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        appleCall?.resolve(["identityToken": token, "authorizationCode": code, "name": name, "email": cred.email ?? ""])
         appleCall = nil
     }
 

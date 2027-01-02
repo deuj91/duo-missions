@@ -1,6 +1,8 @@
 import { STORY_FRAMES } from '../../shared/rewards.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ReportForm } from './Report.jsx';
+import { cover } from './filter.js';
 import { api, compressImage, getToken, reverseGeocode } from './lib.js';
 import { photoGps } from './exifGps.js';
 import { Avatar, Sheet } from './ui.jsx';
@@ -313,6 +315,7 @@ function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDelete
   const [reply, setReply] = useState('');
   const [liked, setLiked] = useState(false);
   const [views, setViews] = useState(null);
+  const [report, setReport] = useState(false);
   const [burst, setBurst] = useState(0);
   const video = useRef(null), t0 = useRef(0), acc = useRef(0);
   const sw = useSwipeRef(onClose);
@@ -328,7 +331,7 @@ function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDelete
   // load, mark as seen, preload the next one
   useEffect(() => {
     if (!s) return;
-    setUrl(null); setProg(0); acc.current = 0; setLiked(!!s.liked); setViews(null); setReply('');
+    setUrl(null); setProg(0); acc.current = 0; setLiked(!!s.liked); setViews(null); setReply(''); setReport(false);
     let live = true;
     loadMedia(s.media).then(u => live && setUrl(u));
     const n = g.stories[si + 1] || list[gi + 1]?.stories[0];
@@ -338,7 +341,7 @@ function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDelete
   }, [s?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the little bar fills up: 5.5 s for a photo, the length of the video
-  const hold = paused || !!views || reply.length > 0 || !url;
+  const hold = paused || !!views || report || reply.length > 0 || !url;
   useEffect(() => {
     if (!s || hold) return undefined;
     if (s.kind === 'video') {
@@ -375,7 +378,7 @@ function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDelete
 
   return (
     <div ref={sw} className="sty-full" role="dialog" aria-modal="true" aria-label={`Story de ${g.user.name}`} data-testid="story-viewer">
-      {s.kind === 'text' ? <div key={s.id} className={`sty-media sty-text bg${s.bg || 0}`}><p>{s.caption}</p></div>
+      {s.kind === 'text' ? <div key={s.id} className={`sty-media sty-text bg${s.bg || 0}`}><p>{mine ? s.caption : cover(s.caption, '')}</p></div>
         : url ? (s.kind === 'video' ? <video ref={video} key={s.id} src={url} className="sty-media" playsInline autoPlay /> : <img key={s.id} src={url} alt={s.caption || `Story de ${g.user.name}`} className="sty-media" />)
         : <div className="sty-media sty-loading" aria-label="Chargement" />}
       {s.frame && <span className={`sty-frame f-${s.frame}`} aria-hidden="true" data-testid="story-frame" />}
@@ -384,12 +387,13 @@ function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDelete
         <Avatar user={g.user} size={34} />
         <b>{mine ? 'Ta story' : g.user.name}</b><small>{ago(s.at)}{mine && s.audience === 'couple' ? ' · 💞 Couple' : mine && s.audience === 'close' ? ' · ⭐ Proches' : ''}</small>
         {mine && <button className="sty-icon" onClick={del} aria-label="Supprimer cette story">🗑</button>}
+        {!mine && <button className="sty-icon" onClick={() => setReport(true)} aria-label="Signaler cette story" data-testid="story-report">⚑</button>}
         <button className="sty-icon" onClick={onClose} aria-label="Fermer la story">✕</button>
       </div>
       {/* tap left = back, right = next, hold = pause */}
       <button className="sty-tap l" aria-label="Story précédente" onClick={prev} onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onPointerLeave={() => setPaused(false)} />
       <button className="sty-tap r" aria-label="Story suivante" onClick={next} onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onPointerLeave={() => setPaused(false)} />
-      {s.caption && s.kind !== 'text' && <p className={`sty-caption${s.place ? ' with-place' : ''}`}>{s.caption}</p>}
+      {s.caption && s.kind !== 'text' && <p className={`sty-caption${s.place ? ' with-place' : ''}`}>{mine ? s.caption : cover(s.caption, '')}</p>}
       {s.place && (
         <button className="sty-place" data-testid="story-place" onClick={() => { const p = s.place; onClose(); window.dispatchEvent(new CustomEvent('dm-open', { detail: { kind: 'story_place', place: { ...p, name: p.name || `Story de ${g.user.name}` } } })); }}
           aria-label={`Voir sur la carte : ${s.place.name || 'lieu de la story'}`}>
@@ -405,6 +409,15 @@ function StoryViewer({ list, start, startAt = null, me, onClose, toast, onDelete
           {reply.trim() ? <button className="sty-send" type="submit" aria-label="Envoyer la réponse">↑</button>
             : <button type="button" className={`sty-like${liked ? ' on' : ''}`} onClick={like} aria-pressed={liked} aria-label={liked ? 'Je n\'aime plus' : 'J\'aime'} data-testid="story-like">{liked ? '❤️' : '🤍'}</button>}
         </form>
+      )}
+      {report && (
+        <div className="confirm" role="dialog" aria-modal="true" aria-label={`Signaler ${g.user.name}`}>
+          <div className="confirm-box">
+            <ReportForm p={g.user} storyId={s.id} onDone={() => { setReport(false); onDeleted(); onClose(); }}
+              busyAct={async (fn, msg) => { try { await fn(); toast(...msg); return true; } catch (e) { toast(e.message, '', 'bad'); return false; } }} />
+            <div className="row"><button className="btn ghost" onClick={() => setReport(false)}>Annuler</button></div>
+          </div>
+        </div>
       )}
       {views && (
         <div className="sty-sheet" role="dialog" aria-label="Qui a vu ta story">

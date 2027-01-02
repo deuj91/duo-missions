@@ -1,5 +1,5 @@
 // Changer le nom de l'appli partout : node tools/renommer.mjs NouveauNom
-// Seul le nom affiché change. Les identifiants internes (loove_…, com.loove.app) restent : les données et les réglages
+// Seul le nom affiché change. Les identifiants internes (loove_…, com.balisou.app) restent : les données et les réglages
 // déjà enregistrés sur les téléphones continuent de marcher.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';

@@ -3,6 +3,7 @@ import { api, store } from './lib.js';
 import { BirthPick, birthOk, YearPick, ageFrom } from './BirthPick.jsx';
 import { Skyline } from './Intro.jsx';
 import { isNative, appleSignIn } from './native.js';
+import { legalUrl } from './i18n.js';
 
 export default function Auth({ onToken }) {
   const [mode, setMode] = useState('register');
@@ -112,7 +113,7 @@ export default function Auth({ onToken }) {
           {!(mode === 'forgot' && sent) && <button className="btn" type="submit" disabled={busy}>{busy ? 'Un instant…' : mode === 'register' ? (part === 1 ? 'Continuer' : 'Créer mon compte') : mode === 'forgot' ? 'Envoyer le lien' : 'Me connecter'}</button>}
         </div>
       </form>
-      <p className="gate-legal"><a href="/confidentialite" target="_blank" rel="noopener">Confidentialité et aide</a></p>
+      <p className="gate-legal"><span>En continuant, tu acceptes les règles de Balisou :</span> <a href={legalUrl('terms')} target="_blank" rel="noopener">Conditions d'utilisation</a> · <a href={legalUrl('privacy')} target="_blank" rel="noopener">Confidentialité et aide</a></p>
     </main>
   );
 }

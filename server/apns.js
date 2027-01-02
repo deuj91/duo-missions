@@ -1,6 +1,6 @@
 // Apple Push Notification service: notifications for the iPhone app, and the live trip on the lock screen
 // (Live Activity). HTTP/2 + a signed token (ES256), no outside package.
-// Turned on by APNS_KEY_P8 (the .p8 key's text), APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID (com.loove.app).
+// Turned on by APNS_KEY_P8 (the .p8 key's text), APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID (com.balisou.app).
 import http2 from 'node:http2';
 import crypto from 'node:crypto';
 
@@ -8,7 +8,7 @@ const CATEGORY = { think: 'LOOVE_THINK', ask_home: 'LOOVE_HOME', mission_new: 'L
 
 export function setupApns({ env = process.env, logger = console } = {}) {
   const keyText = (env.APNS_KEY_P8 || '').replace(/\\n/g, '\n').trim();
-  const keyId = env.APNS_KEY_ID, teamId = env.APNS_TEAM_ID, bundle = env.APNS_BUNDLE_ID || 'com.loove.app';
+  const keyId = env.APNS_KEY_ID, teamId = env.APNS_TEAM_ID, bundle = env.APNS_BUNDLE_ID || 'com.balisou.app';
   if (!keyText || !keyId || !teamId) return null;
   let key;
   try { key = crypto.createPrivateKey(keyText); } catch (e) { logger.warn?.(`APNs : clé invalide (${e.message})`); return null; }

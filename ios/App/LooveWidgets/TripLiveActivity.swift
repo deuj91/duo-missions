@@ -11,7 +11,7 @@ struct TripLiveActivity: Widget {
             LockScreenTrip(state: context.state)
                 .activityBackgroundTint(Color(red: 0.06, green: 0.03, blue: 0.16).opacity(0.92))
                 .activitySystemActionForegroundColor(.white)
-                .widgetURL(URL(string: "loove://trip/\(context.attributes.tripId)"))
+                .widgetURL(URL(string: "balisou://trip/\(context.attributes.tripId)"))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -34,7 +34,7 @@ struct TripLiveActivity: Widget {
             } minimal: {
                 Text(icon(context.state))
             }
-            .widgetURL(URL(string: "loove://trip/\(context.attributes.tripId)"))
+            .widgetURL(URL(string: "balisou://trip/\(context.attributes.tripId)"))
             .keylineTint(Theme.pink)
         }
     }

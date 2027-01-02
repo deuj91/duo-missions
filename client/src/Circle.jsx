@@ -13,6 +13,7 @@ import { MOODS } from '../../shared/moods.js';
 const Chat = later(() => import('./Chat.jsx'));
 const Album = later(() => import('./Album.jsx'));
 import { ReportForm } from './Report.jsx';
+import { cover } from './filter.js';
 import { TripForm, ArrivedForm } from './Trip.jsx';
 import AgendaPane, { AgendaRow } from './Agenda.jsx';
 const ShopList = later(() => import('./ShopList.jsx'));
@@ -90,7 +91,7 @@ export function ChatHub({ state, reload, toast }) {
               {v.kind === 'circle' ? <span className="gface" aria-hidden="true">{v.emoji || '👥'}</span> : <Avatar user={v.person} size={42} rel={v.kind === 'couple' ? 'couple' : 'friend'} />}
               <span className="cv-tx">
                 <b>{v.pinned && <span className="cv-pin" aria-label="Épinglée">📌</span>}{v.title}{v.kind === 'couple' && (state.couple?.togetherSince ? <LooveDays date={state.couple.togetherSince} /> : ' 💞')}{v.kind === 'dm' && <StreakBadge streak={v.streak} />}</b>
-                <small>{v.last ? `${v.last.from === state.me.id ? 'Toi : ' : v.kind === 'circle' ? `${c.names[v.last.from] || ''} : ` : ''}${v.last.body}` : v.kind === 'circle' ? `${v.with.length + 1} membres` : seenLabel(v.person) || 'Écris-lui !'}</small>
+                <small>{v.last ? `${v.last.from === state.me.id ? 'Toi : ' : v.kind === 'circle' ? `${c.names[v.last.from] || ''} : ` : ''}${v.last.from === state.me.id ? v.last.body : cover(v.last.body, v.kind)}` : v.kind === 'circle' ? `${v.with.length + 1} membres` : seenLabel(v.person) || 'Écris-lui !'}</small>
               </span>
               <span className="cv-side">
                 {v.last && <small>{ago(v.last.at)}</small>}

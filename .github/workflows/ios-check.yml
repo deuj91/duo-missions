@@ -1,0 +1,27 @@
+# Checks that the iPhone app compiles (simulator, no signing, nothing sent to Apple). Only when the iPhone part changes.
+name: iPhone, compilation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'capacitor.config.json', '.github/workflows/ios-check.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - run: xcodebuild -version
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*(privacy|deprecated)|BUILD (SUCCEEDED|FAILED)" || (tail -80 build.log; exit 1)
+      - name: Privacy file inside the app
+        run: find ~/Library/Developer/Xcode/DerivedData -path '*App.app/PrivacyInfo.xcprivacy' | grep .
